@@ -1,0 +1,15 @@
+[tools]
+node = "24"
+pnpm = "11"
+
+[tasks.dev]
+run = "pnpm exec tsx watch src/index.ts"
+
+[tasks.test]
+run = "pnpm exec vitest run"
+
+[tasks.lint]
+run = "pnpm exec tsc --noEmit"
+
+[tasks.build]
+run = "pnpm exec tsc"
