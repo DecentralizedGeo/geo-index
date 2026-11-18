@@ -1,7 +1,7 @@
 # Compliance rule table (draft for the spec author)
 
 **Date:** 2026-11-18
-**Status:** the spec author answered every decision in section 4 on 2026-11-18, each as recommended, so the rules in sections 1 to 3 that carry a D number now stand. Two will be revisited when the spec changes (D11, D21). The rules without a D number, and those marked **(inferred)**, have not been reviewed line by line.
+**Status:** the spec author answered every decision in section 4 on 2026-11-18. All but one were answered as recommended: D21 is answered only for now, because the spec will change, and accepting `https` under D4 remains Claude's call. So the rules in sections 1 to 3 that carry a D number now stand. Two will be revisited when the spec changes (D11, D21). The rules without a D number, and those marked **(inferred)**, have not been reviewed line by line.
 **Scope:** the rules behind the `compliant` flag on a record ([design](../design/2026-11-17-location-index-api-design.md) sections 1.2 and 7.3). It does not plan the engine.
 
 How to read it:
@@ -9,7 +9,7 @@ How to read it:
 - Every rule cites a source key from the list below, with the page and section.
 - **(inferred)** marks a rule I derived that no source states outright.
 - **D1 … D23** (and D3a) point at the decision list in section 4. A rule that carries a D number is my recommended answer, not a settled rule, unless the decision is marked "Answered".
-- "Compliant" and "location-valid" are used as in [GLOSSARY.md](../../GLOSSARY.md). A record that is not location-valid is never compliant (design 7.3), so the per-type value rules in section 2 feed both flags **(inferred: the design does not say which rule set decides location-valid)**.
+- "Compliant" and "location-valid" are used as in [GLOSSARY.md](../../GLOSSARY.md). A record that is not location-valid is never compliant (design 7.3), so the per-type value rules in section 2 feed both flags (the design now says so in section 7.3).
 
 ## Sources
 
@@ -163,6 +163,8 @@ Each item is a yes-or-no or pick-one question. "Rec." is my recommended answer. 
 **D8. Is a lon-lat location type (`geojson-*`, `coordinate-decimal+lon-lat`) paired with an EPSG:4326 identifier compliant?** `…/EPSG/0/4326` formally means latitude first (S02 Data model), while GeoJSON is always longitude first (S02 GeoJSON alignment). CRS84 is only a SHOULD. This is the pairing on every ProofMode record (design 4). **Rec.: yes, compliant**, with a warning-level issue, and the coordinates are always read as lon, lat for these types.
 
 > **Answered:** yes, compliant, with a warning-level issue. Decided by the user on 2026-11-18 (design section 17, O7).
+>
+> **This does not extend to `wkt`.** The user decided later the same day that WKT axis order is defined by the `srs`: under an EPSG:4326 identifier the coordinates are latitude then longitude. That matches the `wkt` row of the table in section 2.1.
 
 **D9. For `h3`, `geohash` and `address`, is any compliant `srs` accepted without checking it against the type?** These values are not coordinates, yet `srs` is required and the spec says nothing about what to put there. **Rec.: yes.**
 
@@ -173,6 +175,8 @@ Each item is a yes-or-no or pick-one question. "Rec." is my recommended answer. 
 **D10. Are custom and `community.*` location types not compliant?** S02 Location types calls the protocol "extensible by design" and describes a `<namespace>.<type>.v<major>` convention, but the data model and the JSON Schema enum admit only the nine registry identifiers. **Rec.: yes, not compliant.** (They are also not location-valid under design 7.3, since the engine cannot read them.)
 
 > **Answered:** yes, not compliant. Decided by the user on 2026-11-18 (design section 17, O7).
+>
+> **One addition, decided by the user later the same day:** `coordinate-decimal+lat-lon` is compliant, though the spec does not list it, because its name states the order of the pair. Its value is JSON text of a two-number array, `[lat, lon]`; the bare text form is not compliant (D12). So there are ten compliant location types, not nine, and the line under the table in section 2.1 that lists `coordinate-decimal+lat-lon` as not compliant no longer holds.
 
 **D23. Are `location_type` values and field names matched exactly, with no case folding?** `GeoJSON`, `Point` and `geoJson` appear onchain (CRAWL). **Rec.: yes, exact match.** The engine's lookup table may still read them for geometry.
 
@@ -182,7 +186,7 @@ Each item is a yes-or-no or pick-one question. "Rec." is my recommended answer. 
 
 **D11. Must all four base fields be EAS type `string` in a 0.2 schema?** This follows from the user's `lp_version` decision plus the S02 EAS appendix and DART for the other three. A schema with `uint8 lp_version`, which is what the EAS appendix prints, would make every record on it not compliant. Spec 0.1's `int40[2]`-style `location` types do not appear in S02. **Rec.: yes.**
 
-> **Answered:** yes, all four base fields must be EAS type `string`. Decided by the user on 2026-11-18 (design section 17, O7). The user asked what allowing a non-string `location` would change: all eight schema-chain pairs found with one are legacy generation, which is never compliant, so no record's flag changes either way. If the spec change for `scaledCoordinates` (D21) makes it a native integer array in EAS, this answer is revised with it.
+> **Answered:** yes, all four base fields must be EAS type `string`. Decided by the user on 2026-11-18 (design section 17, O7). The user asked what allowing a non-string `location` would change: all seven indexable schema-chain pairs found with one are legacy generation, which is never compliant, so no record's flag changes either way. If the spec change for `scaledCoordinates` (D21) makes it a native integer array in EAS, this answer is revised with it.
 
 **D12. For array and object location types, must the EAS `location` string be JSON text?** For example `"[-103.77,44.96]"` or `"{\"type\":\"Point\",…}"`. The spec never says how a non-string value goes into a `string` field. DART JSON-encodes it. The S02 EAS appendix example instead writes `"-103.771556, 44.967243"` for `coordinate-decimal+lon-lat`, which is not the two-number array the JSON Schema requires. **Rec.: yes, JSON text**, so the appendix's bare `"lon, lat"` string is not compliant. Whether the engine still derives a geometry from it is a separate, location-valid question.
 
@@ -264,4 +268,4 @@ Not decisions; listed for the spec author. I have not edited the spec.
 | Legacy Astral records (no `lp_version`) are never compliant. | Section 1.3. | No rule table. D3 asks whether spec 0.1 records get the same treatment. |
 | (From design 4 and 7.3) `lp_version` `1.0.0` is not a real version. | Section 3 and D1. | Not compliant. |
 
-**What would be compliant today, if every recommendation is accepted (inferred from CRAWL, not re-checked):** only the 23 Sepolia records on schema `0x7e142d0c…`, which carry `lp_version` `0.2.0`, a CRS84 URI and `geojson-point`. Every other sampled record fails on `lp_version` (`1.0.0`), on `location_type` (bare `geojson`), on `srs` (short form), or by generation. That matches the design's expectation in section 7.3 that almost all existing records are queryable but not compliant.
+**What would be compliant today, if every recommendation is accepted (inferred from CRAWL, not re-checked):** only the 23 Sepolia records on schema `0x7e142d0c…`, which carry `lp_version` `0.2.0`, a CRS84 URI and `geojson-point`. (The later fetch in the rules-vs-data report found 33 such records on five schemas; 23 is the older crawl's figure.) Every other sampled record fails on `lp_version` (`1.0.0`), on `location_type` (bare `geojson`), on `srs` (short form), or by generation. That matches the design's expectation in section 7.3 that almost all existing records are queryable but not compliant.

@@ -13,7 +13,7 @@ Each statement below is marked **measured** (counted from the data) or **inferre
 - The indexable rule works as written. It admits 50 of the 62 rows (33 of 45 distinct schemas) and matches the crawl's classification exactly.
 - The two record flags do not work as written. The main reason is that "recognised location type" is defined by a lookup table the design only gives three examples of, and the real data has 20 distinct type strings.
 - Four findings would produce wrong or missing results if built as designed. They are the first four below.
-- Added after discussion with the user on 2026-11-18: optional (composable) fields are not judged strictly, and a proposed rule for `event_time` is recorded under gap 10, with what was found about ProofMode's timestamps.
+- Added after discussion with the user on 2026-11-18: optional (composable) fields are not judged strictly, and the rule for `event_time` is recorded under gap 10 (it is now in design section 7.3), with what was found about ProofMode's timestamps.
 
 ## Findings, most consequential first
 
@@ -225,11 +225,11 @@ Other measured facts:
 9. **`scaledCoordinates` in the wild is not the spec's shape.** No scale or order travels with the record.
 10. **Canonical `event_timestamp`: no name mapping and no unit rule that fits the data.** Units vary within one schema; zero is common; some schemas use `timestamp` or a free-text `actionDate`. Per the user (2026-11-18), composable fields are optional and not judged strictly, so this does not affect compliance. It matters only for what the `event_time` filter can find: the spec says seconds, and 527 records (513 of them ProofMode) hold milliseconds. The same leniency means legacy `recipeType` / `mediaType` and 0.2 `recipe_type` / `media_type` stay in `extras` under their own names, so a filter on one spelling will not match the other.
 
-    **Proposed rule (decided by the user, 2026-11-18; not yet in the design doc):**
+    **The rule (decided by the user, 2026-11-18; now in design section 7.3):**
     - The derived column and API filter keep the name `event_time`, with data type `timestamptz`. It holds the event time normalised to whole seconds, the unit the spec defines.
     - The value as submitted is kept untouched under the spec's name, `event_timestamp`. Section 8 lists only `event_time`, so this needs its own column.
     - The unit is inferred per value from its size, not per generation: below 10^11 is seconds, below 10^14 milliseconds, below 10^17 microseconds, anything larger nanoseconds. Only 10-digit and 13-digit values (and zero) occur on indexable schemas today.
-    - Zero means unset: `event_time` is null (34 records).
+    - Zero means unset: `event_time` is null (20 records on indexable schemas, by `tally-summary.txt`; this line first said 34).
     - An implausible result (before a floor such as the year 2000, or well after the attestation's own `time`) leaves `event_time` null.
     - An informational issue records how the value was read, for example `event_timestamp_read_as_milliseconds`. It affects neither flag.
     - `event_time` is filled from an integer field named `event_timestamp`, `eventTimestamp` or bare `timestamp` (the last decided by the user; two indexable schemas, 11 records, all 10-digit). Free-text fields such as `actionDate`, and a `timestamp` typed `string`, stay in `extras`.

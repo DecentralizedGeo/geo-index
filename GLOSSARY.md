@@ -59,13 +59,13 @@ _Avoid_: envelope, signed envelope
 Whether the index has verified an offchain record's signature itself: verified, failed, or not verified. An onchain record has none.
 
 **Canonical fields**:
-The Location Protocol base fields of a record under their current names, whatever the schema called them. Their values are kept exactly as attested.
+The four Location Protocol base fields of a record, plus its event timestamp when it has one, under their current names, whatever the schema called them. Their values are kept exactly as attested.
 
 **Extras**:
 Every other field of a record's attestation, under the schema's own names.
 
 **Issue**:
-One finding about a record's values, saying which flag it affects, if any.
+One finding about a record: about its values, or about how the index obtained or read it. It says which flag it affects, if any.
 _Avoid_: warning, error, problem (that word is for schemas)
 
 **Undecodable**:
