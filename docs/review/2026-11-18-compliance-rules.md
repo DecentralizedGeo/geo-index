@@ -1,0 +1,213 @@
+# Compliance rule table (draft for the spec author)
+
+**Date:** 2026-11-18
+**Status:** draft. Nothing here is approved. It is written so the spec author can approve or correct it line by line.
+**Scope:** the rules behind the `compliant` flag on a record ([design](../design/2026-11-17-location-index-api-design.md) sections 1.2 and 7.3). It does not plan the engine.
+
+How to read it:
+
+- Every rule cites a source key from the list below, with the page and section.
+- **(inferred)** marks a rule I derived that no source states outright.
+- **D1 … D24** point at the decision list in section 4. A rule that carries a D number is my recommended answer, not a settled rule.
+- "Compliant" and "location-valid" are used as in [GLOSSARY.md](../../GLOSSARY.md). A record that is not location-valid is never compliant (design 7.3), so the per-type value rules in section 2 feed both flags **(inferred: the design does not say which rule set decides location-valid)**.
+
+## Sources
+
+| Key | What | Where | Read |
+|---|---|---|---|
+| **S02** | Spec 0.2: tag `v0.2.0-rc.1`, commit `568add2` (2026-02-13). `main` (`84653d1`) has the identical tree. | Live site <https://spec.decentralizedgeo.org/> and <https://github.com/DecentralizedGeo/location-protocol-spec/tree/v0.2.0-rc.1> | Cloned and read in full 2026-11-18. Live site spot-checked the same day on five pages for marker strings (`uint8 lp_version`, the `0xedd6b005…` UID, the URI rule, the nine types); not diffed line by line. |
+| **S02-schema** | The 0.2 JSON Schema, `json-schema/schema.json` at the same commit. It is included into the Schemas page. | <https://spec.decentralizedgeo.org/specification/schemas/> | Read in full. |
+| **S01** | Spec 0.1: tag `0.1.0`, commit `ba8539f` (2025-09-09). | <https://github.com/DecentralizedGeo/location-protocol-spec/tree/0.1.0>. The live site no longer serves it. | Base-field pages, location types, schemas, EAS appendix and `docs/location-protocol-spec.md` read; other pages searched for the base fields only. |
+| **BR** | Unmerged spec branch `feature/srs-urn-documentation`, commit `07b787c` (2026-05-14). Not published. | Same repository | Diff against `main` read for the data model and schema. |
+| **DART** | `location_protocol` 0.1.0, commit `1549d7d`. | `/home/danny/Projects/location-protocol-dart` (`lib/src/lp/`, `lib/src/schema/`, `test/lp/`) | Validators and schema definition read in full. |
+| **CRAWL** | Values seen in real attestations, from the research crawl. Secondary; not re-run by me. | [values.out](../research/eas-crawl/values.out) | Read. |
+
+Two facts about the sources shape everything below:
+
+1. **No spec page states its own version number.** "0.1.0" and "0.2.0-rc.1" exist only as git tags (plus `version = "0.2.0"` in the spec repository's `pyproject.toml`). Every payload example in S02 writes `"lp_version": "1.0.0"`.
+2. **`location-protocol-dart/doc/spec/` holds no copy of the spec.** It contains the library's own plans and implementation notes. The library's rules are in its code, cited as DART.
+
+---
+
+## 1. Base fields, per spec version
+
+### 1.1 Spec 0.2 (generation `0.2`)
+
+A record is judged by this table when its schema has the 0.2 field names and its `lp_version` value is in the accepted set (section 3).
+
+| Field | Required | EAS data type | Accepted value | Sources |
+|---|---|---|---|---|
+| `lp_version` | Required. S02 Data model, "Field Definitions and Constraints"; S02-schema `required`. | `string`. S02 Data model says Type `string`; DART `SchemaDefinition.lpFields`; user decision. **Contradicted** by S02 EAS appendix "Schema Registration", which gives `uint8 lp_version`. | Matches `^\d+\.\d+\.\d+$` (S02 Data model; S02-schema `definitions.lp_version`; DART `LPVersion.semverPattern`) **and** is in the accepted set in section 3 (design 1.2; D1). | as cited |
+| `srs` | Required. Same sections. | `string`. S02 EAS appendix base schema; DART `lpFields`. | "MUST be a valid HTTP URI or URN" (S02 Data model, `srs` constraints). "SHOULD use the OGC URI format `http://www.opengis.net/def/crs/{authority}/{version}/{code}`" (same). Shorthand codes are deprecated (S02 Data model note; S02 SRS appendix "Deprecation of Legacy Shorthand Codes", which says URI or URN is **required**). As a testable rule **(inferred, D4)**: the value parses as a URI whose scheme is `http`, `https` or `urn`. | as cited |
+| `location_type` | Required. Same sections. | `string`. S02 EAS appendix base schema; DART `lpFields`. | Exactly one of the nine identifiers in section 2.1. S02 Data model: "MUST correspond to an identifier in the official Location Type Registry"; S02-schema `definitions.location_type.enum`; DART `LocationValidator.knownLocationTypes`. Exact, case-sensitive match **(inferred from the enum; D23)**. | as cited |
+| `location` | Required. Same sections. | `string`. S02 EAS appendix base schema; DART `lpFields` ("all typed as `string` since the LP payload is serialized before ABI encoding"). | The value for its `location_type`, section 2.1. S02 Data model: "MUST be valid according to the format specified by `location_type`". For array and object types the EAS string holds JSON text (DART `LocationSerializer`; the spec is silent, D12). | as cited |
+
+Rules on the schema itself:
+
+| Rule | Sources |
+|---|---|
+| The four field names are exactly `lp_version`, `srs`, `location_type`, `location`. A schema that mixes generations (for example `lp_version` with `locationType`) is not a 0.2 schema. | S02 Schemas, "Naming Conventions": core fields "MUST use `snake_case`". |
+| Field order does not matter and extra fields are allowed. | **(inferred, D13.)** S02 EAS appendix lists `srs` first and `lp_version` last; DART puts `lp_version` first. S02 EAS appendix: a schema "can be extended with composable fields". |
+| Composable fields (`event_timestamp`, `media_data`, …) do not decide `compliant`. | **(inferred, D14.)** The user's definition names "the minimal schema fields" (design 1.2). |
+| No leading or trailing whitespace in string values; nothing is trimmed before comparison. | S02 Encoding, "String and Number Purity". Applying it to compliance is **(inferred)**. |
+
+### 1.2 Spec 0.1 (generation `0.1`)
+
+Spec 0.1 contradicts itself on three of the four fields, so this table lists each reading. Whether 0.1 records can be compliant at all is D3; my recommendation is that they cannot, which would make this table descriptive only.
+
+| Field | Required | EAS data type | Accepted value | Sources |
+|---|---|---|---|---|
+| `specVersion` | Required. S01 Data model, "Field Definitions and Constraints". | `uint8`: S01 EAS appendix "Schema Registration" (`string srs, string locationType, string location, uint8 specVersion`) and S01 `docs/location-protocol-spec.md` "Base fields". **Contradicted** by S01 Data model, Type `string`. Two examples in `location-protocol-spec.md` use `uint40 specVersion`. | Three readings: (a) string `major.minor`, `^\d+\.\d+$`, example `"1.0"` (S01 Data model); (b) string `^\d+\.\d+\.\d+$`, example `"1.0.0"` (S01 Schemas, JSON Schema); (c) the integer `1` (S01 Location types examples; S01 EAS appendix payload). Onchain, reading (c): 13 records with `1` (CRAWL, Sepolia `0xcb0405c0…`). | as cited |
+| `srs` | Required. S01 Data model. | `string`. S01 EAS appendix. | "SHOULD be a standardized identifier", `authority:code` recommended, example `EPSG:4326` (S01 Data model). JSON Schema pattern `^EPSG:\d+$` (S01 Schemas). For GeoJSON it "MUST be `EPSG:4326`" (S01 GeoJSON alignment). `location-protocol-spec.md` footnote 1 also allows an OGC URN or "a well-known identifier". | as cited |
+| `locationType` | Required. S01 Data model. | `string`. S01 EAS appendix. | Registry: `coordinate-decimal` (with `+lon-lat` or `+lat-lon`), `geojson` / `geojson-point`, `h3`, `geohash`, `wkt`, `address`, `scaledCoordinates` (S01 Location types, "Location Type Registry"). **Contradicted** by the S01 Schemas JSON Schema enum `coordinate-decimal.lon-lat`, `geojson.point`, `h3.index`, which matches none of the registry names. `location-protocol-spec.md` lists more (`dms`, `geoJson`, `placeNames`, `w3w`, `mgrs`, `utm`, `spcs`). | as cited |
+| `location` | Required. S01 Data model. | `string` (S01 EAS appendix). `location-protocol-spec.md` "Base fields" also allows `int40[2]`, `int40[2][]`, `int40[2][][]`, and one example uses `uint40[2][]`. | "MUST be valid according to the format specified by `locationType`" (S01 Data model). Per type, section 2.2. | as cited |
+
+### 1.3 Legacy Astral (generation `legacy`)
+
+No version field. Never compliant (user decision; design 7.3). No rule table is needed; a legacy record is location-valid whenever its location parses.
+
+---
+
+## 2. Location types
+
+### 2.1 Spec 0.2: the nine types
+
+"Spec value" is what S02 requires. "Dart" is what DART `LocationValidator` enforces, shown only where it differs. Under "`srs` pairing", S02 gives one general rule and almost nothing per type: the protocol "defaults to the `longitude, latitude` order for all coordinate data" and a different order "must be explicitly declared in the CRS definition" (S02 SRS appendix, "Coordinate Order").
+
+| `location_type` | Spec value | Where Dart differs | `srs` pairing |
+|---|---|---|---|
+| `coordinate-decimal+lon-lat` | JSON array of exactly two numbers, `[lon, lat]`. S02-schema `locationCoordinateDecimal`; S02 Location types example. | Also requires lon in [-180, 180] and lat in [-90, 90] (`_validateCoordinateList`). D16. | Spec example uses CRS84. Any compliant `srs` **(inferred, D8)**; the type name fixes the order as lon, lat. DART's own test pairs it with `…/EPSG/0/4326`. |
+| `geojson-point` | JSON object with `type` = `Point`, conforming to RFC 7946. S02-schema `oneOf` branch; S02 Location types note ("must conform to the GeoJSON specification defined in RFC 7946"). | Parses the whole geometry with `geobase` (`Point.parse`), so bad coordinates fail. S02-schema checks only `type`. D15. | "SHOULD be `http://www.opengis.net/def/crs/OGC/1.3/CRS84`" (S02 GeoJSON alignment, "Standards Mapping"). Coordinates are always lon, lat (S02 GeoJSON alignment, "Coordinate Order"). Another `srs` is not forbidden: D8. |
+| `geojson-line` | Same, `type` = `LineString`, two or more positions. S02-schema; S02 Location types registry. | Same as above (`LineString.parse`). | Same as `geojson-point`. |
+| `geojson-polygon` | Same, `type` = `Polygon`. First and last positions of a ring "MUST contain identical values". S02 Location types registry. | Same as above (`Polygon.parse`). | Same as `geojson-point`. |
+| `h3` | String matching `^[89ab][0-9a-f]{14}$`. S02-schema `locationH3`. | Same pattern. Neither checks that the index is a real H3 cell. D22. | Spec is silent. `srs` is still required. Any compliant `srs`, not checked against the type **(inferred, D9)**. |
+| `geohash` | String matching `^[0123456789bcdefghjkmnpqrstuvwxyz]+$`: one or more characters, no upper limit. S02-schema `locationGeohash`. | Caps the length at 12 (`^[0-9b-hjkmnp-z]{1,12}$`). D17. | As `h3` (D9). |
+| `wkt` | Any string. S02-schema `locationWKT`. Registry text: "a Well-Known Text (WKT) representation of a geometric object". | Non-empty, and must parse as a WKT `Point`, `LineString` or `Polygon` (`_validateWkt`). D18. | Spec is silent. Any compliant `srs`; coordinates are in that SRS **(inferred)**. |
+| `address` | Any string. S02-schema `locationAddress`. | Non-empty after trimming (`_validateAddress`). D19. | As `h3` (D9). |
+| `scaledCoordinates` | JSON object with integer `x`, `y`, `scale`; `scale` > 0. S02-schema `locationScaledCoordinates`. | Accepts any number for all three and does not require `scale` > 0 (`_validateScaledCoordinatesMap`). D20. | Spec is silent, including on what `x`, `y` and `scale` mean. D21. |
+
+Not in the 0.2 registry, so not compliant: bare `geojson` (user decision), `coordinate-decimal` without the modifier, `coordinate-decimal+lat-lon`, and any custom or `community.*` type (D10).
+
+### 2.2 Spec 0.1
+
+Only needed if D3 is answered "judge 0.1 records by the 0.1 text".
+
+| `locationType` | Value | `srs` pairing | Sources |
+|---|---|---|---|
+| `coordinate-decimal`, `coordinate-decimal+lon-lat`, `coordinate-decimal+lat-lon` | The prose example is a string, `"-103.771556, 44.967243"`. The JSON Schema says an array of two numbers. Default order without a modifier is "latitude, longitude" in the registry table but "longitude then latitude" in `location-protocol-spec.md` footnote 2. | Examples use `EPSG:4326`. | S01 Location types (registry and example); S01 Schemas `locationCoordinateDecimal`; S01 `location-protocol-spec.md`. |
+| `geojson`, `geojson-point` | GeoJSON object; "the current specification shows usage for `Point` geometries". The JSON Schema allows `Point` only. | "MUST be `EPSG:4326`", coordinates lon, lat. | S01 Location types; S01 Schemas `locationGeoJSON`; S01 GeoJSON alignment. |
+| `h3` | String `^[89ab][0-9a-f]{14}$`. | Silent. | S01 Schemas `locationH3`. |
+| `geohash`, `wkt`, `address`, `scaledCoordinates` | Named in the registry with a one-line description. No value rule anywhere in the spec pages. `location-protocol-spec.md` gives `int40[2]` arrays for `scaledCoordinates`. | Silent. | S01 Location types registry; S01 `location-protocol-spec.md` "Supported location types". |
+
+---
+
+## 3. Accepted `lp_version` strings
+
+What the sources say:
+
+- The value must match `^\d+\.\d+\.\d+$` (S02 Data model; S02-schema; DART `LPVersion.semverPattern`). So `0.2.0-rc.1`, `v0.2.0`, `0.2` and `1` are all out on format alone.
+- No spec page says which string a 0.2 payload should carry. All S02 examples write `"1.0.0"`.
+- DART sets `LPVersion.current = '0.2.0'` but accepts any string matching the pattern.
+- Onchain (CRAWL): `1.0.0` on 532 sampled records, `0.2.0` on 23 (Sepolia `0x7e142d0c…`).
+- The design records that `1.0.0` is not a real spec version and is not compliant (design 4 and 7.3).
+
+**Proposed accepted set (D1): exactly `"0.2.0"`.** Its rules are the S02 text (D2). Spec 0.1 never used the field name `lp_version`, so `"0.1.0"` is not in the set.
+
+---
+
+## 4. Decision list
+
+Each item is a yes-or-no or pick-one question. "Rec." is my recommended answer.
+
+### Versions
+
+**D1. Is `"0.2.0"` the only `lp_version` string a compliant record may carry today?** No spec page names its own version; the tag is `v0.2.0-rc.1`; DART uses `0.2.0`; the spec's examples use `1.0.0`. **Rec.: yes.** `1.0.0` stays not compliant even though the spec's own examples show it.
+
+**D2. Does `"0.2.0"` mean the text tagged `v0.2.0-rc.1` (the live site today)?** There is no final 0.2.0 tag. **Rec.: yes**, and the rule set carries the commit hash so a later 0.2.0 final can replace it.
+
+**D3. How are spec 0.1 records (schemas with `specVersion`) judged? Pick one.**
+- (a) Never compliant, like legacy.
+- (b) Judged by the 0.1 text in sections 1.2 and 2.2, where `EPSG:4326` and bare `geojson` are the recommended values.
+- (c) Judged by 0.1 field names and types but 0.2 value rules.
+
+**Rec.: (a).** Spec 0.1 gives three formats for `specVersion`, two types for it, and a JSON Schema enum that matches none of its own type names, so there is no single 0.1 rule set to conform to. About 22 such attestations exist, all on Sepolia (research Finding 1). This changes design 7.3, which currently reads "a 0.1 record is judged by the 0.1 spec".
+
+**D3a. Only if D3 is (b) or (c): which `specVersion` form is compliant? Pick one:** `uint8` with value `1` (EAS appendix and examples; what is onchain), or `string` matching `major.minor` (data model). **Rec.: `uint8` value `1`**, since the EAS appendix is the part that governs EAS records.
+
+### `srs`
+
+**D4. Is the testable `srs` rule "parses as a URI with scheme `http`, `https` or `urn`", checked on form only?** S02 says "valid HTTP URI or URN" in prose and `format: uri` in the JSON Schema. `EPSG:4326` passes `format: uri` (scheme `EPSG`) and passes DART's check (`Uri.tryParse(...).hasScheme`), so both let through the form the spec deprecates. **Rec.: yes**, with a scheme allow-list. Including `https` is my inference; the spec's examples are all `http`.
+
+**D5. Is the URN form (`urn:ogc:def:crs:EPSG::4326`, `urn:ogc:def:crs:OGC:1.3:CRS84`) compliant under 0.2.0?** The published text allows "HTTP URI or URN" but shows only HTTP examples. The URN form is spelled out only on the unmerged branch BR. All 508 sampled records on the main v0.2 schema use it (CRAWL). **Rec.: yes.**
+
+**D6. Are all non-URI `srs` values treated like `EPSG:4326`: stored as submitted, not compliant?** That covers `EPSG:3857`, `CRS:84`, `gps`, `WGS84`. The user's decision named only `EPSG:4326`. **Rec.: yes.**
+
+**D7. Is a well-formed `srs` the engine cannot resolve to an EPSG code still compliant?** The spec allows other registries "as long as they provide stable, resolvable, and machine-readable definitions" (S02 SRS appendix, "Canonical URI Patterns"). **Rec.: yes.** The record gets `geometry: null` and an `unsupported_srs` warning (design 7.3), and stays compliant.
+
+**D8. Is a lon-lat location type (`geojson-*`, `coordinate-decimal+lon-lat`) paired with an EPSG:4326 identifier compliant?** `…/EPSG/0/4326` formally means latitude first (S02 Data model), while GeoJSON is always longitude first (S02 GeoJSON alignment). CRS84 is only a SHOULD. This is the pairing on every ProofMode record (design 4). **Rec.: yes, compliant**, with a warning-level issue, and the coordinates are always read as lon, lat for these types.
+
+**D9. For `h3`, `geohash` and `address`, is any compliant `srs` accepted without checking it against the type?** These values are not coordinates, yet `srs` is required and the spec says nothing about what to put there. **Rec.: yes.**
+
+### `location_type`
+
+**D10. Are custom and `community.*` location types not compliant?** S02 Location types calls the protocol "extensible by design" and describes a `<namespace>.<type>.v<major>` convention, but the data model and the JSON Schema enum admit only the nine registry identifiers. **Rec.: yes, not compliant.** (They are also not location-valid under design 7.3, since the engine cannot read them.)
+
+**D23. Are `location_type` values and field names matched exactly, with no case folding?** `GeoJSON`, `Point` and `geoJson` appear onchain (CRAWL). **Rec.: yes, exact match.** The engine's lookup table may still read them for geometry.
+
+### EAS encoding
+
+**D11. Must all four base fields be EAS type `string` in a 0.2 schema?** This follows from the user's `lp_version` decision plus the S02 EAS appendix and DART for the other three. A schema with `uint8 lp_version`, which is what the EAS appendix prints, would make every record on it not compliant. Spec 0.1's `int40[2]`-style `location` types do not appear in S02. **Rec.: yes.**
+
+**D12. For array and object location types, must the EAS `location` string be JSON text?** For example `"[-103.77,44.96]"` or `"{\"type\":\"Point\",…}"`. The spec never says how a non-string value goes into a `string` field. DART JSON-encodes it. The S02 EAS appendix example instead writes `"-103.771556, 44.967243"` for `coordinate-decimal+lon-lat`, which is not the two-number array the JSON Schema requires. **Rec.: yes, JSON text**, so the appendix's bare `"lon, lat"` string is not compliant. Whether the engine still derives a geometry from it is a separate, location-valid question.
+
+**D13. Do field order and extra fields leave compliance unaffected?** **Rec.: yes.**
+
+**D14. Do composable fields leave `compliant` unaffected?** S02 defines `event_timestamp` as a positive integer in Unix seconds (S02 Composable fields; S02-schema), yet three S02 examples give it an ISO 8601 string (Encoding, GeoJSON alignment, Examples), and ProofMode writes milliseconds (design 4). **Rec.: yes, unaffected.** Deviations are reported as warning-level issues only.
+
+### Per-type values
+
+**D15. How deep is the GeoJSON check for `geojson-point`, `-line` and `-polygon`? Pick one:** (a) full RFC 7946 geometry structure, including closed polygon rings, as DART does; (b) only the `type` member, as the JSON Schema does. **Rec.: (a).** The registry note says they "must conform" to RFC 7946.
+
+**D16. Is the range check lon in [-180, 180], lat in [-90, 90] part of `coordinate-decimal+lon-lat`?** DART enforces it; the spec does not mention it. The registry calls the type "decimal degree coordinates". **Rec.: yes.**
+
+**D17. Geohash length: pick one:** (a) one or more characters with no upper limit, as the JSON Schema says; (b) 1 to 12 characters, as DART enforces. **Rec.: (a)**, and DART is changed to match.
+
+**D18. Which WKT is accepted? Pick one:** (a) any non-empty string, as the JSON Schema says; (b) must parse as `POINT`, `LINESTRING` or `POLYGON`, as DART enforces; (c) must parse as any WKT geometry, including `MULTI*`. **Rec.: (b)**, matching the three GeoJSON types. EWKT with an `SRID=` prefix is not accepted **(inferred)**.
+
+**D19. Must an `address` be non-empty after trimming?** DART enforces it; the JSON Schema accepts any string. **Rec.: yes.**
+
+**D20. `scaledCoordinates`: integers with `scale` > 0, as the JSON Schema says, or any numbers, as DART accepts?** **Rec.: the JSON Schema's rule**, and DART is changed to match.
+
+**D21. Does `scaledCoordinates` mean longitude = `x / scale` and latitude = `y / scale`, for a single point?** The spec gives no meaning for the three members. The registry says the type represents "points, lines, or polygons" but the JSON Schema allows one `x`, `y` pair. Design 7.3 expects a geometry from it. **Rec.: yes**, a single point, with axis order taken as x = first axis in lon-lat order.
+
+**D22. Is the `h3` check the pattern only, without testing that the index is a real H3 cell?** The pattern admits first characters `9`, `a` and `b`, which I believe no H3 cell index has (from the H3 bit layout; not checked against an H3 library). **Rec.: yes, pattern only**, since the spec and DART agree on it. A string that passes the pattern but is not a real cell would be compliant with `geometry: null`.
+
+### Count
+
+24 open decisions: D1, D2, D3, D3a, D4 to D23. D3a applies only if D3 is not (a).
+
+### Spec corrections these findings point to
+
+Not decisions; listed for the spec author. I have not edited the spec.
+
+- S02 EAS appendix prints `uint8 lp_version` in three places and gives `lp_version` the value `1`.
+- S02 EAS appendix quotes schema UID `0xedd6b005…` for the 0.2 base schema string. S01 quotes the same UID for the 0.1 string. A UID is a hash of the schema string, so it cannot belong to both.
+- Every S02 payload example writes `"lp_version": "1.0.0"`, which is where ProofMode's value appears to come from **(inferred)**.
+- S02 Data model, `location` constraint, still says "if `location_type` is `geojson`".
+- S02 GeoJSON alignment, migration step 3, tells readers to set `geojson-point` for any GeoJSON Feature geometry.
+- S02 Examples (TypeScript) still validates `p.specVersion` and `p.locationType`.
+- S02 Schemas says validation checks "`format` for … `event_timestamp`", but the field is an integer with no format.
+
+---
+
+## 5. How the user's decisions map onto the table
+
+| Decision already made | Where it lands | Effect |
+|---|---|---|
+| `lp_version` is a string. | Section 1.1, `lp_version` row, EAS data type. Extended to all four fields in D11. | A 0.2 schema with `uint8 lp_version` yields records that are not compliant. The value must also match the pattern and be in the accepted set (D1). |
+| Bare `geojson` as a location type is accepted but not compliant. | Section 2.1, last paragraph: it is not one of the nine identifiers. | Record is location-valid when the value is RFC 7946 geometry; `compliant` is false with `deprecated_location_type`. On the main v0.2 schema that is 496 of 508 sampled records (CRAWL). |
+| The `EPSG:4326` short form of `srs` is not compliant. | Section 1.1, `srs` row: it fails the scheme rule (D4). D6 extends it to every other non-URI value. | Stored as submitted, location-valid, `compliant` false with `deprecated_srs`. Note it needs an explicit rule: the JSON Schema's `format: uri` and DART both accept `EPSG:4326`. |
+| Legacy Astral records (no `lp_version`) are never compliant. | Section 1.3. | No rule table. D3 asks whether spec 0.1 records get the same treatment. |
+| (From design 4 and 7.3) `lp_version` `1.0.0` is not a real version. | Section 3 and D1. | Not compliant. |
+
+**What would be compliant today, if every recommendation is accepted (inferred from CRAWL, not re-checked):** only the 23 Sepolia records on schema `0x7e142d0c…`, which carry `lp_version` `0.2.0`, a CRS84 URI and `geojson-point`. Every other sampled record fails on `lp_version` (`1.0.0`), on `location_type` (bare `geojson`), on `srs` (short form), or by generation. That matches the design's expectation in section 7.3 that almost all existing records are queryable but not compliant.

@@ -44,12 +44,35 @@ Where the index got a record's attestation: from EAS Scan, or by direct submissi
 _Avoid_: origin (that word is used for schemas)
 
 **Location-valid**:
-Said of a record whose location value is geospatially valid. A record that is not location-valid is kept and flagged, and is not served by queries.
+Said of a record whose location value is geospatially valid for its stated location type. A record that is not location-valid is kept and flagged, and can be fetched only by its UID.
 _Avoid_: valid (unqualified), invalid
 
 **Compliant**:
-Said of a record that fully conforms to the Location Protocol spec for its stated version: the minimal fields are present with the correct data types, the values are valid, and the version is a real one. It describes form, never whether the claim is true.
+Said of a record that fully conforms to the Location Protocol spec for its stated version: the minimal fields are present with the correct data types, the values meet that version's rules, and the version is a real one. It describes form, never whether the claim is true.
 _Avoid_: valid, verified, trusted
+
+**Signed package**:
+The JSON object that carries an offchain attestation together with its signature and signer, as EAS tools produce it.
+_Avoid_: envelope, signed envelope
+
+**Signature status**:
+Whether the index has verified an offchain record's signature itself: verified, failed, or not verified. An onchain record has none.
+
+**Canonical fields**:
+The Location Protocol base fields of a record under their current names, whatever the schema called them. Their values are kept exactly as attested.
+
+**Extras**:
+Every other field of a record's attestation, under the schema's own names.
+
+**Issue**:
+One finding about a record's values, saying which flag it affects, if any.
+_Avoid_: warning, error, problem (that word is for schemas)
+
+**Undecodable**:
+Said of a record whose attestation data cannot be read against its schema. It is kept, with both flags false.
+
+**Event time**:
+When the attested event happened, as opposed to when the attestation was made.
 
 **Testnet**:
 Said of a chain, and of every record on it, that is a test network and not a main network.
@@ -60,15 +83,22 @@ Said of a chain, and of every record on it, that is a test network and not a mai
 The three inputs that define an EAS schema: a schema string, a resolver address and a revocable flag. Its UID is a hash of those three and is the same on every chain.
 
 **Indexable**:
-Said of a schema whose string has the location fields (`srs`, `location`, and `location_type` or `locationType`), whatever their data types. It is the only condition for a schema's attestations to be indexed.
+Said of a schema whose string has fields named exactly `srs`, `location`, and `location_type` or `locationType`, whatever their data types. It is the only condition for a schema's attestations to be indexed.
 _Avoid_: compliant (that word is for records), approved, whitelisted
 
 **Generation**:
-Which version of the Location Protocol spec a schema's field names match: legacy, 0.1 or 0.2. Descriptive only.
+Which version of the Location Protocol spec a schema's field names match: legacy, 0.1 or 0.2. Every indexable schema has exactly one. Descriptive only.
 _Avoid_: tier, version
 
 **Problem**:
 One way a schema deviates from its generation's spec. Descriptive only.
+
+**Origin**:
+How the index first learned of a schema: found on EAS Scan, looked up for a submission, or registered with the index.
+_Avoid_: source (that word is for records)
+
+**Rule set**:
+The versioned set of rules the engine uses to classify schemas and validate records. Records can be reprocessed when it changes.
 
 **Registered onchain**:
 Said of a schema that exists in a chain's EAS schema registry.

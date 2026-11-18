@@ -1,23 +1,23 @@
 # Location index API: greenfield design
 
 **Date:** 2026-11-17
-**Status:** approved by the user on 2026-11-17, after two rounds of review. Revised 2026-11-18 at the user's direction: v1 is cut to onchain indexing and reading (section 2.1), and the record flags and terms changed (section 1.2). No implementation plan yet; the user has not asked for one. Section 16 lists what is still open.
+**Status:** approved by the user on 2026-11-17. **Revised 2026-11-18 after four pre-plan checks** ([docs/review/](../review/)); an adversarial review of the revision was then run and its findings folded in. This revision has not been re-approved, and section 17 lists the decisions it is waiting on. No implementation plan yet; the user has not asked for one.
 **Name:** `geo-index` (a sibling to `geo-notary`)
-**Background:** [schema-agnostic redesign research](../research/2026-11-17-schema-agnostic-redesign.md)
+**Background:** [schema-agnostic redesign research](../research/2026-11-17-schema-agnostic-redesign.md). That report predates the [glossary](../../GLOSSARY.md) and uses older words ("indexer", "tier", "approved").
 
-Lines marked **(my call)** are choices Claude made. The user went through each of them before approving and raised one comment, on the attestation routes, which is resolved in section 10.2. Everything else under "Decided" came from the user.
+Lines marked **(my call)** are choices Claude made that the user has not reviewed. Lines marked **(open, O*n*)** wait on a decision in section 17. Everything else under "Decided" came from the user.
 
 ---
 
 ## 1. Intent
 
-Build a new service, from scratch, that does what the Astral API does (index Location Protocol attestations and serve them for spatial queries) without the Astral API's coupling to one EAS schema. It should be more open and flexible than Astral:
+Build a new service, from scratch, that indexes attestations carrying Location Protocol fields and serves them as records for spatial queries, without coupling to one EAS schema. It should be open and flexible:
 
 - any schema that carries the Location Protocol fields can be indexed, not one hard-coded UID
-- signed offchain attestations can be submitted directly, so the index can serve data EAS Scan never sees
-- one definition of "compliant" is shared with the mobile apps and geo-notary, because it lives in the `location_protocol` Dart library
+- records come from every supported chain and are queried together
+- there is one definition of "compliant", held in the Dart engine. In v1 that definition lives in this repository only. Sharing it with the mobile apps and geo-notary, by moving it into the `location_protocol` library, is the aim and is not yet planned (section 16).
 
-The research report found that making the existing API schema-agnostic is close to a rewrite of its ingestion pipeline and storage. This design is the alternative: start clean.
+The research report found that making the existing Astral API schema-agnostic is close to a rewrite of its ingestion pipeline and storage. This design is the alternative: start clean.
 
 **The main goal (in the user's words) is downstream:** indexing and serving attestations so third parties can discover them and independently re-verify them.
 
@@ -25,7 +25,7 @@ The research report found that making the existing API schema-agnostic is close 
 
 1. **The Garden Crawl Dashboard backend.** It was designed around the Astral API as its attestation gateway. The user expects to build an ETL pipeline that pulls from the geo-index API, transforms the records and stores them in the dashboard's own database; the dashboard then queries only that database, which adds review status, proofcheck results and media. geo-index populates that backend. It does not replace it. An ETL needs to ask "what changed since my last pull", including revocations (section 10.1).
 2. **The Astral API MCP.** The user supplies the endpoint to query. Today the MCP calls Astral's `GET /api/v0/location-proofs` (with `chain`, `prover`, `limit`, `offset`), `/config` and `/health`, so it will need updating for this service.
-3. **Someone querying directly** with curl or Postman: location attestations for an area, a time range, or the latest N.
+3. **Someone querying directly** with curl or Postman: records for an area, a time range, or the latest N.
 
 The read API is public and anonymous.
 
@@ -37,18 +37,18 @@ The full list is in [GLOSSARY.md](../../GLOSSARY.md).
 |---|---|
 | **Attestation** | The signed EAS object itself, onchain or offchain. |
 | **Record** | The index's entry for one attestation: the attestation plus what the index derived from it (geometry and flags). The user chose "record" for what the API serves, because the indexed data are geospatial records. Note: this service implements OGC API Features, not OGC API Records, which is a separate standard for metadata catalogues. |
-| **Indexable** (schema) | The schema string has the location fields (`srs`, `location`, and `location_type` or `locationType`; `lp_version` is optional so that legacy schemas qualify) under any generation's names, whatever their data types. This is the only gate on what gets indexed. |
-| **Generation**, **problems** (schema) | Descriptive only: which spec generation the schema matches (`legacy`, `0.1`, `0.2`) and how it deviates from it. They never block indexing. |
-| **Location-valid** (record) | The record's `location` value is geospatially valid. A record that is not location-valid is stored and flagged, and is not served by queries. |
-| **Compliant** (record) | One true-or-false flag: the record fully conforms to the Location Protocol spec for its stated version. The minimal schema fields are present with the correct data types, the values are valid, and `lp_version` is a valid version whose rules the schema and values meet. A record can be location-valid and queryable while not compliant. |
+| **Indexable** (schema) | The schema string has fields named exactly `srs`, `location`, and `location_type` or `locationType` (case-sensitive whole names), whatever their data types. A version field is optional so that legacy schemas qualify. This is the only gate on what gets indexed. |
+| **Generation**, **problems** (schema) | Descriptive only: which spec generation the schema's field names match, and how the schema deviates from it. They never block indexing. |
+| **Location-valid** (record) | The record's `location` value is geospatially valid for its stated location type. It is about the value and its type, not the `srs`. A record that is not location-valid is stored and flagged, and is served only by `GET /v1/record/{uid}` (decided by the user). |
+| **Compliant** (record) | One true-or-false flag: the record fully conforms to the Location Protocol spec for its stated version. The minimal schema fields are present with the correct data types, the values are valid, and the version is a valid one whose rules the schema and values meet. A record can be location-valid and queryable while not compliant. |
 | **Type** (record) | Where the attestation lives: `onchain` or `offchain`. |
+| **Source** (record) | Where the index got it: `eas_scan` or `geo_index` (submitted directly; v2). |
 | **Verify**, **validate** | To verify is to confirm an attestation is authentic: its signature if offchain, the chain if onchain. To validate is to judge a record's location and its conformance to the spec, which produces the two flags. |
 | **The index**, **EAS Scan** | "The index" is this service. "EAS Scan" is the service it reads attestations from. "Indexer" on its own is avoided, since it could mean either. |
-| **Source** (record) | Where the index got it: `eas_scan` (EAS Scan) or `geo_index` (submitted directly; v2). |
 
-There is no approval step and no first-class or second-class schema. Nothing is thrown away: everything that carries the location fields is stored, and the flags let queries filter.
+There is no approval step and no first-class or second-class schema. Nothing is thrown away: every attestation on an indexable schema is stored, and the flags let queries filter.
 
-These two flags replace the earlier three-value validation status. They carry the same information: old `valid` is compliant; old `valid_with_warnings` is location-valid but not compliant; old `invalid` is not location-valid.
+**Generation is read from the field names (my call).** The rule is total: a schema with a `location_type` field is `0.2`; otherwise one with `locationType` and `specVersion` is `0.1`; otherwise it is `legacy`. A schema whose names mix generations (both type fields, or `locationType` with `lp_version`, or `location_type` with `specVersion`) still gets the generation this rule gives, plus a problem, `mixed_generation_names`, and its records are never compliant. In the review's data no indexable schema mixes names (26 are `0.2`, 7 are `0.1`, 17 are `legacy`).
 
 ## 2. Decided by the user
 
@@ -56,7 +56,7 @@ These two flags replace the earlier three-value validation status. They carry th
 - Node.js server written in TypeScript, using a compiled binary of the Dart package, as geo-notary does.
 - Scope: index onchain attestations **and** accept signed offchain attestations. The server holds no keys and never signs or submits anything. Accepting offchain submissions is v2 (section 2.1).
 - **Engine-centred** split: Node handles HTTP, the database and scheduling. The Dart engine handles everything protocol-shaped.
-- It lives in a **new repository**, not inside astral-api. It is [`DecentralizedGeo/geo-index`](https://github.com/DecentralizedGeo/geo-index), created as a private repository on 2026-11-18 (owner and visibility chosen by the user). The repo follows geo-notary's conventions (layout, CI, Docker), not astral-api's. "This repo" below means this one.
+- It lives in a **new repository**, not inside astral-api: [`DecentralizedGeo/geo-index`](https://github.com/DecentralizedGeo/geo-index), created as a private repository on 2026-11-18. The repo follows geo-notary's conventions (layout, CI, Docker), not astral-api's. geo-notary is a separate repository (`DecentralizedGeo/geo-notary`); a builder needs read access to it.
 
 ### 2.1 v1 and v2 (decided by the user, 2026-11-18)
 
@@ -64,7 +64,14 @@ The Garden Crawl Dashboard relies on onchain attestations and does not need sche
 
 - **v1:** schema discovery from EAS Scan, ingestion of what EAS Scan holds, the flags, and the read API (OGC API Features plus the `/v1/record/` and `/v1/schema/` read routes), with the three admin job triggers.
 - **v2:** `POST /v1/attestation/submit`, `POST /v1/attestation/check`, `POST /v1/schema/register`, and the engine's `verify-offchain` command. Sections 9.1 (registration) and 9.3 describe them and are kept as the v2 design.
-- **Still in v1 (my call):** offchain attestations that EAS Scan already holds. They arrive through the same poll as onchain ones at no extra cost, and are served as `type = offchain`, `source = eas_scan`, with a note that this service has not checked their signature.
+
+Added by Claude, not decided by the user:
+
+- **Also in v1 (my call):** `GET /v1/chain/list`, `GET /v1/stats` and `GET /health`.
+- **Also in v1 (my call):** offchain attestations that EAS Scan already holds. They arrive through the same poll as onchain ones, as `type = offchain`, `source = eas_scan`. EAS Scan returns a signed package for each (section 4), so v1 stores it, which should let third parties re-verify these records. That no such package has yet been verified is stated in section 4.
+- **(open, O1):** whether the index itself verifies those packages in v1. That would move `verify-offchain`, which the user placed in v2, into v1.
+
+Several columns and filters have only one possible value until v2 (`source` is always `eas_scan`; schema `origin` is always `eas_scan`). They are kept in v1 so the data model does not change when v2 lands.
 
 ### 2.2 Assumptions of the system (stated by the user)
 
@@ -80,49 +87,62 @@ The Garden Crawl Dashboard relies on onchain attestations and does not need sche
 1. Index attestations from every indexable schema on every configured chain.
 2. Accept signed offchain attestations over HTTP, verify them, and index them alongside onchain ones (v2).
 3. Serve spatial, temporal and attribute queries over a standards-based read API.
-4. Keep every record independently verifiable: a client can fetch the raw data or signed envelope and check it without trusting this service.
-5. Keep all protocol knowledge in the Dart engine, and move the reusable parts upstream into `location_protocol`.
+4. Keep every record independently verifiable: a client can fetch the raw data or the signed package and verify it without trusting the index.
+5. Keep all protocol knowledge in the Dart engine.
 
 **Non-goals**
 
 - Building, signing or submitting attestations (geo-notary's job).
-- Migrating rows from the Astral database. The new index re-ingests from the chain.
+- Migrating rows from the Astral database. The index ingests afresh from EAS Scan.
 - Route compatibility with Astral's `/api/v0` **(my call)**.
 - Changes to astral-sdk.
 - Verifying proof recipes or hosting media.
-- Publishing submitted offchain attestations to IPFS in v1. The user wants this captured for after v1 (section 13).
-- A GraphQL API for clients in v1 (section 10.4).
+- Publishing submitted offchain attestations to IPFS. The user wants this captured for after v2 (section 13).
+- A GraphQL API for clients (section 10.4).
 - Deleting, hiding or redacting records. Submitting an attestation publishes it; the docs must say so.
-- Onchain timestamps of offchain attestations, revocation of offchain attestations, and any handling of expired attestations. The user has no user story for them; a revoked offchain attestation will still show as live.
+- Onchain timestamps of offchain attestations, finding revocations of offchain attestations that EAS Scan does not report, and any handling of expired attestations. The user has no user story for them; the record of a revoked offchain attestation may still show as live.
 
 **Anti-goals** (these make it a failure even if it runs)
 
 - Filling in defaults for missing fields, as Astral's decoder does (`srs='WGS84'`, `locationType='point'`).
-- Dropping records that fail validation. They are stored with flags.
+- Dropping attestations that fail validation. They are stored with flags.
 - A second definition of compliance in TypeScript.
-- A schema UID, field list or chain list hard-coded outside the registry tables and engine.
+- A schema UID or field list hard-coded outside the registry tables and engine. The chain list is configuration, loaded into the `chains` table (section 8).
 
 ## 4. Constraints
 
-- `location_protocol` 0.1.0 covers the write side only. It has no ABI decoder, no schema-string parser and no compliance classifier. Its validators throw `ArgumentError` instead of returning a result. `verifyOffchainAttestation` is an instance method on `OffchainSigner`.
+- `location_protocol` 0.1.0 covers the write side only. It has no schema-string parser, no schema classifier and no decoder of its own. Its validators throw `ArgumentError` instead of returning a result. `verifyOffchainAttestation` is an instance method on `OffchainSigner`.
+- Of the library, only `SchemaField` was reusable in the spike. `SchemaDefinition` always prepends the four Location Protocol fields, so it cannot represent a legacy schema or any schema as registered, and `SchemaUID.compute` only accepts a `SchemaDefinition`. The engine needs its own UID computation until the library changes.
+- A generic ABI decoder already exists in `on_chain`, a dependency of `location_protocol`: build a tuple parameter from the schema fields and decode. It rejects malformed data by throwing `Error` subclasses with raw messages, returns addresses in mixed-case checksum form, and does not export the address type from its main entry point. The spike's decoder does not handle tuple or struct fields.
 - The library knows only the v0.2 field names (`lp_version`, `srs`, `location_type`, `location`). Three generations exist onchain (legacy Astral, spec 0.1.0, spec 0.2.0-rc.1); see Finding 1 of the research report.
-- About 98% of attestations on the main v0.2 schema use `location_type: "geojson"`, which is not one of the library's nine types.
-- The spec's EAS appendix contradicts itself on the type of `lp_version`. The user says it is a string and will correct the spec page. The classifier rules are still data, so they are easy to change.
-- EAS Scan does not return a signature for offchain attestations (checked 2026-11-17 on its Sepolia and mainnet endpoints: the `Attestation` type has no signature field, and `txid` is empty on every offchain row, so there is no transaction to check against). Most offchain rows do carry an `ipfsHash` (2,241 of 2,253 on Sepolia; 13,254 of 13,771 on mainnet).
-- A ProofMode offchain attestation supplied by the user (Sepolia, schema `0xde87be8a…`, EAS offchain version 2 with a salt) decodes to `lp_version` `1.0.0`, `srs` `urn:ogc:def:crs:EPSG::4326`, `location_type` bare `geojson`, a GeoJSON point in longitude-latitude order, and an integer timestamp field in **milliseconds** (the envelope `time` is in seconds). So the engine must read a third spelling of the SRS, must not apply EPSG:4326's formal latitude-first axis order to GeoJSON, and must know each generation's timestamp unit. Decoded by hand from the file; the engine's fixtures should include it. The `1.0.0` is a ProofMode bug the user will fix, but attestations already signed with it stay as they are, so the engine stores the value as submitted and flags an `lp_version` it does not recognise with a warning **(my call)**.
-- EAS Scan limits: responses over about 100 KB truncate. Keep schema pages to 300 rows and attestation pages to 30. Use `timeCreated` plus `id` as the cursor. Several testnet endpoints return 502 at times.
-- geo-notary spawns the engine once per request. That does not suit bulk ingestion.
-- The service is long-running (workers, schedulers, a child process), so it runs as a container, not on Vercel.
+- The spec is inconsistent about itself. No spec page states its own version number; every payload example in the 0.2 spec writes `"lp_version": "1.0.0"`; the EAS appendix gives `uint8 lp_version` where the data model says string. The user says `lp_version` is a string and will correct the spec page. See the [compliance rule draft](../review/2026-11-18-compliance-rules.md).
+- **EAS Scan returns a signed package for offchain attestations.** For an offchain row, the `data` field is not ABI hex but a JSON string `{"sig": {domain, primaryType, types, signature, uid, message: {…, data: "0x…"}}, "signer": "0x…"}`. `txid` is empty on offchain rows. (An earlier version of this design said EAS Scan returns no signature. That was wrong: the check looked for a signature field and never read `data`.) How far this has been checked, all by Claude with ad hoc queries on 2026-11-18 that were not saved as scripts:
+  - The spike found it on one legacy row.
+  - 200 of 200 sampled offchain rows on each of the Ethereum mainnet and Base endpoints carry a signature and signer. Those rows are on other schemas, not indexable ones.
+  - On the two main indexable schemas, all 23 offchain rows found carry a signature and signer: 21 on the legacy schema on Sepolia (20 with EAS offchain version 2, one with version 1) and 2 on `0xde87be8a…` on Base Sepolia.
+  - **No signature has been verified by anyone.** Whether the library verifies offchain version 1 packages is unchecked.
+- **Real data, measured 2026-11-18** ([rules against data](../review/2026-11-18-rules-vs-data.md)). 1,742 attestations were fetched; 1,703 are on indexable schemas, and 1,568 of those were decoded by EAS Scan. The values come from EAS Scan's decoding, not the engine's.
+  - 19 distinct location-type strings are in use, including `GeoJSON`, `GeoJSON:Point`, `geoJson`, `Point` and `DecimalDegrees<string>`.
+  - `srs` values in use: `EPSG:4326` (914), `urn:ogc:def:crs:EPSG::4326` (514), `http://www.opengis.net/def/crs/OGC/1.3/CRS84` (67), `gps` (40), `EPSG:3857` (19), `WGS84` (14).
+  - 135 legacy attestations (8%) have no decoded data on EAS Scan. 133 of them hold fewer than 32 bytes and cannot decode under any decoder; the other 2 were not tried with the engine's decoder.
+  - `lp_version` `1.0.0` is on 548 records, not only ProofMode's.
+  - Event timestamps are in seconds on some records and milliseconds on others within one schema.
+  - `address` accepts any non-empty text, so strings such as `test-location-1773677707636` are location-valid. This follows the library.
+  - Most of it is test data.
+- A ProofMode offchain attestation supplied by the user (Sepolia, schema `0xde87be8a…`) is the reference fixture: `lp_version` `1.0.0`, `srs` `urn:ogc:def:crs:EPSG::4326`, bare `geojson`, a GeoJSON point in longitude-latitude order, an event timestamp in milliseconds. In v1 the engine uses its data; its signature is used only if O1 is yes, or in v2.
+- EAS Scan limits: some responses arrive cut off as invalid JSON (the spike saw 5 of 7 requests for 50 legacy rows cut at exactly 114,429 bytes; two identical requests succeeded, so size is the likely cause, not a proven one). Keep schema pages to 300 rows and attestation pages to 30, and treat an unparseable response as "too large": halve the page size and retry. Several testnet endpoints return 502 at times. EAS Scan's `decodedDataJson` is inconsistent (a `uint256` is an object on some rows and a decimal string on others).
+- geo-notary spawns its engine once per request, one item at a time. The spike measured its own binary run that way: about 3.5 ms per item, against about 8 ms for a whole batch of 30 in one process. geo-notary itself was not measured.
+- The service is long-running (schedulers, a child process), so it runs as a container, not on Vercel.
 
 ## 5. Approaches considered
 
 | | Approach | Trade-off |
 |---|---|---|
-| **1 (picked)** | **Engine-centred.** Node does HTTP, Postgres and scheduling. Dart does decoding, schema classification, generation mapping, validation and signature verification. | One definition of compliance, shared with mobile and geo-notary. Costs more Dart work up front, and every record crosses a process bridge. |
-| 2 | Split logic. TypeScript decodes and classifies from EAS Scan's decoded JSON; Dart only validates locations and checks signatures. | Less Dart work, faster ingestion. Compliance is defined twice, which is the drift the research found between astral-sdk and the spec. |
+| **1 (picked)** | **Engine-centred.** Node does HTTP, Postgres and scheduling. Dart does decoding, schema classification, generation mapping, validation and signature verification. | One definition of compliance. Costs more Dart work up front, and every attestation crosses a process bridge. |
+| 2 | Split logic. TypeScript decodes and classifies from EAS Scan's decoded JSON; Dart only validates locations and verifies signatures. | Less Dart work. Compliance is defined twice, which is the drift the research found between astral-sdk and the spec. |
 | 3 | All-Dart server. | No bridge. Dart's PostGIS, OGC and GraphQL tooling is thin, and it gives up the TypeScript base. |
 
-The user picked approach 1. The shared definition of compliance is what the current stack lacks, and batching keeps the bridge cost manageable.
+The user picked approach 1. A throwaway spike (branch `claude/spike-engine-bridge-802c7e`, `spike/engine-bridge/FINDINGS.md`) showed the bridge works for decoding: 65 real attestations on two Sepolia schemas decoded and matched EAS Scan, at about 2.5 ms per batch of 30. Classification, validation, geometry and signatures were not part of the spike.
 
 Also considered and dropped: a thin proxy over EAS Scan with no store of its own (cannot do spatial queries or hold offchain data).
 
@@ -130,19 +150,19 @@ Also considered and dropped: a thin proxy over EAS Scan with no store of its own
 
 ```mermaid
 flowchart LR
-    indexers["EAS Scan<br/>(GraphQL, one endpoint per chain)"]
-    submitters["Clients submitting<br/>signed offchain JSON"]
+    easscan["EAS Scan<br/>(GraphQL, one endpoint per chain)"]
+    submitters["Clients submitting<br/>signed offchain JSON (v2)"]
     readers["Clients reading"]
 
     subgraph service["geo-index (one container)"]
         direction LR
         subgraph sources["Sources"]
             poll["EAS Scan poll"]
-            intake["Offchain POST"]
+            intake["Offchain POST (v2)"]
             rpc["RPC logs (later)"]
         end
-        pipeline["Pipeline<br/>batches envelopes,<br/>writes records"]
-        engine["lp_engine worker pool<br/>Dart, compiled native, long-lived<br/>built on location_protocol<br/>decode, classify, map, validate, verify"]
+        pipeline["Pipeline<br/>batches source items,<br/>writes records"]
+        engine["lp_engine<br/>Dart, compiled native<br/>decode, classify, map, validate, verify"]
         store[("Postgres + PostGIS")]
         subgraph api["Read API"]
             ogc["OGC API Features"]
@@ -151,10 +171,10 @@ flowchart LR
         end
     end
 
-    indexers --> poll
-    submitters --> intake
+    easscan --> poll
+    submitters -.-> intake
     poll --> pipeline
-    intake --> pipeline
+    intake -.-> pipeline
     rpc -.-> pipeline
     pipeline <-->|"NDJSON over stdio"| engine
     pipeline --> store
@@ -164,8 +184,8 @@ flowchart LR
 
 Components:
 
-- **Sources.** Each source turns something external into a common envelope: `{chainId, schemaUid, uid, attester, recipient, time, expirationTime, revocationTime, refUid, revocable, dataHex, source, txHash?, signedEnvelope?}`. v1 has two: the EAS Scan poller and the offchain intake endpoint. A source knows nothing about Location Protocol.
-- **Pipeline.** Takes envelopes in batches, calls the engine, writes records. The same code path serves both sources.
+- **Sources.** Each source turns something external into a common **source item**: `{chainId, schemaUid, uid, type, source, attester, recipient, time, expirationTime, revocationTime, refUid, revocable, data, txHash?}`. v1 has one source, the EAS Scan poll. Offchain intake is a second source in v2. A source knows nothing about Location Protocol or EAS encodings: `data` is passed on exactly as received, whether it is ABI hex or a signed package. The engine tells them apart **(my call)**.
+- **Pipeline.** Takes source items in batches, calls the engine, writes records.
 - **Engine.** The only component that understands schemas, ABI data, Location Protocol fields and signatures.
 - **Store.** Postgres with PostGIS.
 - **Read API.** One query layer; OGC API Features and REST are thin presentations of it.
@@ -175,94 +195,123 @@ Components:
 
 ### 7.1 Process model
 
-`lp_engine` is a Dart package in this repo (`packages/index-engine`) compiled with `dart compile exe`. Unlike geo-notary's `location_signer`, it is **long-lived**: Node starts a small pool of engine processes and keeps them running.
+`lp_engine` is a Dart package in this repo (`packages/index-engine`) compiled with `dart compile exe`.
 
 - Protocol: one JSON object per line on stdin, one per line on stdout, matched by `id`. Logs go to stderr.
   - Request: `{"id": "...", "cmd": "...", "input": {...}}`
   - Response: `{"id": "...", "ok": true, "result": {...}}` or `{"id": "...", "ok": false, "error": {"code": "...", "message": "..."}}`
-- Commands that work on attestations take `items: [...]` and return `results: [...]` in the same order. A bad item produces an error entry for that item, not a failed batch.
-- Node restarts a worker that exits or times out and retries its in-flight batch once.
+- Commands that work on attestations take `items: [...]` and return `results: [...]` in the same order. One item never fails a batch. Data that does not decode is not an error: `process` returns a normal result for it (section 7.3). An **error entry** for an item means the engine itself faulted on it. The per-item handler must catch `Error` as well as `Exception`, and turn the decoder's raw messages into `LP_*` codes with their own wording.
+- **Every source item becomes a record, whatever the engine does (my call).** If an item comes back as an error entry, or a batch still fails after its one retry, the pipeline sends that batch's items one at a time to find the item at fault. It stores that item as a record with its attestation fields and raw data, null canonical fields, both flags false and one issue, `engine_error`, carrying the code. The cursor then advances. A later reprocess tries the item again. Without this rule a single bad attestation would either be lost or block its schema's sync for good.
 - The engine is stateless. Every command carries what it needs (schema string, chain id).
 - Error codes keep geo-notary's `LP_*` naming.
+- Batching is what matters for speed: one process per item costs about 106 ms per 30 items.
+
+**How the process is run (open, O2).** The original design keeps a pool of long-lived workers. The spike showed that works, and also that it buys little: a long-lived worker handles a batch of 30 in about 2.5 ms, and starting a fresh process for each batch takes about 8 ms. Either is small beside the EAS Scan requests. These timings are for decoding only: `process` will also validate and derive geometry, and `verify-offchain` was not measured.
+
+- If long-lived: **one request in flight per worker**, with the pool providing concurrency. When a worker dies, Node then knows which request killed it, restarts the worker and retries that request once. With several requests pipelined to one worker, one bad request takes the others down with it (reproduced in the spike).
+- If one process per batch: no pool, no restart logic and no health reporting; a crash fails only its own batch, which is retried once.
 
 ### 7.2 Commands
 
 | Command | Input | Result |
 |---|---|---|
-| `info` | none | engine version, `location_protocol` version, supported chains, known location types, classifier rule-set version |
-| `classify-schema` | `schema` string, `resolver`, `revocable` | computed `uid`; `indexable` (true or false); `generation` (`legacy`, `0.1`, `0.2`, `none`); parsed `fields`; `fieldMap` from canonical name to the schema's actual field name; `problems` |
-| `process` | `items`, each an envelope plus its schema string | per item: `canonical` fields, `extras`, `geometry`, the two flags and `issues` (see 7.3) |
-| `verify-offchain` (v2) | `items`, each an EAS offchain attestation JSON object | per item: `valid`, `uid`, `chainId`, `schemaUid`, `recoveredAddress`, the envelope fields, and on failure `code` and `reason` (the library's `VerificationFailure` values) |
+| `info` | none | engine version, `location_protocol` version, known location types, rule-set version |
+| `classify-schema` | `schema` string, `resolver`, `revocable` | computed `uid`; `indexable` (true or false); `generation` (`legacy`, `0.1`, `0.2`, or null when not indexable); parsed `fields`; `fieldMap` from canonical name to the schema's actual field name; `problems` |
+| `process` | `items`, each a source item plus its schema string | per item: `dataHex`, `signedPackage` when `data` was one, `canonical` fields, `extras`, `geometry`, the two flags and `issues` (see 7.3) |
+| `verify-offchain` (v2, or v1 if O1 is yes) | `items`, each an EAS signed package | per item: `verified` (true or false), `uid`, `chainId`, `schemaUid`, `recoveredAddress`, the attestation fields, and on failure `code` and `reason` (the library's `VerificationFailure` values) |
 
-`process` decodes `dataHex` itself, using the schema string. It does not trust EAS Scan's `decodedDataJson` **(my call)**. That keeps onchain and offchain records on one decode path and removes a dependency on EAS Scan's decoder.
+`process` accepts `data` as ABI hex or as an EAS signed package. For a package it takes the ABI hex from `sig.message.data` and returns the package text unchanged as `signedPackage`. It then decodes the hex itself, using the schema string. It does not trust EAS Scan's `decodedDataJson` **(my call)**. That keeps onchain and offchain attestations on one decode path, and the spike found `decodedDataJson` inconsistent.
+
+`classify-schema` computes the UID with the engine's own code (section 4). The schema-string parser must tolerate stray spaces, which two real legacy schemas have.
 
 ### 7.3 What `process` returns
 
-- `canonical`: `lp_version`, `srs`, `location_type`, `location`, and `event_timestamp` when the schema has one. Legacy and 0.1 field names are mapped onto these. A field the record does not have is `null`. Nothing is invented.
-- `extras`: every other decoded field, by its own name, with values in JSON-safe form (big integers as decimal strings, bytes as `0x` hex).
-- `geometry`: GeoJSON in the record's **own** SRS, plus `geometry_srid` (the EPSG code that SRS resolves to), or `null` when none can be derived (for example `address`, or an `srs` value the engine does not recognise). The engine does not reproject. PostGIS does (section 8).
-- `location_valid`: true when the `location` value is geospatially valid for its location type.
-- `compliant`: true when the record fully conforms to the spec for its stated `lp_version` (section 1.2). A record that is not location-valid is never compliant.
-- `issues`: a list of `{code, field, severity, message}` that explains both flags.
+- `canonical`: `lp_version`, `srs`, `location_type`, `location`, and `event_timestamp` when the schema has an integer field named `event_timestamp`, `eventTimestamp` or bare `timestamp` (the last decided by the user, 2026-11-18). Legacy and 0.1 field names are mapped onto these; the 0.1 `specVersion` maps onto `lp_version` **(my call)**. Values are exactly as attested, in JSON-safe form whatever the field's Solidity type (a `uint8` version of 1 is stored as `"1"`). A canonical field typed as something other than `string` is recorded as a schema problem. A field the attestation does not have is `null`. Nothing is invented.
+- `extras`: every other decoded field, by its own name, with values in JSON-safe form (big integers as decimal strings, bytes as `0x` hex). Addresses are lower-cased **(my call)**.
+- `geometry`: GeoJSON in the attestation's **own** SRS, plus `geometry_srid`, or `null` when none can be derived. The engine does not reproject. PostGIS does (section 8).
+- `location_valid`: true when the `location` value is geospatially valid for its stated location type.
+- `compliant`: true when the record fully conforms to the spec for its stated version (section 1.2). A record that is not location-valid is never compliant.
+- `issues`: a list of `{code, field, affects, message}`. `affects` is `location_valid`, `compliant` or `none`, and says which flag the issue turns false. This replaces the earlier status and severity words; where the compliance rule draft says "warning-level", read `affects: none`.
 
-Examples:
+**Rules already settled**
 
-- Bare `geojson` as the location type (decided by the user): accepted, geometry is still derived from the GeoJSON `type`, and the record is location-valid but **not compliant** (`deprecated_location_type`).
-- The `EPSG:4326` short form of `srs` (decided by the user): stored as submitted, not rewritten; location-valid but **not compliant** (`deprecated_srs`).
-- An `lp_version` that is not a real spec version, such as ProofMode's `1.0.0`: not compliant.
-- An unrecognised location type, or a location that does not parse: not location-valid, so not served by queries.
+- Bare `geojson` as the location type (decided by the user): accepted, geometry is derived from the GeoJSON `type`, location-valid but not compliant (`deprecated_location_type`).
+- The `EPSG:4326` short form of `srs` (decided by the user): kept as attested, not rewritten; not compliant (`deprecated_srs`).
+- A version that is not a real spec version, such as `1.0.0`: not compliant. `1.0.0` was a ProofMode bug the user will fix, and it is also what the spec's own examples show.
+- A legacy record has no version and predates the spec, so it is never compliant (my reading of the user's definition, which the user has seen).
+- Axis order comes from the location type, never from the `srs` **(my call)**: GeoJSON and `wkt` are longitude first, and `coordinate-decimal+lon-lat` says its order in its name.
+- **Undecodable data (my call).** When the data does not decode against the schema, `process` still returns a result and the record is stored: every canonical field is null, `extras` is empty, both flags are false, and there is one issue, `undecodable_data`. The raw data is kept. This covers the 135 legacy attestations found, a schema with an impossible type such as `unit8`, and any schema whose field types the engine's decoder does not support (the spike's did not handle tuple fields).
+- **Location-valid without a geometry.** An `address` has no geometry. So does a record whose `srs` the engine cannot resolve (`unsupported_srs`, which affects neither flag unless the compliance rules say otherwise). Such a record is location-valid with `geometry: null`; non-spatial queries serve it and `bbox` results leave it out.
 
-**What this means for today's data.** About 98% of attestations on the main v0.2 schema use bare `geojson`, and the ProofMode attestations also carry `lp_version` `1.0.0`. Under the user's definition almost all existing records are therefore queryable but not compliant. That is the intended reading of the flag, not a fault.
+**SRS resolution.** The engine resolves `srs` to a PostGIS SRID and returns the geometry untouched; PostGIS reprojects to 4326 for the `geom` column (decided by the user). All spatial querying happens in PostGIS, never in the engine. The known spellings:
 
-**Older generations (my reading of the user's definition).** Compliance is judged against the spec for the record's stated version. A 0.1 record is judged by the 0.1 spec. A legacy Astral record has no `lp_version` and predates the spec, so it is never compliant; it is location-valid whenever its location parses.
+| `srs` as attested | SRID | Note |
+|---|---|---|
+| `http://www.opengis.net/def/crs/OGC/1.3/CRS84` | 4326 | CRS84 has no EPSG code; it is the same datum, longitude first. |
+| `urn:ogc:def:crs:EPSG::4326`, `EPSG:4326` | 4326 | |
+| `gps`, `WGS84` | 4326 | **(open, O3)**: legacy values that are not identifiers. Reading them as 4326 is a convention, not something the record says. All 54 real records are GeoJSON points in degrees. |
+| `EPSG:3857` | 3857 | **(open, O3)**: all 19 real records with this value hold degrees, so reprojecting them places them at 0°N 0°E. |
 
-- Old names are mapped onto the canonical field names. Old values are **interpreted, not rewritten**: the engine holds a lookup table per generation that tells it how to read old `srs` and location-type values (for example `EPSG:4326`, `gps`, and the legacy Astral location types such as `DecimalDegrees<string>`) so geometry can be derived. The stored canonical values stay exactly as submitted, and the issue reports how the value was read. This table is internal to the engine. It is not a whitelist.
-- The legacy Astral schema `0xba4171…` is indexable with generation `legacy`, so it is indexed like any other. Step 1's fixtures include legacy and 0.1 attestations sampled from EAS Scan.
+**Rules that wait on decisions**
 
-**Location-valid without a geometry.** Some valid locations give no geometry: an `address`, or an `srs` the engine cannot resolve. Such a record is location-valid with `geometry: null`; it is served by non-spatial queries and left out of `bbox` results.
+- **Which location-type strings are recognised (open, O4).** Geometry derivation was designed for the nine spec types plus bare `geojson`. Real data has 19 strings. As designed, a type the engine does not recognise is not location-valid and is not served. That would hide 432 records whose value parses cleanly (341 hold GeoJSON, 91 hold text pairs or string arrays), including 77% of Base mainnet's decodable records. The engine's lookup table of recognised strings is therefore what decides serving, and its content is the user's to settle.
+- **Whether the stated type or the value is the authority (open, O4).** A few records hold a value that is readable but not as the stated type (a text pair under `Point`, a Feature under `DecimalDegrees<string>`).
+- **Text-pair types with no reliable axis order (open, O5).** `DecimalDegrees<string>` is used with both orders on the same schema.
+- **Locations that are not strings, and `scaledCoordinates` as a bare integer array (open, O4).** Six indexable schemas type `location` as `bytes`, `string[]`, `uint40[]` or `int40[]`.
+- **The rules behind both flags (open, O7).** The [compliance rule draft](../review/2026-11-18-compliance-rules.md) lists 24 decisions for the spec author. Some decide `compliant` (which version strings are valid, required data types, which `srs` spellings comply). Others decide `location_valid`, and therefore what is served: how deep the GeoJSON check goes, coordinate range checks, geohash length, which WKT is accepted, whether an address may be blank, the shape of `scaledCoordinates`, and whether a text pair is acceptable where the spec type expects JSON. Until they are settled, neither flag can be fully implemented. On today's data `compliant` would be true for at most 33 records, all test data.
 
-Geometry derivation in v1 covers `geojson-point/line/polygon`, bare `geojson`, `coordinate-decimal+lon-lat`, `wkt`, `geohash` (cell rectangle), `scaledCoordinates` and `h3` (cell boundary).
+**Event time (decided by the user, 2026-11-18; O9).** Every field beyond the four base fields is an optional composable field, so nothing here affects either flag. The rule, recorded in full under gap 10 of the [rules against data](../review/2026-11-18-rules-vs-data.md) report:
 
-**SRS handling (decided by the user).** The engine resolves the record's `srs` value to an EPSG code and returns the geometry untouched. PostGIS reprojects it to EPSG:4326 for the `geom` column, so a legacy `EPSG:3857` record gets a queryable geometry. An `srs` value that resolves to no known code gives `geometry: null` with an `unsupported_srs` warning. All spatial querying happens in PostGIS, never in the engine.
+- The canonical `event_timestamp` keeps the value exactly as attested. The derived `event_time` is a `timestamptz` holding that instant in whole seconds, in UTC; the API returns it in RFC 3339 with a `Z`.
+- The unit is inferred per value from its size, since units vary within one schema: below 10^11 is seconds, below 10^14 milliseconds, below 10^17 microseconds, anything larger nanoseconds. Only 10-digit and 13-digit values, and zero, occur on indexable schemas today.
+- Zero means unset, and `event_time` is null. An implausible result (before a floor such as the year 2000, or well after the attestation's own `time`) also leaves it null. The exact floor and margin are left to the builder.
+- An informational issue records how the value was read, for example `event_timestamp_read_as_milliseconds`. It affects neither flag.
+- Free-text fields such as `actionDate`, and a `timestamp` typed `string`, stay in `extras`.
+- The index does not correct a wrong value. ProofMode Android wrote local time as if it were UTC until 2026-10-02, so `event_time` on its older records is off by the device's UTC offset (449 of the 513 fetched; measured in the report).
 
-### 7.4 What moves upstream
+Geometry derivation in v1 covers `geojson-point/line/polygon`, bare `geojson`, `coordinate-decimal+lon-lat`, `wkt`, `geohash` (cell rectangle), `scaledCoordinates` in the spec's shape, and `h3` (cell boundary), plus whatever O4 adds.
 
-The engine needs four things `location_protocol` lacks. They are written in `packages/index-engine` first so this project is not blocked on library releases, and each is then offered upstream as its own PR **(my call)**:
+### 7.4 What the engine adds to `location_protocol`
 
-1. A generic ABI decoder, the inverse of `AbiEncoder`, driven by a schema string.
-2. A schema-string parser and compliance classifier, with the generation rules as a data table.
+Four things the engine needs that the library lacks. They are written in `packages/index-engine`. Whether and when any moves upstream is deferred (section 16).
+
+1. A schema-string parser, and decoding driven by it. The decoder itself is `on_chain`'s; the engine adds the parser, JSON-safe value conversion and error wording.
+2. A schema classifier (indexable, generation, problems), with the generation rules as a data table, and UID computation for any schema string.
 3. A reporting form of validation that returns issues instead of throwing.
 4. Offchain verification that needs no signer or private key.
-
-Once upstream, the engine package shrinks to the worker loop, the command handlers and geometry derivation.
 
 ## 8. Data model
 
 Postgres with PostGIS. Names are indicative.
 
-**`chains`**: `chain_id` (pk), `name`, `testnet` (true or false; asked for by the user so testnet data can be told apart and filtered), `eas_address`, `schema_registry_address`, `eas_scan_url`, `enabled`. Seeded from the engine's `info` output plus the EAS Scan URLs.
+**`chains`**: `chain_id` (pk), `name`, `testnet` (asked for by the user), `eas_address`, `eas_scan_url`, `enabled`, plus the chain's discovery cursor and revocation cursor with `last_run_at` and `last_error` for each. Loaded from a configuration file at start-up. Which chains v1 enables is **(open, O6)**. `eas_address` is used only to verify offchain signatures.
 
-**`schemas`**: pk `uid` (proposed by Claude, agreed by the user). A schema UID is a hash of the schema string, resolver and revocable flag and does not include the chain, so one row describes the schema wherever it is used. The schema string is always stored next to the UID.
+**`schemas`**: pk `uid` (agreed by the user). A schema UID is a hash of the schema string, resolver and revocable flag and does not include the chain, so one entry describes the schema wherever it is used. The schema string is always stored next to the UID.
 - `schema_string`, `resolver`, `revocable`
 - `indexable`, `generation`, `field_map` (jsonb), `problems` (jsonb), `rules_version`
-- `origin`, descriptive only: `eas_scan` (found by discovery), `registry` (looked up onchain when an offchain submission named it) or `submitted` (registered with this service through `POST /v1/schema/register`)
+- `origin`, descriptive only: `eas_scan` (found by discovery), `registry` (v2: looked up when a submission named it) or `submitted` (v2: registered with the index)
 - `first_seen_at`
 
-**`schema_chains`**: pk `(chain_id, uid)`. One row per chain where the schema is registered onchain: `creator`, `registered_at`, `attestation_count` (as last reported by EAS Scan). A schema registered only with this service has no rows here, and the read API shows it as not registered onchain.
+Only indexable schemas are stored **(my call)**. `indexable` exists for one case: a later rule set under which a stored schema no longer qualifies. Its entry and its records are kept and still served as before, its collection remains, `GET /v1/schema/list` shows it with `indexable` false, and syncing stops.
+
+**`schema_chains`**: pk `(chain_id, uid)`. One entry per chain where the schema is registered onchain: `creator`, `registered_at`, `attestation_count` (as last reported by EAS Scan).
 
 **`records`**: unique `(chain_id, uid)`.
-- Envelope: `schema_uid`, `type` (`onchain` or `offchain`), `source` (`eas_scan` or `geo_index`), `attester`, `recipient`, `time`, `expiration_time`, `revocation_time`, `ref_uid`, `revocable`, `tx_hash`
-- Canonical: `lp_version`, `srs`, `location_type`, `location` (jsonb), `event_time`
-- `geom` `geometry(Geometry, 4326)` with a GiST index, filled by `ST_Transform` from the engine's geometry and `geometry_srid`; `source_srid` keeps the original code
+- Attestation fields: `schema_uid`, `type` (`onchain` or `offchain`), `source` (`eas_scan` or `geo_index`), `attester`, `recipient`, `time`, `expiration_time`, `revocation_time`, `ref_uid`, `revocable`, `tx_hash`
+- Canonical: `lp_version`, `srs`, `location_type`, `event_timestamp` (text, as attested), `location` (jsonb, holding the attested value whatever its Solidity type), `event_time` (derived, section 7.3)
+- `geom` `geometry(Geometry, 4326)` with a GiST index, filled by `ST_Transform` from the engine's geometry and `geometry_srid`; `source_srid` keeps the original
 - `extras` (jsonb, GIN index)
-- `data_hex` (the raw ABI data), and `signed_envelope` (jsonb, offchain only: exactly what was submitted)
+- `data_hex` (the raw ABI data) and `signed_package` (text, offchain only: the package exactly as received, byte for byte, so it can be re-verified)
+- `signature_status`: `verified` when the index has verified the offchain signature itself, `failed` when it tried and the signature did not verify, `not_verified` when it has not tried, and null for onchain records
 - `location_valid`, `compliant`, `issues` (jsonb), `engine_version`, `ingested_at`, `updated_at`
 
-**`sync_state`**: pk `(chain_id, schema_uid, kind)` where `kind` is `attestations` or `revocations`. Holds `cursor_time`, `cursor_id`, `last_run_at`, `last_error`. A separate row per chain with `kind = schemas` tracks discovery.
+`updated_at` moves only when something stored about the record changes: first ingestion, revocation, or a reprocess whose result differs **(my call)**.
+
+**`sync_state`**: pk `(chain_id, schema_uid)`. The attestation cursor for one schema on one chain: `cursor_time`, `cursor_id`, `last_run_at`, `last_error`.
 
 A new schema starts with an empty cursor, so its full history is ingested. This is the bug the research found in Astral's per-chain `MAX(timestamp)` cursor.
 
-How a record with a good schema but bad values is stored (the user asked for this to be spelled out): the row is written in full. The canonical columns hold whatever decoded, `geom` is null, `location_valid` and `compliant` are false, and `issues` names each problem with its field. Nothing is dropped and nothing is filled in. The user accepted this as the starting point.
+How a record with a good schema but bad values is stored (the user asked for this to be spelled out, and accepted it): the record is written in full. The canonical columns hold whatever decoded, `geom` is null, `location_valid` and `compliant` are false, and `issues` names each problem with its field. Nothing is dropped and nothing is filled in.
 
 ## 9. Ingestion
 
@@ -270,56 +319,60 @@ How a record with a good schema but bad values is stored (the user asked for thi
 
 Decided by the user: there is no approval. A schema that is indexable is indexed.
 
-- A discovery run queries each enabled chain's EAS Scan endpoint with the two `contains` filters from the research (one on `srs` + `location`, one on `locationType` / `location_type` / `lp_version`), sends each schema string to `classify-schema`, and upserts into `schemas`. Indexable schemas start syncing on the next run.
-- A schema can also enter the registry when an offchain submission names one that is registered onchain but not yet known here (section 9.3), or by being registered with this service (below). No admin step is involved.
-- Discovery runs daily and on demand.
+- A discovery run queries each enabled chain's EAS Scan endpoint for schemas whose string contains both `srs` and `location`, sends each schema string to `classify-schema`, and stores the indexable ones. They start syncing on the next run. The research's second filter, for schemas without `srs`, is dropped **(my call)**: under the agreed rule those are never indexable.
+- A known consequence of the agreed rule: 12 real schemas with `location` and `locationType` but no `srs` (39 attestations, all holding coordinates) are not indexed.
+- Discovery runs daily and on demand. A run with a new `rules_version` reclassifies every stored schema.
+- The catalogue will contain empty and junk schemas (six `test_` schemas, one with the impossible type `unit8`). `GET /v1/schema/list` shows each schema's record count and can filter to schemas that have records **(my call)**.
 
-**Registering a schema with this service (asked for by the user; v2).** `POST /v1/schema/register` takes the three inputs that define a schema: `{ "schema": "string lp_version,...", "resolver": "0x…", "revocable": true }`. The engine computes the UID and classifies the schema. An indexable one is stored with `origin = submitted` and the response returns its UID; one that is not indexable returns `422 schema_not_indexable`. A repeat returns the existing row.
+**Registering a schema with the index (asked for by the user; v2).** `POST /v1/schema/register` takes the three inputs that define a schema: `{ "schema": "string lp_version,...", "resolver": "0x…", "revocable": true }`. The engine computes the UID and classifies the schema. An indexable one is stored with `origin = submitted` and the response returns its UID; one that is not indexable returns `422 schema_not_indexable`. A repeat returns the existing entry.
 
 - Routes are named by the user: `/v1/schema/register` and `/v1/schema/list`, so each says what it does and more can be added under `/v1/schema/`.
-- An offchain attestation for any enabled chain (Sepolia, say) can be submitted against a schema that is registered only here. Verifying the signature does not involve the schema registry, and decoding only needs the string. For the same attestation to validate on EAS Scan, the schema must also be registered onchain on that chain.
-- This does **not** register the schema onchain. It records the schema here so that offchain attestations against it can be decoded, and so that `GET /v1/schema/list` works as a catalogue of location schemas people can reuse or model new ones on.
-- It is needed because a schema string cannot be recovered from a UID or from attestation data. The UID is a one-way hash. The attestation data is ABI-encoded values only, with no field names and no reliable type information. The string has to come from the onchain registry or from someone who knows it.
-- It is public and anonymous like offchain intake, behind the same rate limit **(my call)**. A registered schema makes no claim about anyone: the UID either matches the string or it does not.
+- An offchain attestation for any enabled chain (Sepolia, say) can be submitted against a schema that is registered with the index only. Verifying the signature does not involve the schema registry, and decoding only needs the string. For EAS Scan to display the same attestation, the schema must also be registered onchain on that chain.
+- This does **not** register the schema onchain. It records the schema so that offchain attestations against it can be decoded, and so that `GET /v1/schema/list` works as a catalogue of location schemas people can reuse or model new ones on. A schema registered with the index only has no `schema_chains` entries.
+- It is needed because a schema string cannot be recovered from a UID or from attestation data. The UID is a one-way hash. The attestation data is ABI-encoded values only, with no field names and no reliable type information.
+- It is public and anonymous like offchain intake, behind the same rate limit **(my call)**.
 
-### 9.2 Onchain attestations
+### 9.2 Attestations from EAS Scan
 
 For each enabled chain, for the indexable schemas on it:
 
-1. Query EAS Scan for attestations with `timeCreated` after the cursor, ordered by `(timeCreated, id)`, 30 per page, selecting the raw `data`.
-2. Send the page to `process`.
-3. Upsert records and advance the cursor in one transaction.
-4. Repeat until a page is short or the run's time budget is used.
+1. Query EAS Scan for attestations whose `(timeCreated, id)` pair is strictly greater than the cursor pair, ordered by `(timeCreated, id)`, 30 per page, selecting the raw `data`. Comparing the pair, not `timeCreated` alone, is what keeps attestations created in the same second from being skipped.
+2. If the response does not parse, halve the page size and retry (section 4).
+3. If a single-row page still does not parse, fetch that row again without `data` and store it as a record with the issue `unfetchable_data` **(my call)**, so one oversized attestation cannot block the schema.
+4. Build source items, passing `data` on as received.
+5. Send the page to `process`.
+6. Upsert records and advance the cursor in one transaction. Every source item yields a record (section 7.1).
+7. Repeat until a page is short or the run's time budget is used.
 
-**Offchain attestations EAS Scan already holds (my call).** EAS Scan also returns offchain attestations that were published to it (`isOffchain: true`). These are ingested, because Astral shows them today, as `type = offchain`, `source = eas_scan`, with `signed_envelope` null.
+**Offchain attestations EAS Scan holds (my call to include them).** They are stored as `type = offchain`, `source = eas_scan`, with their `signed_package`, so that anyone can fetch a record and try to verify its signature independently. Their chain is the chain of the EAS Scan endpoint they came from; if the package's signed domain names a different chain, the record gets the issue `chain_mismatch` **(my call)**. Whether the index verifies them itself at ingestion is **(open, O1)**:
 
-What "signature-verified" means here: verifying an offchain attestation needs the whole signed object (the `sig` and `signer` in the EAS JSON). A submission to `POST /v1/attestation/submit` carries it, so this service checks the signature itself. An EAS Scan row does not (section 4): it has the decoded fields but no signature and no transaction, so this service is taking EAS Scan's word that the attestation was signed. The read API says so on those records. Two ways such a record becomes verified:
+- If yes, `verify-offchain` is in v1 and each such record gets `signature_status` `verified` or `failed`. A failed verification adds an issue and does not drop the record.
+- If no, `signature_status` is `not_verified` on all of them in v1.
 
-- In v2, the same `(chain_id, uid)` is submitted to `POST /v1/attestation/submit` with its signed object. The envelope is stored and the record is marked as checked.
-- After v1 (decided by the user): the row's `ipfsHash` is used to fetch the published object and verify it, as part of the IPFS publishing work in section 13. Most offchain rows have one. **Not confirmed:** one fetch was tried on 2026-11-17 and no public gateway served the file, so it is unverified that the IPFS object contains the signature, or that the files are still retrievable.
+An onchain record has no signature to verify: the transaction is the proof, and anyone can compare the record with the chain. Its `signature_status` is null.
 
-This applies to offchain attestations only. An onchain attestation has no signature to check: the transaction is the proof, and anyone can check the record against the chain.
+**Revocations.** A sweep per chain asks EAS Scan for attestations on indexable schemas with `revocationTime` after the chain's revocation cursor, and updates the matching records, whatever their type. What is out of scope is finding offchain revocations that EAS Scan does not report.
 
-A separate sweep per chain picks up revocations (`revocationTime` after the revocation cursor) and updates existing records. Requests retry with backoff. A chain whose EAS Scan endpoint is down is skipped and its error recorded; other chains continue.
+Requests retry with backoff. A chain whose EAS Scan endpoint is down is skipped and its error recorded; other chains continue.
 
 ### 9.3 Offchain intake (v2)
 
-`POST /v1/attestation/submit`. The body is the EAS offchain attestation object itself, with no wrapper **(my call)**: the `{ "sig": { domain, primaryType, types, signature, uid, message }, "signer": "0x…" }` JSON shown in the EAS docs' [verify example](https://docs.attest.org/docs/developer-tools/verify-attestation#example-attestation) and [raw-data download](https://docs.attest.org/docs/tutorials/storing-offchain-data#download-the-raw-data), which is also what `SignedOffchainAttestation.toJson` produces. A file downloaded from EAS Scan can be posted as it is. An earlier draft wrapped it with an optional schema; `POST /v1/schema/register` (section 9.1) replaces that.
+`POST /v1/attestation/submit`. The body is the EAS signed package itself, with no wrapper **(my call)**: the `{ "sig": { domain, primaryType, types, signature, uid, message }, "signer": "0x…" }` JSON shown in the EAS docs' [verify example](https://docs.attest.org/docs/developer-tools/verify-attestation#example-attestation) and [raw-data download](https://docs.attest.org/docs/tutorials/storing-offchain-data#download-the-raw-data), which is also what `SignedOffchainAttestation.toJson` produces. A file downloaded from EAS Scan can be posted as it is.
 
-**Which chain an offchain record belongs to:** the chain id in the attestation's signed EIP-712 domain. The verifier already requires that domain to match a known chain's EAS address.
+**Which chain an offchain record belongs to:** the chain id in the attestation's signed EIP-712 domain. The verifier requires that domain to match a known chain's EAS address.
 
-1. Enforce a body size limit and a per-IP rate limit. No account or API key is needed, and the service does not track who submits: the signature on the attestation is the identity (decided by the user).
+1. Enforce a body size limit and a per-IP rate limit. No account or API key is needed, and the index does not track who submits: the signature on the attestation is the identity (decided by the user).
 2. `verify-offchain`. A failure returns `422` with the verification code.
-3. Resolve the schema, in this order: the `schemas` table (which includes schemas registered with this service); the onchain registry on the attestation's chain, then on the other enabled chains. If it is in none of them, that is, not registered onchain on any enabled chain and not registered here, return `422 schema_unknown` with a pointer to `POST /v1/schema/register`.
-4. `classify-schema` on a newly resolved schema. Not indexable returns `422 schema_not_indexable` and stores nothing. Otherwise the schema is added to `schemas` automatically.
+3. Resolve the schema, in this order: the `schemas` table (which includes schemas registered with the index); then a lookup of the schema UID on EAS Scan for the attestation's chain, then for the other enabled chains. If it is in none of them, return `422 schema_unknown` with a pointer to `POST /v1/schema/register`. (The index has no RPC client, so "registered onchain" is established through EAS Scan.)
+4. `classify-schema` on a newly resolved schema. Not indexable returns `422 schema_not_indexable` and stores nothing. Otherwise the schema is stored automatically.
 5. `process`. The record is stored whatever its flags, and the issues are returned in the response.
-6. Insert with `type = offchain`, `source = geo_index`. A repeat of the same `(chain_id, uid)` returns `200` with the existing record and never creates a duplicate; a new one returns `201`.
+6. Insert with `type = offchain`, `source = geo_index`, `signature_status = verified`. A repeat of the same `(chain_id, uid)` returns `200` with the existing record and never creates a duplicate; a new one returns `201`. If the existing record came from EAS Scan and was not yet verified, its `signature_status` becomes `verified` and its `source` stays `eas_scan`.
 
-So a submission is refused for exactly three reasons: a bad signature, a schema that cannot be resolved, or a schema that is not indexable.
+So a submission is refused for exactly three reasons: a signature that does not verify, a schema that cannot be resolved, or a schema that is not indexable.
 
 `POST /v1/attestation/check` runs steps 2 to 5 and returns the result without storing anything: it verifies the signature and validates the values. It is named "check" because it does both.
 
-Out of scope: onchain revocation of offchain attestations (`revokeOffchain`) and onchain timestamps of offchain UIDs. Both are later sources that update existing records.
+Out of scope: onchain revocation of offchain attestations (`revokeOffchain`) and onchain timestamps of offchain UIDs.
 
 ## 10. Read API
 
@@ -327,40 +380,40 @@ All responses are JSON. An OpenAPI document is generated from the route schemas 
 
 ### 10.1 OGC API Features
 
-Part 1 Core with GeoJSON and OpenAPI 3.0 conformance: `/`, `/conformance`, `/collections`, `/collections/{id}`, `/collections/{id}/items`, `/collections/{id}/items/{featureId}`.
+Part 1 Core with GeoJSON and OpenAPI 3.0 conformance: `/`, `/conformance`, `/collections`, `/collections/{id}`, `/collections/{id}/items`, `/collections/{id}/items/{featureId}`. It is in v1 so GIS tools such as QGIS can load the index directly as a layer (decided by the user).
 
-- **Collections.** `all` holds every record. Each indexable schema is also a collection, identified by `{chainId}-{schemaUid}`.
-- **Feature id:** `{chainId}:{uid}`. OGC requires an id that is unique within a collection, and a UID alone is not guaranteed unique across chains. The plain routes in 10.2 use the bare UID.
-- **Properties.** In `all`: the envelope and canonical fields, with `extras` nested as an object. In a schema's collection: the same, with that schema's extra fields flattened to top-level properties.
-- **Standard parameters:** `bbox`, `datetime`, `limit`. Paging uses opaque cursors through `next` links, not offsets.
-  - `datetime` filters on attestation `time`, which every record has **(my call)**. `event_time` is filterable separately.
-- **Changes since a point in time (my call).** `updated_since` returns records ingested, revoked or reprocessed after the given time, ordered by that time, with revoked records included. It exists for pull-based consumers such as the dashboard's ETL, which `datetime` cannot serve: an attestation can be ingested or revoked long after its own timestamp.
-- **Extra filters:** `chain`, `testnet`, `attester`, `recipient`, `type`, `source`, `location_type`, `event_time`, `compliant`, `revoked`. In a schema's collection, any extra field can be filtered by equality (`?memo=...`).
-- **Defaults:** revoked records are excluded; `revoked=any` includes them **(my call)**. Records that are not location-valid are not served by these queries (decided by the user). Compliant and non-compliant records are both returned unless `compliant` is given.
+- **Collections (my call).** `all` holds every record. Each schema that has at least one record is also a collection, identified by its schema UID. A schema's collection spans every chain the schema is used on, so `chain` and `testnet` work as filters inside it.
+- **Feature id:** `{chainId}:{uid}`. OGC requires an id that is unique within a collection, and a UID alone is not guaranteed unique across chains.
+- **Properties of each record (my call):** `uid`, `chain_id`, `testnet`, `schema_uid`, `type`, `source`, `attester`, `recipient`, `time`, `revocation_time`, the canonical fields, `event_time`, `compliant`, `location_valid`, `signature_status`, `updated_at`, and `extras` as a nested object. Extras are never flattened to top-level properties, so an extra field named `time` or `limit` cannot clash with anything. `issues`, `data_hex` and `signed_package` are returned only by `GET /v1/record/{uid}`.
+- **Standard parameters:** `bbox` (intersects), `datetime`, `limit` (default 100, maximum 1000). Paging uses opaque cursors through `next` links, not offsets.
+  - `datetime` filters on attestation `time`, which every record has **(my call)**.
+- **Order (my call):** newest first by `time`, then by `uid`. "The latest N" is `limit=N`.
+- **Filters:** `chain`, `testnet`, `schema`, `attester`, `recipient`, `type`, `source`, `signature_status`, `location_type`, `event_time` (same syntax as `datetime`), `compliant`, `revoked` (`false` by default, `true`, or `any`). An extra field is filtered as `extras.<name>=<value>`, by equality on scalar values only.
+- **Defaults:** revoked records are excluded. Records that are not location-valid are never served by these routes (decided by the user), including `/collections/{id}/items/{featureId}`, which returns 404 for them **(my call)**. Compliant and non-compliant records are both returned unless `compliant` is given.
+- **Changes since a point in time (my call).** `updated_since=<time>` returns every served record whose `updated_at` is later, oldest change first, and includes revoked records, each carrying its `revocation_time`. That is how a pull-based consumer such as the dashboard's ETL learns of new and revoked records. `datetime` cannot serve this purpose: an attestation can be ingested or revoked long after its own timestamp.
+- **A gap this leaves (open, O8).** If a reprocess turns a record from location-valid to not location-valid, the record silently disappears from every query, `updated_since` included, because of the user's rule above. A consumer that pulled it earlier never learns it changed.
 - Records with no geometry are returned with `geometry: null`. A `bbox` filter excludes them.
 
 ### 10.2 REST
 
 | Route | Purpose |
 |---|---|
-| `GET /v1/record/list` | Query many records. Every filter is a query parameter: `chain`, `testnet`, `schema`, `attester`, `recipient`, `type`, `source`, `location_type`, `bbox`, `datetime`, `event_time`, `updated_since`, `compliant`, `revoked`, `limit`. Returns a GeoJSON FeatureCollection with a `next` link. It runs the same query code, with the same defaults, as the OGC routes in 10.1. Both are in v1 (decided by the user); the OGC routes are there so GIS tools such as QGIS can load the index directly as a layer. |
-| `GET /v1/record/{uid}` | One record in full: envelope, canonical fields, extras, both flags and their issues, `data_hex`, and `signed_envelope` where the index holds one. Enough for a client to re-verify it independently. This is the only route that returns a record that is not location-valid (decided by the user), so flagged records can still be inspected. The chain is not part of the route (decided by the user); it is the optional filter `?chain=`. A UID is a hash that does not include the chain, so the same UID can in principle exist on two chains. If it does and no `chain` is given, the response is an error that lists the chains to choose from **(my call)**. |
-| `GET /v1/schema/list`, `GET /v1/schema/{uid}` | The catalogue of schemas, filterable by `chain`, `generation`, `origin`. Each is shown with its schema string, its problems and the chains it is registered on. |
-| `POST /v1/schema/register` (v2) | Register a schema with this service (section 9.1). |
-| `GET /v1/chains` | Enabled chains and their sync state. |
-| `GET /v1/stats` | Counts by chain, schema, type, source and each flag, read from the database. This is where records that are not location-valid can be counted. |
+| `GET /v1/record/list` | Query many records. Same parameters, properties, order and defaults as the OGC `all` collection, and the same query code. Returns a GeoJSON FeatureCollection with a `next` link. |
+| `GET /v1/record/{uid}` | One record in full: everything in the list properties plus `issues`, `data_hex`, and `signed_package` for offchain records. Enough for a client to re-verify it independently. This is the only route that returns a record that is not location-valid (decided by the user). The chain is not part of the route (decided by the user); it is the optional filter `?chain=`. If the same UID exists on two chains and no `chain` is given, the response is an error that lists the chains to choose from **(my call)**. |
+| `GET /v1/schema/list`, `GET /v1/schema/{uid}` | The catalogue of schemas, filterable by `chain`, `generation`, `origin` and whether the schema has records. Each is shown with its schema string, its problems, its record count and the chains it is registered on. |
+| `GET /v1/chain/list` | Enabled chains, whether each is a testnet, and when each last synced. Named in the user's route style **(my call)**. |
+| `GET /v1/stats` | Counts by chain, schema, type, source and each flag. This is where records that are not location-valid, and undecodable ones, can be counted. |
+| `GET /health` | Liveness, database, and whether the engine binary answers `info`. |
+| `POST /v1/schema/register` (v2) | Register a schema with the index (section 9.1). |
 | `POST /v1/attestation/submit`, `POST /v1/attestation/check` (v2) | Offchain intake and dry-run (section 9.3). These keep "attestation" in the route because an attestation is what is submitted (agreed by the user). |
-| `GET /health` | Liveness, database, engine pool. |
 
 ### 10.3 Admin
 
-Agreed with the user: the MVP has three endpoints, and each only starts a job. None changes what a schema or record is.
+Agreed with the user: v1 has three endpoints, and each only starts a job. None changes what a schema or record is. They sit outside `/v1` on purpose: they are operator tools, not part of the public API **(my call)**.
 
-- `POST /admin/schemas/rescan`: run discovery now.
-- `POST /admin/sync`: run attestation sync now, optionally for one chain or schema.
+- `POST /admin/schema/rescan`: run discovery now.
+- `POST /admin/sync`: run attestation sync and the revocation sweep now, optionally for one chain or schema.
 - `POST /admin/reprocess`: re-run `process` over stored records after an engine or rule-set upgrade. This works because `data_hex` is kept.
-
-Dropped: adding a schema by hand, and approving, rejecting or naming one. With no approval step there is nothing for them to do.
 
 **Sign-in.** One long random secret is set in the server's environment (`ADMIN_TOKEN`). A caller sends it as `Authorization: Bearer <secret>`, and the server compares it with its own copy. There are no users, roles or login flow: whoever holds the secret can call all three endpoints. If the variable is unset, the admin routes are off. There is no dev-mode bypass.
 
@@ -369,7 +422,7 @@ Dropped: adding a schema by hand, and approving, rejecting or naming one. With n
 Two different things share the name:
 
 - **geo-index as a GraphQL client of EAS Scan.** This is how ingestion reads schemas and attestations (section 9). It is in v1.
-- **geo-index offering a GraphQL API to its own clients.** Astral has one. Here it is deferred to after v1, as a read-only layer over the same query code **(my call)**. None of the three clients in section 1.1 needs it, and a third surface triples the test matrix before the core is proven.
+- **geo-index offering a GraphQL API to its own clients.** Astral has one. Here it is deferred to after v2, as a read-only layer over the same query code **(my call)**. None of the three clients in section 1.1 needs it.
 
 ## 11. Technology
 
@@ -378,48 +431,95 @@ All **(my call)**, following geo-notary where it has a precedent:
 - Node 24, TypeScript run directly through type stripping, Vitest.
 - Fastify for HTTP, with JSON-schema validation that also generates the OpenAPI document.
 - Postgres 16+ with PostGIS, accessed through parameterized SQL. Plain SQL migration files.
-- Dart 3.11 for the engine, pinned `location_protocol` version.
+- Dart 3.11 for the engine, pinned `location_protocol` version. The spike's `pubspec.yaml` pointed at a local clone by absolute path; the real package must depend on a published or git-pinned version.
 - Multi-stage Dockerfile as in geo-notary: a Dart stage compiles `lp_engine`, a Node stage runs the server. `docker compose` brings up the service with PostGIS for local development.
 
 ## 12. Testing
 
-- **Engine (Dart).** Unit tests for the decoder, classifier, generation mapping, validation and geometry. Classifier tests use real schema strings from the research crawl ([classified.tsv](../research/eas-crawl/classified.tsv)). Decoder tests round-trip against `AbiEncoder`.
-- **Cross-check (Node).** Decode the same fixtures with viem or the EAS SDK and compare with the engine, as geo-notary's `abi-crosscheck` test does. Verify EAS-SDK-signed offchain attestations with the engine, and engine-accepted ones with the EAS SDK.
-- **Pipeline.** Recorded EAS Scan responses replayed against a real PostGIS: paging across a same-second boundary, a truncated response, a new schema on a chain with existing records, revocation.
+- **Engine (Dart).** Unit tests for the parser, classifier, generation mapping, validation and geometry. Classifier tests use real schema strings from the research crawl ([classified.tsv](../research/eas-crawl/classified.tsv)). Decoder tests round-trip against `AbiEncoder`. Validation tests use the measured values in [rules-vs-data](../review/rules-vs-data/), including the undecodable ones.
+- **Cross-check (Node).** Decode the same fixtures with viem or the EAS SDK and compare with the engine, as geo-notary's `abi-crosscheck` test does. With `verify-offchain` (v2, or v1 if O1 is yes): verify EAS-SDK-signed offchain attestations with the engine, and engine-accepted ones with the EAS SDK.
+- **Pipeline.** Recorded EAS Scan responses replayed against a real PostGIS: paging across a same-second boundary, a response cut off mid-JSON, an offchain row carrying a signed package, a new schema on a chain with existing records, revocation.
 - **API.** Route tests against a seeded database, plus the OGC API Features conformance suite.
 
 ## 13. Build order
 
-1. Engine: worker protocol, `info`, `classify-schema`, `process`, with tests.
-2. Node engine pool, database schema, chain and schema registry, discovery.
-3. Onchain ingestion and revocation sweep.
+1. Engine: protocol, `info`, `classify-schema`, `process`, with tests.
+2. Node engine runner, database schema, chain and schema registry, discovery.
+3. Ingestion from EAS Scan and the revocation sweep.
 4. OGC Features and REST read routes.
-5. **v2:** `verify-offchain`, offchain intake, `/v1/attestation/check` and schema registration.
-6. Later: GraphQL, CQL2 filtering, an onchain RPC log source, offchain revocations and timestamps, upstream PRs to `location_protocol`, and publishing submitted offchain attestations to IPFS as [EAS does](https://docs.attest.org/docs/tutorials/storing-offchain-data#publishing-to-ipfs), so they persist and anyone can verify them. The IPFS idea is captured here to discuss after v1; it needs a pinning service, and it makes publication permanent.
+5. **v2:** offchain intake, `/v1/attestation/check` and schema registration (and `verify-offchain`, unless O1 put it in v1).
+6. Later: GraphQL, CQL2 filtering, an onchain RPC log source, offchain revocations and timestamps, and publishing submitted offchain attestations to IPFS as [EAS does](https://docs.attest.org/docs/tutorials/storing-offchain-data#publishing-to-ipfs), so they persist beyond the index's own database. The IPFS idea is captured here to discuss after v2; it needs a pinning service, and it makes publication permanent. (An earlier draft also planned to fetch EAS Scan's offchain attestations from IPFS in order to verify them. That is no longer needed, because EAS Scan returns the signed package.)
 
-Each step is usable on its own. v1 is steps 1 to 4, after which the service matches Astral's read functionality and can feed the Garden Crawl Dashboard's ETL.
+Each step is usable on its own. v1 is steps 1 to 4. After them the service is intended to feed the Garden Crawl Dashboard's ETL; that is unconfirmed until the ETL's pulls are written down (section 16). The read API has not been compared query by query with Astral's.
 
 ## 14. Left to the builder
 
 - Repository layout beyond `packages/index-engine` and `src/`.
-- Engine pool size, batch size, timeouts and time budgets.
-- The exact classifier rule table, guided by the research report and section 1.2.
-- The H3 library. If no Dart option is workable, derive H3 cell boundaries in Node or PostGIS and record that as the one exception to "geometry comes from the engine".
-- Cursor encoding, rate-limit numbers, body size limit.
+- Batch size, timeouts and time budgets; sync intervals for attestations and revocations; pool size if O2 keeps the pool.
+- Cursor encoding, rate-limit numbers (including whether the public read routes are rate-limited), body size limit.
+- Error body shape and status codes for the read API.
+- `bbox` behaviour at the antimeridian.
 - Index choices beyond the ones named.
+- The H3 library. If no Dart option is workable, derive H3 cell boundaries in Node or PostGIS and record that as the one exception to "geometry comes from the engine".
 - Whether `verify-offchain` uses an upstream keyless verifier or constructs an `OffchainSigner` with a throwaway signer until that lands.
+- Limits on hostile input to the decoder (array length, data size), which the spike did not set.
 
 ## 15. Spec questions, answered by the user
 
 - **`lp_version` type:** a string. The user will update the spec page.
 - **Canonical v0.2 UID:** dropped. With every indexable schema indexed, nothing here depends on one UID being "the" v0.2 schema.
-- **Bare `geojson` as a `location_type`:** accepted, flagged as not fully compliant.
-- **`EPSG:4326` short form of `srs`:** not rewritten. Stored as submitted and flagged as deprecated.
+- **Bare `geojson` as a `location_type`:** accepted, flagged as not compliant.
+- **`EPSG:4326` short form of `srs`:** not rewritten. Kept as attested and flagged as deprecated.
 - **Legacy data:** in scope. Everything that carries the location fields is indexed, whatever the generation.
 
-## 16. Still open
+## 16. Deferred by the user
 
-- **Upstream work** (section 7.4). The user wants to decide what moves into `location_protocol` after a working prototype shows what is reusable. Section 7.4's "each offered upstream as its own PR" is therefore a proposal, not a plan.
-- **The dashboard ETL's exact pulls and the MCP's updated tool set** have not been written down. Section 10 now assumes the ETL pulls by schema with `updated_since`.
+Not blockers, by the user's direction:
 
-Settled since the first review: IPFS verification of offchain attestations held by EAS Scan is left out of v1 and folded into the later IPFS publishing work (section 13); status plus an issue list is accepted as the starting point for validation storage (section 8).
+- **Upstream work** (section 7.4). What moves into `location_protocol` is decided after a working prototype shows what is reusable.
+- **The dashboard ETL's exact pulls and the MCP's updated tool set** have not been written down. Section 10 assumes the ETL pulls by schema with `updated_since`.
+
+## 17. Open decisions from the 2026-11-18 review
+
+The reports are in [docs/review/](../review/): [cold read](../review/2026-11-18-cold-read.md), [rules against data](../review/2026-11-18-rules-vs-data.md), [compliance rule draft](../review/2026-11-18-compliance-rules.md). The spike's findings are on branch `claude/spike-engine-bridge-802c7e`.
+
+The adversarial review of this revision is summarised in the conversation that produced it, not saved as a file.
+
+| | Decision | Claude's recommendation |
+|---|---|---|
+| **O1** | Does the index verify the signatures of EAS Scan's offchain attestations itself in v1? The user placed `verify-offchain` in v2. | Yes, after first confirming on the 23 real packages that they verify. It serves the main goal. It is more than moving one command: it brings keyless verification (which the library lacks), the EAS contract address for every enabled chain and the EAS SDK cross-check tests into v1. |
+| **O2** | Long-lived engine workers, or one engine process per batch? | One process per batch. It removes the pool, restart and health logic for about 5.5 ms per batch. That figure is for decoding only. |
+| **O3** | What happens when the `srs` cannot be taken at its word? Two cases: `EPSG:3857` over degree values (19 records), and the non-identifiers `gps` and `WGS84` (54 records). | The same answer for both, since both are the index guessing what the attester meant: no geometry, with an issue saying why. The record stays location-valid, because that flag is about the location value, and is served by non-spatial queries. The alternative is to read all three as 4326 degrees and accept that the index is correcting the attester. |
+| **O4** | Which location-type strings beyond the spec's does the engine read, and how? See the list below. | Below. |
+| **O5** | Text-pair types with no reliable axis order: `DecimalDegrees<string>` (322 records), `DecimalDegrees` in `bytes` (5), and 0.1 `decimalDegrees` (17). | Derive a geometry only when the numbers prove the order (one value above 90). Otherwise location-valid with no geometry, and an issue. On the legacy schema that leaves 279 of 321 pairs with no geometry. |
+| **O6** | Which chains does v1 enable? | The eight EAS Scan endpoints where the review found attestations on indexable schemas: Ethereum, Sepolia, Base, Base Sepolia, Optimism, Optimism Sepolia, Arbitrum and Celo. |
+| **O7** | The 24 decisions in the compliance rule draft (numbered D1 to D23, with a D3a). They settle both flags, not only `compliant` (section 7.3). The user said on 2026-11-18 that optional composable fields are not judged strictly; which of the 24 that settles has not been worked through. | Each has a recommendation in the draft. They are the spec author's. |
+| **O8** | How does a consumer learn that a record stopped being location-valid, given such records are served only by UID? | Add a changes route that returns identifiers and flags only (UID, chain, `updated_at`, `location_valid`, revoked), never record content. The alternative is to accept the gap. |
+| **O9** | How is the unit of an event timestamp decided? | **Decided by the user, 2026-11-18:** inferred per value from its size, with zero and implausible values giving null. The rule is in section 7.3. |
+
+**O4 in detail.** Counts are records on indexable schemas. In every case the reading is for geometry only; none of these is compliant.
+
+| Group | Records | Recommendation |
+|---|---|---|
+| GeoJSON under another spelling: `GeoJSON`, `geoJson`, `GeoJSON:Point`, `Point`, `Polygon`, `LineString`, `point`, `polygon` | 340 | Read as GeoJSON, matching the type string without regard to case. |
+| `geojson-feature`, and a single Feature under a GeoJSON type | 2 | Unwrap the Feature and use its geometry. |
+| A FeatureCollection under any type | 1 | Not location-valid. |
+| `coordinate-decimal+lat-lon` (text pair) | 15 | Read latitude first, as the name says. |
+| `coordinate-decimal/lon-lat` (a `string[]` of two numbers) | 53 | Read longitude first, as the name says. |
+| `location` typed `bytes` holding UTF-8 text | 22 | Decode as text, then apply the type's rule. |
+| `scaledCoordinates` as a bare integer array, and other `uint40[]` or `int40[]` locations | 25 | Not location-valid: the scale and order are not in the record. |
+| A value readable as a different type than the one stated | 2 | The stated type is the authority: not location-valid. |
+
+## 18. Calls Claude made in this revision
+
+For the user to check; none has been reviewed. Each is marked **(my call)** where it appears.
+
+- Generation is read from field names by a total rule (1.2).
+- `GET /v1/chain/list`, `GET /v1/stats` and `GET /health` are in v1 (2.1).
+- The engine, not the source, tells ABI hex from a signed package (6, 7.2).
+- Every source item becomes a record, including on an engine fault (`engine_error`) or data that cannot be fetched (`unfetchable_data`) or decoded (`undecodable_data`) (7.1, 7.3, 9.2).
+- `specVersion` maps onto `lp_version`; axis order comes from the location type (7.3).
+- Only indexable schemas are stored, and the second discovery filter is dropped (8, 9.1).
+- `updated_at` moves only on a stored change (8).
+- A schema's collection spans chains and is identified by schema UID; extras are never flattened; default order, limits and the property list (10.1).
+- Admin routes sit outside `/v1` (10.3).
