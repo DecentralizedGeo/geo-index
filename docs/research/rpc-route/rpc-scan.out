@@ -1,0 +1,7 @@
+head 330500108, 68 getLogs requests, 11.0 s, 7 attestations
+0xde87be8a 0xcc6361e26f block 319849352 time 2026-10-16T19:45:39.000Z bytes 992 ["1.0.0","urn:ogc:def:crs:EPSG::4326","geojson-point","{\"type\":\"Point\",\"coordinates\":[-74.006,40.7128]}"]
+0xde87be8a 0xb58f9f844f block 319899113 time 2026-10-16T23:32:34.000Z bytes 1056 ["1.0.0","urn:ogc:def:crs:EPSG::4326","geojson","{\"type\":\"Point\",\"coordinates\":[-122.084,37.421998333333335]}"]
+0xde87be8a 0xbf165d3b09 block 320798018 time 2026-10-19T17:34:56.000Z bytes 1056 ["1.0.0","urn:ogc:def:crs:EPSG::4326","geojson","{\"type\":\"Point\",\"coordinates\":[-122.084,37.421998333333335]}"]
+0xde87be8a 0x6185f19677 block 320949438 time 2026-10-20T04:39:52.000Z bytes 1056 ["1.0.0","urn:ogc:def:crs:EPSG::4326","geojson","{\"type\":\"Point\",\"coordinates\":[-71.130436,42.3837467]}"]
+0xde87be8a 0x7eeb1107ed block 320949464 time 2026-10-20T04:39:59.000Z bytes 1056 ["1.0.0","urn:ogc:def:crs:EPSG::4326","geojson","{\"type\":\"Point\",\"coordinates\":[-71.130436,42.3837467]}"]
+{ '0xde87be8a': 7 }

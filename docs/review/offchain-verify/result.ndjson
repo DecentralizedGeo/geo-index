@@ -1,0 +1,27 @@
+{"chain":"base-sepolia","schema":"0xde87be8a","uid":"0x52950aaf","version":2,"domainVersion":"1.4.1-beta.3","domainChainOk":true,"contractOk":true,"uidOk":true,"signerIsAttester":true,"ethersOk":true,"sdkOk":true}
+{"chain":"base-sepolia","schema":"0xde87be8a","uid":"0x212ce11f","version":2,"domainVersion":"1.4.1-beta.3","domainChainOk":true,"contractOk":true,"uidOk":true,"signerIsAttester":true,"ethersOk":true,"sdkOk":true}
+{"chain":"sepolia","schema":"0xba4171c9","uid":"0xb9088150","version":2,"domainVersion":"0.26","domainChainOk":true,"contractOk":true,"uidOk":true,"signerIsAttester":true,"ethersOk":true,"sdkOk":true}
+{"chain":"sepolia","schema":"0xba4171c9","uid":"0xabafeb92","version":2,"domainVersion":"0.26","domainChainOk":true,"contractOk":true,"uidOk":true,"signerIsAttester":true,"ethersOk":true,"sdkOk":true}
+{"chain":"sepolia","schema":"0xba4171c9","uid":"0x9edcbc71","version":2,"domainVersion":"0.26","domainChainOk":true,"contractOk":true,"uidOk":true,"signerIsAttester":true,"ethersOk":true,"sdkOk":true}
+{"chain":"sepolia","schema":"0xba4171c9","uid":"0x502eaa72","version":2,"domainVersion":"0.26","domainChainOk":true,"contractOk":true,"uidOk":true,"signerIsAttester":true,"ethersOk":true,"sdkOk":true}
+{"chain":"sepolia","schema":"0xba4171c9","uid":"0xa3fbfce8","version":2,"domainVersion":"0.26","domainChainOk":true,"contractOk":true,"uidOk":true,"signerIsAttester":true,"ethersOk":true,"sdkOk":true}
+{"chain":"sepolia","schema":"0xba4171c9","uid":"0x2aa0c3d6","version":2,"domainVersion":"0.26","domainChainOk":true,"contractOk":true,"uidOk":true,"signerIsAttester":true,"ethersOk":true,"sdkOk":true}
+{"chain":"sepolia","schema":"0xba4171c9","uid":"0x46f5ccc6","version":2,"domainVersion":"0.26","domainChainOk":true,"contractOk":true,"uidOk":true,"signerIsAttester":true,"ethersOk":true,"sdkOk":true}
+{"chain":"sepolia","schema":"0xba4171c9","uid":"0x52aa9208","version":2,"domainVersion":"0.26","domainChainOk":true,"contractOk":true,"uidOk":true,"signerIsAttester":true,"ethersOk":true,"sdkOk":true}
+{"chain":"sepolia","schema":"0xba4171c9","uid":"0x70ecbd19","version":2,"domainVersion":"0.26","domainChainOk":true,"contractOk":true,"uidOk":true,"signerIsAttester":true,"ethersOk":true,"sdkOk":true}
+{"chain":"sepolia","schema":"0xba4171c9","uid":"0x481f7a01","version":2,"domainVersion":"0.26","domainChainOk":true,"contractOk":true,"uidOk":true,"signerIsAttester":true,"ethersOk":true,"sdkOk":true}
+{"chain":"sepolia","schema":"0xba4171c9","uid":"0xb3004dc6","version":2,"domainVersion":"0.26","domainChainOk":true,"contractOk":true,"uidOk":true,"signerIsAttester":true,"ethersOk":true,"sdkOk":true}
+{"chain":"sepolia","schema":"0xba4171c9","uid":"0xe9949d06","version":2,"domainVersion":"0.26","domainChainOk":true,"contractOk":true,"uidOk":true,"signerIsAttester":true,"ethersOk":true,"sdkOk":true}
+{"chain":"sepolia","schema":"0xba4171c9","uid":"0xa6beb516","version":2,"domainVersion":"0.26","domainChainOk":true,"contractOk":true,"uidOk":true,"signerIsAttester":true,"ethersOk":true,"sdkOk":true}
+{"chain":"sepolia","schema":"0xba4171c9","uid":"0xf2577e7f","version":2,"domainVersion":"0.26","domainChainOk":true,"contractOk":true,"uidOk":true,"signerIsAttester":true,"ethersOk":true,"sdkOk":true}
+{"chain":"sepolia","schema":"0xba4171c9","uid":"0xbcd2dc01","version":2,"domainVersion":"0.26","domainChainOk":true,"contractOk":true,"uidOk":true,"signerIsAttester":true,"ethersOk":true,"sdkOk":true}
+{"chain":"sepolia","schema":"0xba4171c9","uid":"0x37c8b6d4","version":2,"domainVersion":"0.26","domainChainOk":true,"contractOk":true,"uidOk":true,"signerIsAttester":true,"ethersOk":true,"sdkOk":true}
+{"chain":"sepolia","schema":"0xba4171c9","uid":"0xae81d4f3","version":2,"domainVersion":"0.26","domainChainOk":true,"contractOk":true,"uidOk":true,"signerIsAttester":true,"ethersOk":true,"sdkOk":true}
+{"chain":"sepolia","schema":"0xba4171c9","uid":"0x12dcd349","version":2,"domainVersion":"0.26","domainChainOk":true,"contractOk":true,"uidOk":true,"signerIsAttester":true,"ethersOk":true,"sdkOk":true}
+{"chain":"sepolia","schema":"0xba4171c9","uid":"0xe01c6d52","version":2,"domainVersion":"0.26","domainChainOk":true,"contractOk":true,"uidOk":true,"signerIsAttester":true,"ethersOk":true,"sdkOk":true}
+{"chain":"sepolia","schema":"0xba4171c9","uid":"0xf2d7d732","version":2,"domainVersion":"0.26","domainChainOk":true,"contractOk":true,"uidOk":true,"signerIsAttester":true,"ethersOk":true,"sdkOk":true}
+{"chain":"sepolia","schema":"0xba4171c9","uid":"0x08e2cd16","version":1,"domainVersion":"0.26","domainChainOk":true,"contractOk":true,"uidOk":true,"signerIsAttester":true,"ethersOk":true,"sdkOk":true}
+{"chain":"sepolia","schema":"0x935eea8a","uid":"0x35c53a10","version":2,"domainVersion":"0.26","domainChainOk":true,"contractOk":true,"uidOk":true,"signerIsAttester":true,"ethersOk":true,"sdkOk":true}
+{"chain":"sepolia","schema":"0x935eea8a","uid":"0x7a2bd5e8","version":2,"domainVersion":"0.26","domainChainOk":true,"contractOk":true,"uidOk":true,"signerIsAttester":true,"ethersOk":true,"sdkOk":true}
+{"chain":"sepolia","schema":"0x3902cc7b","uid":"0x225f562f","version":2,"domainVersion":"0.26","domainChainOk":true,"contractOk":true,"uidOk":true,"signerIsAttester":true,"ethersOk":true,"sdkOk":true}
+ALL CHECKS PASS: 26/26

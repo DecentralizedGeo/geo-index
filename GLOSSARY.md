@@ -44,7 +44,7 @@ Where the index got a record's attestation: from EAS Scan, or by direct submissi
 _Avoid_: origin (that word is used for schemas)
 
 **Location-valid**:
-Said of a record whose location value is geospatially valid for its stated location type. A record that is not location-valid is kept and flagged, and can be fetched only by its UID.
+Said of a record whose location value is geospatially valid for its stated location type. A record that is not location-valid is kept and flagged, and is left out of list queries unless the caller asks for it.
 _Avoid_: valid (unqualified), invalid
 
 **Compliant**:

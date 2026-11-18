@@ -1,0 +1,14 @@
+EAS Scan txid                0x9d37f9fa7d5a1ee6102f40bb585ea39291e3f1c247ff6506c4f714c9776ae302
+Attested logs in receipt     1
+uid from log matches         true
+schema from log matches      true
+data matches EAS Scan        true
+attester matches             true
+time matches                 true
+schema string                uint256 eventTimestamp,string srs,string locationType,string location,…
+tx sent to EAS directly      true
+tx selector                  0xf17325e7
+getLogs ±5000 blocks         1 Attested on that schema
+getLogs whole chain          ERROR could not coalesce error
+ArbSepolia schema registered yes: string lp_version,string srs,string location_type,string loc…
+ArbSepolia getLogs whole     ERROR could not coalesce error
