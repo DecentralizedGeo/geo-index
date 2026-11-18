@@ -183,6 +183,10 @@ Postgres with PostGIS. Names are indicative.
 
 A new schema starts with an empty cursor, so its full history is ingested. This is the bug the research found in Astral's per-chain `MAX(timestamp)` cursor.
 
+Notes:
+
+- We need to discuss some of the validation logic in more detail. For example, if an attestation has a valid schema but if any of the values are invalid (for example, a non recognized `location_type` or `location` that is not parseable), what are some of the different ways of storing that info and how it's flagged as far as status.
+
 ## 9. Ingestion
 
 ### 9.1 Schema discovery and approval
@@ -191,6 +195,13 @@ A new schema starts with an empty cursor, so its full history is ingested. This 
 - New rows are `discovered`. A row is approved automatically when its tier is `compliant` and either its UID is pinned in config or its creator is on a trusted-creator list. Everything else waits for an admin.
 - An admin can add a schema by its string without it being registered onchain (`origin = manual`). The engine computes the UID. This is what lets offchain-only schemas be indexed.
 - Discovery runs daily and on demand.
+
+Notes:
+
+- If a schema is not registered or manually added by an admin, can an offcahin attestation still be submitted to the indexer? I'm trying to understand if the schema needs to be registered on the indexer is a requirement for an offchain attestation to be submitted.
+- Any schemas that are registered onchain and pass compliant checks should automatically be approved for indexing and ingesting attestations that match that schema. I don't think we need to add in a first class / second class approvals flags that elevates the "status" of a schema.  If it's compliant it's kosher. It's totally kosher to add more descriptive metadata in the indexer table like how it was registered but I assume that is already accounted for.
+- Actually, is it even necessary to register a schema that is not indexed. Why not just register a schema from a registered offchain attestation? If the schema doesn't exist for a registered schema, we can go ahead and register the schema. Obviously, it needs to go through all the validation checks before it can automatically be registered for indexing. For example, any attestation that doesn't meet the minimum compliance requirements would not be indexed.We can still define if a schema is "compliant" or not based on the rules in the classifier.
+- Are we making the assumption here that non-compliant schemas cannot be indexed? I think we need to flesh out and build a glossary of agreed upon terminology so it's used consistently across the design. For example, I see `tier` (`compliant`, `near-compliant`, `missing-required`, `non-compliant`) and `status`: `discovered`, `approved`, `rejected` so let's start there and getting on the same page on what they mean and how they related to each other and used.
 
 ### 9.2 Onchain attestations
 
@@ -204,6 +215,13 @@ For each enabled chain, for the approved schemas on it:
 **Offchain attestations the indexer already holds (my call).** The EAS indexers also return offchain attestations that were published to easscan (`isOffchain: true`). These are ingested, because Astral shows them today, but as a third source value, `offchain_indexed`, with `signed_envelope` null. The read API marks them as not signature-verified by this service. If the same `(chain_id, uid)` later arrives through `POST /v1/attestations` with a valid signature, the record is upgraded to `offchain` and the envelope stored.
 
 A separate sweep per chain picks up revocations (`revocationTime` after the revocation cursor) and updates existing records. Requests retry with backoff. A chain whose indexer is down is skipped and its error recorded; other chains continue.
+
+Notes:
+
+- What does "If the same `(chain_id, uid)` later arrives through `POST /v1/attestations` with a valid signature, the record is upgraded to `offchain` and the envelope stored." really mean? How would an attestation not be "signature-verified" if we can verify the attestation object? We can verify the RAW data of an offchain attestation by passing it through a validator.  if the offchain object was tweaked with a different signer, the signature would fail.  So what exactly is a "valid signature" in this context? Are we saying that if an offchain attestation was was published to our indexing service, it would be marked as "not signature-verified" but if submitted and published through EASScan, our index would pick it up and then mark that attestation as "signature-verified"?
+- As noted about above about registering schemas, if an offchain attestation is submitted attestation and doesn't meet the minimum compliance requirements, the attestation is not indexed.
+
+- We should also look into publishing offchain attestations to IPFS, similar to what [EAS can do](https://docs.attest.org/docs/tutorials/storing-offchain-data#publishing-to-ipfs). That way, an offchain attestation can persist and be verified by anyone.
 
 ### 9.3 Offchain intake
 
@@ -268,9 +286,16 @@ Protected by a bearer token from the environment. No dev-mode bypass.
 - `POST /admin/sync`: run attestation sync now, optionally for one chain or schema.
 - `POST /admin/reprocess`: re-run `process` over stored records after an engine or rule-set upgrade. This works because `data_hex` is kept.
 
+Notes:
+
+- I think we need to better scope the MVP admin endpoints. I don't see a need for `PATCH /admin/schemas/{chainId}/{uid}` at this time, actually I don't think I understand the original idea behind this endpoint.  I see a note about an "alias table" which sounds like a form for whitelisting.
+- How are we going to handle admin authentication and authorization? I don't fully understand authentication schemes and implementing these types of designs so I need more clarity on how this is going to work.
+
 ### 10.4 GraphQL
 
 Astral has a GraphQL API. Here it is deferred to after v1, as a read-only layer over the same query code **(my call)**. OGC Features plus REST cover the same queries, and a third surface triples the test matrix before the core is proven.
+
+- Isn't GraphQL how EAS attestations are queried from the EAS indexers? Isn't that necessary so we can query the attestations and cache them on our own indexer? I think we need to clarify the purpose of GraphQL in this design. Is it just for clients to query the indexed data, or is it also for the service to query EAS attestations?
 
 ## 11. Technology
 
@@ -314,7 +339,22 @@ Each step is usable on its own. After step 4 the service matches Astral's read f
 
 These come from the research report and affect the classifier's rules, not the architecture:
 
-- Is `lp_version` a string or `uint8`?
-- Which schema UID is canonical for v0.2?
-- Is bare `geojson` an accepted `location_type`?
-- Should the `EPSG:4326` short form of `srs` be normalized?
+- Is `lp_version` a string or `uint8`? This should be a string. I will need update the spec page to reflect this.
+- Which schema UID is canonical for v0.2? Not sure what "canonical" means in this context. Is it the schema UID of the four fields that are required for v0.2?
+- Is bare `geojson` an accepted `location_type`? Yeah, let's accept it, but we can note that it isn't fully compliant with the spec like invalid `location_type` values.
+- Should the `EPSG:4326` short form of `srs` be normalized? No, let's not normalize it. We can just note that it is deprecated and not fully compliant with the spec.
+
+Notes:
+
+- I think all attestations that (ones that are queried from EAS Scan or manual offchain submissions) should all be indexed.  The main purpose for that is so we can have a complete history of all attestations that have been submitted and contain the schema field names (srs, location_type, location, and optionally lp_version for legacy schemas) regardless of the data types. That way, we get a wider breadth of data to analyze. It's cheap enough to store and flag with the indexer data model that can be used to filter out invalid records when a user queries the indexer for location attestations.
+
+What the handoff flags as open questions:
+
+- Users and queries: you haven’t said who uses this API or what they need to query; the draft filled that in with assumptions. The first candidate app for the read API is for the garden crawl dashboard; see /home/danny/Projects/garden-crawl-dashboard/frontend/. The second candidate is the Astral [API MCP](https://github.com/DecentralizedGeo/astral-api-mcp). The third candidate is a user who's making a geospatial query via the API endpoint (i.e. curl or Postman) to get location attestations for a given area, time range, or latest x attestations, etc. The draft assumes the API is public and anonymous, and that the queries are spatial, temporal and attribute-based. The draft also assumes that the API is read-only, and that the offchain intake is separate from the read API.
+- Legacy data: whether the roughly 950 legacy Astral attestations are in scope, or only v0.2 data going forward. We're gonna go with all attestations that contain the required fields, regardless of schema version. See my comment above
+- Offchain intake: whether it is anonymous and public, and whether submitting should mean publishing for location data. We won't be tracking who submits offchain attestations. The identify is defined by the signature on the attestation.
+- Schema approval: a curated index with an admin gate, or open ingestion of anything compliant. See my comments in section 9.1 above.
+- Compatibility: whether Astral route compatibility or GraphQL matters to anyone. See my comments in section 10.4 above.
+- Upstream work: how much should land in location_protocol versus stay here. This is something that we can identify after we have a working prototype and can see what is reusable and what is not. We can also identify what is needed to be added to the location_protocol library to support the indexer.
+- Design gap: the draft only passes CRS84 / EPSG:4326 through, so legacy EPSG:3857 records would get no geometry. The indexer should still derive that geometry and store it, so queries can find it.
+- Geospatial queries: Shouldn't that be done at the database level or at the very least via some geospatial typescript library? As I understand it, the Dart engine is only responsible for decoding and validating the attestations, not for doing geospatial queries.
