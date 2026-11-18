@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-17
 **Status:** approved by the user on 2026-11-17, after two rounds of review. Revised 2026-11-18 at the user's direction: v1 is cut to onchain indexing and reading (section 2.1), and the record flags and terms changed (section 1.2). No implementation plan yet; the user has not asked for one. Section 16 lists what is still open.
-**Working name:** `geo-index` (a sibling to `geo-notary`; rename freely)
+**Name:** `geo-index` (a sibling to `geo-notary`)
 **Background:** [schema-agnostic redesign research](../research/2026-11-17-schema-agnostic-redesign.md)
 
 Lines marked **(my call)** are choices Claude made. The user went through each of them before approving and raised one comment, on the attestation routes, which is resolved in section 10.2. Everything else under "Decided" came from the user.
@@ -56,7 +56,7 @@ These two flags replace the earlier three-value validation status. They carry th
 - Node.js server written in TypeScript, using a compiled binary of the Dart package, as geo-notary does.
 - Scope: index onchain attestations **and** accept signed offchain attestations. The server holds no keys and never signs or submits anything. Accepting offchain submissions is v2 (section 2.1).
 - **Engine-centred** split: Node handles HTTP, the database and scheduling. The Dart engine handles everything protocol-shaped.
-- It lives in a **new repository**, not inside astral-api. Name and organisation are not settled: this doc assumes `DecentralizedGeo/geo-index` **(my call)**. The repo follows geo-notary's conventions (layout, CI, Docker), not astral-api's. "This repo" below means this one.
+- It lives in a **new repository**, not inside astral-api. It is [`DecentralizedGeo/geo-index`](https://github.com/DecentralizedGeo/geo-index), created as a private repository on 2026-11-18 (owner and visibility chosen by the user). The repo follows geo-notary's conventions (layout, CI, Docker), not astral-api's. "This repo" below means this one.
 
 ### 2.1 v1 and v2 (decided by the user, 2026-11-18)
 
