@@ -1,0 +1,49 @@
+{"all":1742,"indexable":1703,"not-indexable":39}
+
+# timestamp fields
+1	0x13db952d	eventTimestamp	zero
+1	0x2664864f	timestamp	4 digits
+28	0x3902cc7b	(none)	-
+1	0x509c17cf	eventTimestamp	10 digits
+14	0x509c17cf	eventTimestamp	13 digits
+24	0x5894dbce	eventTimestamp	10 digits
+3	0x5a50d5b3	timestamp	non-numeric text
+19	0x70c5eb2c	timestamp	10 digits
+11	0x70c5eb2c	timestamp	4 digits
+1	0x7a48b7a4	eventTimestamp	zero
+14	0x7e142d0c	eventTimestamp	10 digits
+15	0x7e142d0c	eventTimestamp	zero
+28	0x935eea8a	eventTimestamp	10 digits
+1	0x935eea8a	eventTimestamp	zero
+3	0x99c882bb	eventTimestamp	10 digits
+4	0x9c5d0ada	(none)	-
+2	0xb4bb9213	timestamp	10 digits
+817	0xba4171c9	eventTimestamp	10 digits
+1	0xc6d48224	(none)	-
+13	0xcb0405c0	eventTimestamp	10 digits
+22	0xd928da08	eventTimestamp	10 digits
+513	0xde87be8a	event_timestamp	13 digits
+1	0xde87be8a	event_timestamp	zero
+1	0xe15c5223	timestamp	10 digits
+1	0xe1708456	eventTimestamp	zero
+10	0xe1ec9a50	timestamp	10 digits
+3	0xe21b5eaf	timestamp	13 digits
+1	0xe26f07e6	eventTimestamp	10 digits
+45	0xe5ea0fa9	actionDate	non-numeric text
+1	0xedd6b005	(none)	-
+8	0xfce370fc	actionDate	non-numeric text
+
+# most repeated location values (indexable schemas)
+224	"{\"type\":\"Point\",\"coordinates\":[-77.4874,39.0438]}"
+173	"{\"type\":\"Point\",\"coordinates\":[-122.084,37.421998333333335]}"
+47	"{\"type\":\"Point\",\"coordinates\":[-122.4194,37.7749]}"
+40	"4.403013511221624, 50.84364262516137"
+35	"{\"type\":\"Point\",\"coordinates\":[-0.1276,51.5074]}"
+35	"{\"type\":\"Point\",\"coordinates\":[24.9384,60.1699]}"
+29	"40.7128,-74.0060"
+25	"31.62782055952788, -18.179401293882474"
+24	[28377200,81570700]
+19	["120.191495","22.864153"]
+18	"{\"type\":\"Point\",\"coordinates\":[11.0767,49.4521]}"
+15	"{\"type\":\"Polygon\",\"coordinates\":[[[-122.4,37.8],[-122.4,37.7],[
+distinct location values: 596

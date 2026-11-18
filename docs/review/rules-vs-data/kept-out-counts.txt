@@ -1,0 +1,30 @@
+sepolia.easscan.org	location	{"data":{"aggregateSchema":{"_count":{"_all":161}}}}
+
+sepolia.easscan.org	latitude	{"data":{"aggregateSchema":{"_count":{"_all":8}}}}
+
+sepolia.easscan.org	geohash	{"data":{"aggregateSchema":{"_count":{"_all":0}}}}
+
+sepolia.easscan.org	coordinates	{"data":{"aggregateSchema":{"_count":{"_all":15}}}}
+
+sepolia.easscan.org	h3	{"data":{"aggregateSchema":{"_count":{"_all":0}}}}
+
+base.easscan.org	location	{"data":{"aggregateSchema":{"_count":{"_all":23}}}}
+
+base.easscan.org	latitude	{"data":{"aggregateSchema":{"_count":{"_all":0}}}}
+
+base.easscan.org	geohash	{"data":{"aggregateSchema":{"_count":{"_all":3}}}}
+
+base.easscan.org	coordinates	{"data":{"aggregateSchema":{"_count":{"_all":0}}}}
+
+base.easscan.org	h3	{"data":{"aggregateSchema":{"_count":{"_all":0}}}}
+
+optimism.easscan.org	location	{"data":{"aggregateSchema":{"_count":{"_all":35}}}}
+
+optimism.easscan.org	latitude	{"data":{"aggregateSchema":{"_count":{"_all":1}}}}
+
+optimism.easscan.org	geohash	{"data":{"aggregateSchema":{"_count":{"_all":0}}}}
+
+optimism.easscan.org	coordinates	{"data":{"aggregateSchema":{"_count":{"_all":1}}}}
+
+optimism.easscan.org	h3	{"data":{"aggregateSchema":{"_count":{"_all":0}}}}
+

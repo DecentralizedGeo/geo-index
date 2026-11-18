@@ -1,0 +1,67 @@
+count	indexable	generation	schema	version	srs	location_type	location_value_is	offchain	revoked	chains
+2	indexable	0.1	0x99c882bb	1	EPSG:4326	decimalDegrees	text pair:either-order-fits	0	0	sepolia:2
+1	indexable	0.1	0x99c882bb	1	EPSG:4326	decimalDegrees	text pair:only-lat-lon-fits	0	0	sepolia:1
+4	indexable	0.1	0x9c5d0ada	1	EPSG:4326	geoJson	geojson Point:ok	0	0	sepolia:4
+11	indexable	0.1	0xcb0405c0	1	EPSG:4326	decimalDegrees	text pair:either-order-fits	0	0	sepolia:11
+2	indexable	0.1	0xcb0405c0	1	EPSG:4326	decimalDegrees	text pair:only-lat-lon-fits	0	0	sepolia:2
+1	indexable	0.1	0xe15c5223	1	EPSG:4326	geoJson	geojson Point:ok	0	0	sepolia:1
+1	indexable	0.1	0xedd6b005	1	EPSG:4326	decimalDegrees	text pair:only-lat-lon-fits	0	0	sepolia:1
+1	indexable	0.2	0x13db952d	0.2.0	http://www.opengis.net/def/crs/OGC/1.3/CRS84	geojson-point	geojson Point:ok	0	0	sepolia:1
+2	indexable	0.2	0x3902cc7b	0.2	EPSG:4326	point	geojson Point:ok	0	0	base-sepolia:2
+2	indexable	0.2	0x3902cc7b	0.2	EPSG:4326	polygon	geojson Polygon:ok	0	0	base-sepolia:2
+5	indexable	0.2	0x3902cc7b	1.0.0	http://www.opengis.net/def/crs/OGC/1.3/CRS84	address	other-text "wait-for-att"	0	0	sepolia:5
+13	indexable	0.2	0x3902cc7b	1.0.0	http://www.opengis.net/def/crs/OGC/1.3/CRS84	address	text "test-location-<n>"	0	0	sepolia:13
+1	indexable	0.2	0x3902cc7b	1.0.0	http://www.opengis.net/def/crs/OGC/1.3/CRS84	geojson-point	geojson Point:ok	1	0	sepolia:1
+5	indexable	0.2	0x3902cc7b	1.0.0	http://www.opengis.net/def/crs/OGC/1.3/CRS84	geojson-point	text "test-location-<n>"	0	0	sepolia:5
+1	indexable	0.2	0x7a48b7a4	0.2.0	http://www.opengis.net/def/crs/OGC/1.3/CRS84	geojson-point	geojson Point:ok	0	0	sepolia:1
+29	indexable	0.2	0x7e142d0c	0.2.0	http://www.opengis.net/def/crs/OGC/1.3/CRS84	geojson-point	geojson Point:ok	0	0	base-sepolia:1 optimism-sepolia:3 optimism:2 sepolia:23
+1	indexable	0.2	0xc6d48224	0.2.0	http://www.opengis.net/def/crs/OGC/1.3/CRS84	geojson-point	geojson Point:ok	0	0	sepolia:1
+499	indexable	0.2	0xde87be8a	1.0.0	urn:ogc:def:crs:EPSG::4326	geojson	geojson Point:ok	1	0	base-sepolia:35 easscan.org:2 optimism-sepolia:2 sepolia:460
+2	indexable	0.2	0xde87be8a	1.0.0	urn:ogc:def:crs:EPSG::4326	geojson	geojson Point:ok(0,0)	0	0	sepolia:2
+12	indexable	0.2	0xde87be8a	1.0.0	urn:ogc:def:crs:EPSG::4326	geojson-point	geojson Point:ok	0	0	base-sepolia:2 sepolia:10
+1	indexable	0.2	0xde87be8a	1.0.0	urn:ogc:def:crs:EPSG::4326	{"type":"Point","coo…(a location value)	single-number	1	0	base-sepolia:1
+1	indexable	0.2	0xe1708456	0.2.0	http://www.opengis.net/def/crs/OGC/1.3/CRS84	geojson-point	geojson Point:ok	0	0	sepolia:1
+10	indexable	0.2	0xe1ec9a50	1.0.0	http://www.opengis.net/def/crs/OGC/1.3/CRS84	geojson-point	geojson Point:ok	0	0	sepolia:10
+1	indexable	legacy	0x509c17cf	-	EPSG:4326	geojson	geojson Point:ok	0	0	sepolia:1
+4	indexable	legacy	0x509c17cf	-	WGS84	geojson	geojson Point:ok	0	0	sepolia:4
+10	indexable	legacy	0x509c17cf	-	WGS84	geojson	geojson Point:ok(0,0)	0	0	sepolia:10
+24	indexable	legacy	0x5894dbce	-	EPSG:4326	scaledCoordinates	int-array pair:either-order-fits if /1e6	0	0	sepolia:24
+28	indexable	legacy	0x935eea8a	-	EPSG:4326	geojson-point	geojson Point:ok	2	0	sepolia:28
+1	indexable	legacy	0x935eea8a	-	EPSG:4326	geojson-polygon	geojson FeatureCollection[1]>Polygon:ok	0	0	sepolia:1
+135	indexable	legacy	0xba4171c9	-	-	-	undecodable-data	0	0	base-sepolia:2 base:133
+2	indexable	legacy	0xba4171c9	-	EPSG:3857	Point	geojson Point:ok	0	0	optimism:1 sepolia:1
+2	indexable	legacy	0xba4171c9	-	EPSG:3857	Polygon	geojson Polygon:ok	0	0	sepolia:2
+15	indexable	legacy	0xba4171c9	-	EPSG:3857	coordinate-decimal+lat-lon	text pair:either-order-fits	0	0	optimism:3 sepolia:12
+1	indexable	legacy	0xba4171c9	-	EPSG:4326	DecimalDegrees<string>	geojson Feature>Point:ok	0	0	sepolia:1
+1	indexable	legacy	0xba4171c9	-	EPSG:4326	DecimalDegrees<string>	other-text ","	0	0	sepolia:1
+1	indexable	legacy	0xba4171c9	-	EPSG:4326	DecimalDegrees<string>	text pair:(0,0)	0	0	sepolia:1
+279	indexable	legacy	0xba4171c9	-	EPSG:4326	DecimalDegrees<string>	text pair:either-order-fits	0	0	arbitrum:4 base:97 celo:2 sepolia:176
+3	indexable	legacy	0xba4171c9	-	EPSG:4326	DecimalDegrees<string>	text pair:only-lat-lon-fits	0	0	sepolia:3
+39	indexable	legacy	0xba4171c9	-	EPSG:4326	DecimalDegrees<string>	text pair:only-lon-lat-fits	0	0	arbitrum:4 sepolia:35
+286	indexable	legacy	0xba4171c9	-	EPSG:4326	GeoJSON	geojson Point:ok	0	0	base:286
+1	indexable	legacy	0xba4171c9	-	EPSG:4326	LineString	geojson LineString:ok	0	0	sepolia:1
+1	indexable	legacy	0xba4171c9	-	EPSG:4326	Point	text pair:either-order-fits	0	0	sepolia:1
+93	indexable	legacy	0xba4171c9	-	EPSG:4326	geojson	geojson Point:ok	0	0	base-sepolia:29 sepolia:64
+25	indexable	legacy	0xba4171c9	-	EPSG:4326	geojson	geojson Polygon:ok	0	0	base-sepolia:10 sepolia:15
+1	indexable	legacy	0xba4171c9	-	EPSG:4326	geojson-feature	geojson Feature>Point:ok	0	0	celo:1
+21	indexable	legacy	0xba4171c9	-	EPSG:4326	geojson-point	geojson Point:ok	21	0	sepolia:21
+6	indexable	legacy	0xba4171c9	-	EPSG:4326	geojson-polygon	geojson Polygon:ok	0	0	sepolia:6
+40	indexable	legacy	0xba4171c9	-	gps	GeoJSON:Point	geojson Point:ok	0	0	base:40
+5	indexable	legacy	0xd928da08	-	EPSG:4326	DecimalDegrees	bytes-as-utf8 text pair:either-order-fits	0	0	sepolia:5
+2	indexable	legacy	0xd928da08	-	EPSG:4326	DecimalDegrees<string>	bytes-as-utf8 single-number	0	0	sepolia:2
+1	indexable	legacy	0xd928da08	-	EPSG:4326	DecimalDegrees<string>	bytes-as-utf8 text pair:(0,0)	0	0	sepolia:1
+10	indexable	legacy	0xd928da08	-	EPSG:4326	DecimalDegrees<string>	bytes-as-utf8 text pair:either-order-fits	0	0	sepolia:10
+1	indexable	legacy	0xd928da08	-	EPSG:4326	DecimalDegrees<string>	bytes-as-utf8 text pair:only-lat-lon-fits	0	0	sepolia:1
+3	indexable	legacy	0xd928da08	-	EPSG:4326	DecimalDegrees<string>	bytes-as-utf8 text pair:only-lon-lat-fits	0	0	sepolia:3
+1	indexable	legacy	0xe26f07e6	-	EPSG:4326	scaledCoordinates	int-array pair:either-order-fits if /1e6	0	0	sepolia:1
+12	indexable	legacy	0xe5ea0fa9	-	EPSG:4326	coordinate-decimal/lon-lat	string-array pair:either-order-fits	0	0	optimism-sepolia:12
+33	indexable	legacy	0xe5ea0fa9	-	EPSG:4326	coordinate-decimal/lon-lat	string-array pair:only-lon-lat-fits	0	0	optimism-sepolia:33
+3	indexable	legacy	0xfce370fc	-	EPSG:4326	coordinate-decimal/lon-lat	string-array pair:either-order-fits	0	0	optimism:3
+5	indexable	legacy	0xfce370fc	-	EPSG:4326	coordinate-decimal/lon-lat	string-array pair:only-lon-lat-fits	0	0	optimism-sepolia:1 optimism:4
+1	not-indexable	none	0x2664864f	-	-	decimalDegrees	text pair:either-order-fits	0	0	sepolia:1
+3	not-indexable	none	0x5a50d5b3	-	-	latitude, longitude tuple (scaled by 1,000,000)	int-array pair:either-order-fits if /1e6	0	0	sepolia:3
+3	not-indexable	none	0x70c5eb2c	-	-	coordinates	text pair:either-order-fits	0	0	sepolia:3
+9	not-indexable	none	0x70c5eb2c	-	-	decimalDegrees	text pair:either-order-fits	0	0	sepolia:9
+18	not-indexable	none	0x70c5eb2c	-	-	decimalDegrees	text pair:only-lat-lon-fits	0	0	sepolia:18
+2	not-indexable	none	0xb4bb9213	-	-	coordinates	text pair:either-order-fits	0	0	sepolia:2
+3	not-indexable	none	0xe21b5eaf	-	-	coordinates	text pair:either-order-fits	0	0	sepolia:3
