@@ -39,7 +39,7 @@ A record is judged by this table when its schema has the 0.2 field names and its
 |---|---|---|---|---|
 | `lp_version` | Required. S02 Data model, "Field Definitions and Constraints"; S02-schema `required`. | `string`. S02 Data model says Type `string`; DART `SchemaDefinition.lpFields`; user decision. **Contradicted** by S02 EAS appendix "Schema Registration", which gives `uint8 lp_version`. | Matches `^\d+\.\d+\.\d+$` (S02 Data model; S02-schema `definitions.lp_version`; DART `LPVersion.semverPattern`) **and** is in the accepted set in section 3 (design 1.2; D1). | as cited |
 | `srs` | Required. Same sections. | `string`. S02 EAS appendix base schema; DART `lpFields`. | "MUST be a valid HTTP URI or URN" (S02 Data model, `srs` constraints). "SHOULD use the OGC URI format `http://www.opengis.net/def/crs/{authority}/{version}/{code}`" (same). Shorthand codes are deprecated (S02 Data model note; S02 SRS appendix "Deprecation of Legacy Shorthand Codes", which says URI or URN is **required**). As a testable rule **(inferred, D4)**: the value parses as a URI whose scheme is `http`, `https` or `urn`. | as cited |
-| `location_type` | Required. Same sections. | `string`. S02 EAS appendix base schema; DART `lpFields`. | Exactly one of the nine identifiers in section 2.1. S02 Data model: "MUST correspond to an identifier in the official Location Type Registry"; S02-schema `definitions.location_type.enum`; DART `LocationValidator.knownLocationTypes`. Exact, case-sensitive match **(inferred from the enum; D23)**. | as cited |
+| `location_type` | Required. Same sections. | `string`. S02 EAS appendix base schema; DART `lpFields`. | Exactly one of the ten compliant identifiers in section 2.1: the spec's nine and `coordinate-decimal+lat-lon` (D10). S02 Data model: "MUST correspond to an identifier in the official Location Type Registry"; S02-schema `definitions.location_type.enum`; DART `LocationValidator.knownLocationTypes`. Exact, case-sensitive match **(inferred from the enum; D23)**. | as cited |
 | `location` | Required. Same sections. | `string`. S02 EAS appendix base schema; DART `lpFields` ("all typed as `string` since the LP payload is serialized before ABI encoding"). | The value for its `location_type`, section 2.1. S02 Data model: "MUST be valid according to the format specified by `location_type`". For array and object types the EAS string holds JSON text (DART `LocationSerializer`; the spec is silent; decided by the user, D12). | as cited |
 
 Rules on the schema itself:
@@ -70,7 +70,7 @@ No version field. Never compliant (user decision; design 7.3). No rule table is 
 
 ## 2. Location types
 
-### 2.1 Spec 0.2: the nine types
+### 2.1 Spec 0.2: the nine types, and a tenth the user added
 
 "Spec value" is what S02 requires. "Dart" is what DART `LocationValidator` enforces, shown only where it differs. Under "`srs` pairing", S02 gives one general rule and almost nothing per type: the protocol "defaults to the `longitude, latitude` order for all coordinate data" and a different order "must be explicitly declared in the CRS definition" (S02 SRS appendix, "Coordinate Order").
 
@@ -86,7 +86,11 @@ No version field. Never compliant (user decision; design 7.3). No rule table is 
 | `address` | Any string. S02-schema `locationAddress`. | Non-empty after trimming (`_validateAddress`). D19. | As `h3` (D9). |
 | `scaledCoordinates` | JSON object with integer `x`, `y`, `scale`; `scale` > 0. S02-schema `locationScaledCoordinates`. | Accepts any number for all three and does not require `scale` > 0 (`_validateScaledCoordinatesMap`). D20. | Spec is silent, including on what `x`, `y` and `scale` mean. D21. |
 
-Not in the 0.2 registry, so not compliant: bare `geojson` (user decision), `coordinate-decimal` without the modifier, `coordinate-decimal+lat-lon`, and any custom or `community.*` type (D10).
+| `coordinate-decimal+lat-lon` | Not in the spec. Compliant by the user's decision of 2026-11-18 (D10): a JSON array of exactly two numbers, `[lat, lon]`. | Not a known type in Dart. The index range-checks it like its sibling, latitude first. | Any compliant `srs`; the type name fixes the order as lat, lon. |
+
+Not in the 0.2 registry, so not compliant: bare `geojson` (user decision), `coordinate-decimal` without the modifier, and any custom or `community.*` type (D10).
+
+Added after the third adversarial review (user decisions, 2026-11-18; design section 7.3): GeoJSON and `wkt` coordinates are range-checked to ±180 and ±90 whenever the `srs` is degree-based or cannot be resolved, and a value that fails is not location-valid. A `wkt` value under an `srs` that cannot be resolved, or under `gps` or `WGS84`, is read latitude first.
 
 ### 2.2 Spec 0.1
 
@@ -263,7 +267,7 @@ Not decisions; listed for the spec author. I have not edited the spec.
 | Decision already made | Where it lands | Effect |
 |---|---|---|
 | `lp_version` is a string. | Section 1.1, `lp_version` row, EAS data type. Extended to all four fields in D11. | A 0.2 schema with `uint8 lp_version` yields records that are not compliant. The value must also match the pattern and be in the accepted set (D1). |
-| Bare `geojson` as a location type is accepted but not compliant. | Section 2.1, last paragraph: it is not one of the nine identifiers. | Record is location-valid when the value is RFC 7946 geometry; `compliant` is false with `deprecated_location_type`. On the main v0.2 schema that is 496 of 508 sampled records (CRAWL). |
+| Bare `geojson` as a location type is accepted but not compliant. | Section 2.1, last paragraph: it is not one of the ten compliant identifiers. | Record is location-valid when the value is RFC 7946 geometry; `compliant` is false with `deprecated_location_type`. On the main v0.2 schema that is 496 of 508 sampled records (CRAWL). |
 | The `EPSG:4326` short form of `srs` is not compliant. | Section 1.1, `srs` row: it fails the scheme rule (D4). D6 extends it to every other non-URI value. | Stored as submitted, location-valid, `compliant` false with `deprecated_srs`. Note it needs an explicit rule: the JSON Schema's `format: uri` and DART both accept `EPSG:4326`. |
 | Legacy Astral records (no `lp_version`) are never compliant. | Section 1.3. | No rule table. D3 asks whether spec 0.1 records get the same treatment. |
 | (From design 4 and 7.3) `lp_version` `1.0.0` is not a real version. | Section 3 and D1. | Not compliant. |

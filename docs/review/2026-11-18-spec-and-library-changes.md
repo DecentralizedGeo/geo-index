@@ -29,7 +29,7 @@ D numbers refer to the compliance rule draft. O numbers refer to design section 
 |---|---|---|
 | S1 | **Decided.** Document the URN form of `srs` alongside the HTTP URI form. | [Pull request 13](https://github.com/DecentralizedGeo/location-protocol-spec/pull/13), open, closes issue 12. Settles D4 and D5. |
 | S21 | **Decided.** Add `coordinate-decimal+lat-lon` as a location type. | The user decided on 2026-11-18 that it is compliant, because its name states the order of the pair. The registry and the JSON Schema enum list only `coordinate-decimal+lon-lat`. Its value is a two-number array, `[lat, lon]`. |
-| S22 | **Decided.** State that WKT axis order is defined by the `srs`. | The user's decision of 2026-11-18: under an EPSG:4326 identifier, WKT coordinates are latitude then longitude. The spec is silent on WKT. This differs from GeoJSON and the `coordinate-decimal` types, whose order is fixed by the type (S12). |
+| S22 | **Decided.** State that WKT axis order is defined by the `srs`. | The user's decision of 2026-11-18: under an EPSG:4326 identifier, WKT coordinates are latitude then longitude. The spec is silent on WKT. Where the `srs` cannot be resolved, the index reads WKT latitude first (also decided 2026-11-18). This differs from GeoJSON and the `coordinate-decimal` types, whose order is fixed by the type (S12). |
 | S2 | **Intended.** Redefine `scaledCoordinates` as an array of integers that can also express lines and polygons. | Today the JSON Schema defines one object with integer members `x`, `y` and `scale`. The user's intent: a polygon is a sequence whose last coordinate equals its first, and the scale states the granularity and is never inferred from the integers. Open points are in 1.2. |
 
 ### 1.2 What S2 has to define
@@ -37,7 +37,7 @@ D numbers refer to the compliance rule draft. O numbers refer to design section 
 The 25 real `scaledCoordinates` records hold a bare pair such as `[28377200, 81570700]` with no scale, and cannot be read. A new definition avoids repeating that only if it settles:
 
 - **Where the scale is carried.** A bare array of integers has no place for it. Options raised: keep an object with the coordinates as an array inside it (`{"scale": 1000000, "coordinates": [[x, y], …]}`); a fixed position in the array; or one scale fixed by the spec, which gives up choosing the granularity.
-- **Axis order.** Whether the first integer is longitude. Of the 25 real records, one fits only latitude first; the other 24 hold a value that fits either order.
+- **Axis order.** Whether the first integer is longitude. All 25 real records hold a value that fits either order once scaled; one, `[40712800,-74006000]`, is recognisably New York written latitude first.
 - **Shape.** Nested pairs or a flat array, and how a closed line is told from a polygon. If "last equals first" means polygon, a closed line cannot be expressed.
 - **EAS encoding.** JSON text in a `string` field, as D12 says for every other array and object type, or a native integer array. The second would make `scaledCoordinates` an exception to D11, which requires all four base fields to be `string`.
 - **Negative values.** An unsigned EAS integer type cannot hold a negative coordinate. One real schema uses `uint40[]`.
@@ -53,7 +53,7 @@ The index will judge records by these rules. In each case the spec text is silen
 | S5 | All four base fields are EAS type `string` (D11). | The EAS appendix prints `uint8 lp_version` in three places. | Correct the appendix (also C1). |
 | S6 | Array and object locations go into the EAS `string` field as JSON text (D12). | The spec never says how. The EAS appendix example writes `"-103.771556, 44.967243"` for `coordinate-decimal+lon-lat`, which is not the two-number array the JSON Schema requires. | State the rule, and fix the example to `"[-103.771556,44.967243]"`. |
 | S7 | GeoJSON values are checked against the full RFC 7946 geometry structure (D15). | The JSON Schema checks only the `type` member. The registry note says they "must conform" to RFC 7946. | Say in the schema description, or tighten the schema, that the whole geometry must be valid. |
-| S8 | `coordinate-decimal+lon-lat` is range-checked to ±180 and ±90 (D16). | Not mentioned. | State the ranges. |
+| S8 | `coordinate-decimal+lon-lat` and `coordinate-decimal+lat-lon` are range-checked to ±180 and ±90 (D16). So are GeoJSON and `wkt` coordinates whenever the `srs` is degree-based (decided by the user, 2026-11-18). | Not mentioned. | State the ranges. |
 | S9 | Geohash has no upper length limit (D17). | Already so in the JSON Schema. | None in the spec; see L1. |
 | S10 | `wkt` must be a `POINT`, `LINESTRING` or `POLYGON` (D18). | Any string. | State the three accepted geometry types. The index also refuses EWKT with an `SRID=` prefix, which is Claude's call, not part of the user's answer; say whether the spec agrees. |
 | S11 | An `address` must be non-empty after trimming (D19). | Any string, including an empty one. | Say so in prose, or add a pattern that requires a non-space character. `minLength: 1` alone would pass a string of spaces. |
@@ -98,7 +98,7 @@ The user accepted the recommendations for D17 and D20, each of which says the li
 | # | Decision | What the library does today | Change |
 |---|---|---|---|
 | L15 | `coordinate-decimal+lat-lon` is a compliant type (S21). | Not a known location type. | Add it, validated like its sibling with latitude first. |
-| L16 | WKT axis order follows the `srs` (S22). | Parses WKT without regard to the `srs`. | If coordinate checks that depend on the `srs` move into the library, the user intends to use the [geobase](https://pub.dev/packages/geobase) package for them. The library already parses GeoJSON with it. |
+| L16 | WKT axis order follows the `srs` (S22). | Parses WKT without regard to the `srs`. | Not settled. The user said on 2026-11-18 that `srs`-dependent coordinate checks will be done either in the library with the [geobase](https://pub.dev/packages/geobase) package, which it already uses to parse GeoJSON, or by a TypeScript library in the index. Where in the data flow this happens is decided once the data flow is designed. |
 | L3 | `scaledCoordinates` will be redefined (S2). | Requires a map with named keys. | Follow the spec once S2 is written. |
 | L4 | A compliant `srs` is an HTTP URI or a URN (D4). | Accepts anything with a URI scheme (`Uri.tryParse(...).hasScheme`), so `EPSG:4326` passes. | Decide whether the library rejects shorthand or only the index does. If the library keeps accepting it, payloads it builds can be non-compliant. |
 | L5 | `"0.2.0"` is the only compliant `lp_version` (D1). | `LPVersion.current` is `'0.2.0'`, but any string matching `major.minor.patch` is accepted. | Same question as L4. |

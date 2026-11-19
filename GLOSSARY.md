@@ -44,8 +44,11 @@ Where the index got a record's attestation: from EAS Scan, or by direct submissi
 _Avoid_: origin (that word is used for schemas)
 
 **Location-valid**:
-Said of a record whose location value is geospatially valid for its stated location type. A record that is not location-valid is kept and flagged, and is left out of list queries unless the caller asks for it.
+Said of a record whose location value is geospatially valid for its stated location type. A record that is not location-valid is kept and flagged. Being location-valid does not mean the index has a geometry for the record: an address is location-valid with none.
 _Avoid_: valid (unqualified), invalid
+
+**Mappable**:
+Said of a record the index has a geometry for. List queries return only mappable records unless the caller asks otherwise. It is read from the geometry, not stored as a flag.
 
 **Compliant**:
 Said of a record that fully conforms to the Location Protocol spec for its stated version: the minimal fields are present with the correct data types, the values meet that version's rules, and the version is a real one. It describes form, never whether the claim is true.
@@ -58,8 +61,12 @@ _Avoid_: envelope, signed envelope
 **Signature status**:
 Whether the index has verified an offchain record's signature itself: verified, failed, or not verified. An onchain record has none.
 
-**Canonical fields**:
-The four Location Protocol base fields of a record, plus its event timestamp when it has one, under their current names, whatever the schema called them. Their values are kept exactly as attested.
+**Base fields**:
+The four Location Protocol base fields of a record (`lp_version`, `srs`, `location_type`, `location`), under their current names, whatever the schema called them. Their values are kept exactly as attested. Only these fields decide whether a record is compliant.
+_Avoid_: canonical fields
+
+**Event timestamp**:
+The attested value of a record's event-time field, kept exactly as attested under one name, whatever the schema called it. It is not a base field and never affects compliance.
 
 **Extras**:
 Every other field of a record's attestation, under the schema's own names.
@@ -74,8 +81,18 @@ Said of a record whose attestation data cannot be read against its schema. It is
 **Event time**:
 When the attested event happened, as opposed to when the attestation was made.
 
+**Issue lookup table**:
+The table that maps each issue code to its message and to the flag it affects. A record stores issue codes; the table gives their meaning.
+
 **Testnet**:
 Said of a chain, and of every record on it, that is a test network and not a main network.
+
+**Supported chain**:
+A chain the index knows: it is listed, and an offchain attestation for it can be accepted. Not every supported chain is synced.
+
+**Synced chain**:
+A supported chain that has an EAS Scan endpoint, so the index polls it for schemas and attestations.
+_Avoid_: enabled chain, configured chain
 
 ### Schemas
 
