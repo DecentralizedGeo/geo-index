@@ -534,8 +534,8 @@ Each step is usable on its own. v1 is steps 1 to 4. After them the service is in
 - Error body shape and status codes for the read API.
 - `bbox` behaviour at the antimeridian.
 - Index choices beyond the ones named.
-- The H3 build (2026-11-19): compiling the H3 C library in the Dockerfile and loading it from the compiled engine has not been tried. The spike tries it before the engine's plan is written, so that only one path is planned. A fallback that derived the boundaries in Node was dropped after the fourth review: Node would alter the engine's result, would have to do so again on every reprocess, and would be the one to find that a value is not a real cell. If the build fails, the question comes back to the user.
-- What an `h3` value gets when it passes the pattern (D22) but is not a real cell.
+- The H3 build (tried on 2026-11-19; [spike note](../research/2026-11-19-h3-build-spike.md)): it works. The H3 C library, version 4.5.0, compiles in the `dart:3.11.5` stage with cmake, and an engine built with `dart compile exe` loads `libh3.so` from its own folder in the `node:24-slim` stage. A fallback that derived the boundaries in Node was dropped after the fourth review and is not needed. A Linux arm64 build also works, under emulation. Left to the builder: whether `h3_ffi` alone replaces `h3_dart`, and cells that cross the antimeridian. `h3_core` is a second workable package: it compiles the C source itself through build hooks, but needs `dart build cli`, which is still in preview, in place of `dart compile exe`.
+- What an `h3` value gets when it passes the pattern (D22) but is not a real cell. The library's `isValidCell` tells the two apart (confirmed by the spike).
 - The exact bounds for the Web Mercator and UTM checks, and whether the `srs` table implements `geobase`'s `CoordRefSysResolver` (section 7.3).
 - A very long `geohash` (D17 sets no limit) decodes to a rectangle too small to tell from a point; whether to cap the precision used for the geometry.
 - Whether `verify-offchain` uses an upstream keyless verifier or constructs an `OffchainSigner` with a throwaway signer until that lands.
@@ -666,7 +666,7 @@ The first adversarial review of this revision is summarised in the conversation 
 - **None of this goes into `location_protocol` for now.** It is written in the engine, so `geo-notary` and ProofMode are unaffected.
 - **Geocoding still uses Nominatim.** It is a step after ingestion, run by Node, because of the public server's rate limit and the need to cache results. It is still not designed. A reprocess must not erase a geometry that geocoding produced, since the engine will always return none for an `address`; the geocoding design has to settle how.
 
-Not yet checked, and for the spike: `geobase`'s transforms against PROJ; the exact bounds for the projected systems; the H3 build inside the engine's image.
+Not yet checked, and for the spike: `geobase`'s transforms against PROJ; the exact bounds for the projected systems. The H3 build inside the engine's image was tried on 2026-11-19 and works (section 14).
 
 **Decided on 2026-11-19, after the [dashboard research](../research/2026-11-18-dashboard-data-model-vs-read-api.md).** The user decided:
 
