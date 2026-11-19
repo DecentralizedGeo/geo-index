@@ -98,7 +98,7 @@ The user accepted the recommendations for D17 and D20, each of which says the li
 | # | Decision | What the library does today | Change |
 |---|---|---|---|
 | L15 | `coordinate-decimal+lat-lon` is a compliant type (S21). | Not a known location type. | Add it, validated like its sibling with latitude first. |
-| L16 | WKT axis order follows the `srs` (S22). | Parses WKT without regard to the `srs`. | Not settled. The user said on 2026-11-18 that `srs`-dependent coordinate checks will be done either in the library with the [geobase](https://pub.dev/packages/geobase) package, which it already uses to parse GeoJSON, or by a TypeScript library in the index. Where in the data flow this happens is decided once the data flow is designed. |
+| L16 | WKT axis order follows the `srs` (S22). | Parses WKT without regard to the `srs`. | None in the library for now. The user decided on 2026-11-19 that the engine does this work itself, with `geobase` (design sections 7.3 and 7.4); see L17. It was first left open between the library and a TypeScript library in the index. |
 | L3 | `scaledCoordinates` will be redefined (S2). | Requires a map with named keys. | Follow the spec once S2 is written. |
 | L4 | A compliant `srs` is an HTTP URI or a URN (D4). | Accepts anything with a URI scheme (`Uri.tryParse(...).hasScheme`), so `EPSG:4326` passes. | Decide whether the library rejects shorthand or only the index does. If the library keeps accepting it, payloads it builds can be non-compliant. |
 | L5 | `"0.2.0"` is the only compliant `lp_version` (D1). | `LPVersion.current` is `'0.2.0'`, but any string matching `major.minor.patch` is accepted. | Same question as L4. |
@@ -123,6 +123,7 @@ The design (section 7.4) writes these in the engine. Moving any of them into the
 | L11 | Validation throws on the first fault. | The index reports every issue on a record without rejecting it. |
 | L12 | Offchain verification needs a signer or private key. | Needed in v2, when the index verifies signed packages it did not sign. |
 | L13 | Whether the library verifies EAS offchain version 1 packages is unchecked. | One of the 26 real offchain packages is version 1. All 26 verify with the EAS SDK ([offchain-verify](offchain-verify/)). |
+| L17 | No `srs` table (accepted spellings, unit, first axis), no `srs`-aware parsing or bounds check, no transform to 4326, and no geometry for `h3` or `geohash` cells. | The index gives every record with coordinates a 4326 geometry. Decided by the user on 2026-11-19: written in the engine, with `geobase`, `fast_geohash` and `h3_dart`. |
 
 One behaviour of `on_chain` to know about: malformed data makes it throw `Error` subclasses such as `RangeError`, not only exceptions, with raw messages. Anything that decodes untrusted data with it must catch both.
 
