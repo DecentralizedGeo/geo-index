@@ -540,6 +540,86 @@ On geocoding, the library choice is the small part. A Dart client makes it possi
 
 ### 10.5 What to decide
 
-1. **Closed or open `srs` list.** Closed moves the transform into the engine (10.3).
+1. **Closed or open `srs` list.** Closed moves the transform into the engine (10.3). **Decided by the user on 2026-11-18: closed**, to 4326, CRS84, 3857 and the UTM zones. Split A is therefore the split to build: the engine transforms with `geobase`, and PostGIS stores and queries. The design has not been changed to match.
 2. **H3 in the engine or in Node.** In the engine it costs a native build step and an interface in the library; in Node it costs nothing to build and is not reusable.
 3. **Raise `location_protocol`'s Dart floor to 3.13** if `minted_geography` is to be used, or copy the pattern and write the two types.
+
+**Decided by the user on 2026-11-18, for items 2 and 3:** H3 goes in the engine, and `minted_geography` is used in the engine. Neither goes into `location_protocol` for now, so the library stays pure Dart on its 3.11 floor and `geo-notary` and ProofMode are not affected. The engine alone must build with Dart 3.13 or later (stable is 3.14.1; the machine used here has 3.11.5) and ship the compiled H3 library. Moving either into `location_protocol` later reopens the Dart floor and the H3 interface questions.
+
+**Decided by the user on 2026-11-18, UTM codes:** the WGS84 zones only, EPSG 32601 to 32660 (north) and 32701 to 32760 (south). A record under a regional UTM family (NAD83, ETRS89 and others) is kept with `unsupported_srs` and no geometry until that family is added.
+
+**The closed `srs` list is therefore:** EPSG:4326, CRS84, EPSG:3857 and the 120 WGS84 UTM zones.
+
+## 11. The spec's SRS appendix and the `srs` table
+
+Added on 2026-11-19 at the user's request. The appendix is [Spatial Reference Systems, URI Identifiers, and Coordinate Order](https://spec.decentralizedgeo.org/appendices/srs/), read that day through a page summary, not its raw source.
+
+### 11.1 What the appendix asks for
+
+Under "Accepting and normalizing CRS identifiers" and its reference pseudocode, three pieces:
+
+1. Accept URI or URN identifiers. If shorthand such as `EPSG:4326` is accepted, normalise it to the canonical URI through a curated, documented mapping of a limited set of common codes.
+2. Check the identifier's form (the pseudocode matches the `http://www.opengis.net/def/crs/{authority}/{version}/{code}` pattern).
+3. Keep a list of latitude-first systems and swap their coordinates to longitude-first (the pseudocode lists EPSG:4326 only).
+
+It also states the protocol's default: longitude, latitude for all coordinate data, with any other order declared in the CRS definition.
+
+### 11.2 How it fits the decisions made
+
+The closed `srs` list (10.5) is the appendix's curated mapping. One table in the engine serves every step that needs to know something about an `srs`: recognising it, the axis rule for `wkt`, the bounds check and the transform. It replaces the "CRS facts interface" of section 6, which was sized for an open list.
+
+The design already covers the first two pieces. Section 7.3 takes an EPSG code from the HTTP URI, the URN or the shorthand, and treats the two CRS84 forms as 4326 with longitude first (design line 254). Its issue table raises `deprecated_srs` against `compliant` for any `authority:code` shorthand, and `srs_not_an_identifier` for a value that is neither an HTTP URI nor a URN.
+
+### 11.3 Proposed table (recommendation)
+
+| System | Accepted spellings | Unit | First axis by authority | Bounds for the check | Transform |
+|---|---|---|---|---|---|
+| EPSG:4326 | `http://www.opengis.net/def/crs/EPSG/0/4326` (also `https`), `urn:ogc:def:crs:EPSG::4326`, shorthand `EPSG:4326` | degrees | latitude | ±180 longitude, ±90 latitude | none |
+| CRS84 | `http://www.opengis.net/def/crs/OGC/1.3/CRS84`, `urn:ogc:def:crs:OGC:1.3:CRS84`, shorthand `CRS:84` | degrees | longitude | ±180, ±90 | none |
+| EPSG:3857 | the same three forms with code 3857 | metres | easting | about ±20,037,508 on each axis, and the existing degrees-under-3857 rule | `geobase` Web Mercator |
+| WGS84 UTM zones | the same three forms with code 32601 to 32660 or 32701 to 32760; zone and hemisphere follow from the code | metres | easting | `geobase`'s own range check, plus a lower easting bound to catch degrees (untested, 10.3) | `geobase` `Utm` |
+
+Shorthand resolves like the other forms and adds `deprecated_srs`. Any other `srs` gets `unsupported_srs` and no geometry. The exact bounds are for the spike to set.
+
+### 11.4 Where the index must not follow the appendix literally
+
+| Appendix | Problem for the index | What to do |
+|---|---|---|
+| The pseudocode swaps every coordinate under EPSG:4326. | ProofMode's real records are GeoJSON under `urn:ogc:def:crs:EPSG::4326`, already longitude-first (design line 133; samples line 55). A blanket swap would misplace all of them. | Use the "first axis" column for `wkt` only. Every other location type fixes its own order (user decision of 2026-11-18, design 7.3). |
+| The validity pattern is the HTTP URI form. | 514 real records use the URN form (design line 127), which the appendix's text allows but its pattern would not match. | Accept both forms, as the design does. |
+| Implementations should reject shorthand at the boundary. | The index keeps every record. 914 real records use `EPSG:4326` (design line 127). | Resolve it, map the record, raise `deprecated_srs`. |
+| "A real implementation should parse the CRS definition to determine axis order." | That is the open-list problem, which needs a CRS database. | Not needed: with a closed list the table states the order for each row. |
+
+Observation for the spec's owner: the appendix's default ("longitude, latitude for all coordinate data") and the decision that `wkt` follows the `srs` give different answers for a `wkt` value under EPSG:4326. The spec should say which holds.
+
+### 11.5 `geobase`'s `CoordRefSysResolver` as the home for the table
+
+Added on 2026-11-19. Observed in `geobase` 1.5.0 (`lib/src/common/reference/coord_ref_sys_resolver.dart`) and with `probe3.dart` in the shared notes folder.
+
+- `geobase` has the right interface: `CoordRefSysResolver` with `normalizeId`, `isGeographic`, `axisOrder`, `swapXY`, `epsgCode` and `epsg`. `CoordRefSysResolver.register(...)` replaces the built-in registry for the whole process, and `CoordRefSys` objects then answer from it.
+- The built-in registry is too small for the real data. It matches seven exact `http://www.opengis.net/def/crs/...` strings and turns `EPSG:n` into that form. Results from the probe:
+
+| `srs` given | Axis order | EPSG code | Geographic |
+|---|---|---|---|
+| `http://www.opengis.net/def/crs/EPSG/0/4326` | `yx` | 4326 | true |
+| `EPSG:4326` | `yx` | 4326 | true |
+| `urn:ogc:def:crs:EPSG::4326` (ProofMode's form) | null | null | false |
+| `https://www.opengis.net/def/crs/EPSG/0/4326` | null | null | false |
+| `http://www.opengis.net/def/crs/OGC/1.3/CRS84` | `xy` | null | true |
+| `urn:ogc:def:crs:OGC:1.3:CRS84` | null | null | false |
+| `CRS:84` | null | null | false |
+| `EPSG:32633` (UTM 33N) | null | 32633 | false |
+
+- `isGeographic` returns false both for a projected system and for one it does not know, so it cannot tell UTM from an unrecognised value.
+
+Recommendation: write the table of 11.3 as a class that implements `CoordRefSysResolver` and register it in the engine. The table's content is unchanged; it gains `geobase`'s types and its decoders honour it. Because `register` sets a process-wide value, the engine should register once at start-up.
+
+### 11.6 Geohash package changed to `fast_geohash`, and the design updated
+
+Added on 2026-11-19. The user replaced `minted_geography` (10.5, item 3) with [`fast_geohash`](https://pub.dev/packages/fast_geohash), since only the geohash part was wanted.
+
+Observed from the pub.dev API and the package's repository that day: version 1.0.1 of 2026-01-11, MIT, no dependencies, Dart `^3.2.0`, two releases, 77 downloads in 30 days. `geohash.bounds(text)` returns the cell's minimum and maximum latitude and longitude, lower-cases the input, and throws `ArgumentError` for an empty string or a character outside the geohash alphabet (`lib/src/geohash_str.dart`). It sets no length limit on `bounds`, which matches D17. Not run here.
+
+Consequences: the engine stays on Dart 3.11, and the coordinate range check is the engine's own code.
+
+The [design](../design/2026-11-17-location-index-api-design.md) was updated the same day to match the decisions in 10.5 and this section. Where this report's earlier sections recommend the PostGIS transform or `minted_geography`, the design now says otherwise.

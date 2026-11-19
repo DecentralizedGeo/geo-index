@@ -2,6 +2,7 @@
 
 **Date:** 2026-11-17
 **Status:** approved by the user on 2026-11-17. **Revised 2026-11-18 after four pre-plan checks** ([docs/review/](../review/)); a first adversarial review of the revision was run and its findings folded in (it was not saved as a file). The user settled the nine decisions in section 17 on 2026-11-18. A [second adversarial review](../review/2026-11-18-adversarial-review-2.md) then read the whole document, and its findings are folded in too. A [third](../review/2026-11-18-adversarial-review-3.md) checked those fixes; its section 9 says which of its findings are fixed and which remain. The revision as a whole has not been re-approved. No implementation plan yet; the user has not asked for one.
+**Revised 2026-11-19:** the user decided where a location is validated and transformed, after the [engine, Node and PostGIS research](../research/2026-11-18-engine-node-postgis-split.md). The engine now transforms geometry to 4326 itself, for a closed list of `srs` values, and PostGIS only stores and queries (sections 7.3, 7.4, 8, 11, 14 and 17). These changes have not been through an adversarial review.
 **Name:** `geo-index` (a sibling to `geo-notary`)
 **Background:** [schema-agnostic redesign research](../research/2026-11-17-schema-agnostic-redesign.md). That report predates the [glossary](../../GLOSSARY.md) and uses older words ("indexer", "tier", "approved").
 
@@ -163,7 +164,7 @@ flowchart LR
             rpc["RPC logs (later)"]
         end
         pipeline["Pipeline<br/>batches source items,<br/>writes records"]
-        engine["lp_engine<br/>Dart, compiled native<br/>decode, classify, map, validate<br/>(verify in v2)"]
+        engine["lp_engine<br/>Dart, compiled native<br/>decode, classify, map, validate,<br/>transform (verify in v2)"]
         store[("Postgres + PostGIS")]
         subgraph api["Read API"]
             ogc["OGC API Features"]
@@ -187,8 +188,8 @@ Components:
 
 - **Sources.** Each source turns something external into a common **source item**: `{chainId, schemaUid, uid, type, source, attester, recipient, time, expirationTime, revocationTime, refUid, revocable, data, txHash?}`. v1 has one source, the EAS Scan poll. Offchain intake is a second source in v2. A source knows nothing about Location Protocol or EAS encodings: `data` is passed on exactly as received, whether it is ABI hex or a signed package. The engine tells them apart **(my call)**. The one thing Node does with `data` on its own is file it when the engine faults or the data could not be fetched: by the source item's `type`, into `data_hex` for an onchain item and `signed_package` for an offchain one.
 - **Pipeline.** Takes source items in batches, calls the engine, writes records.
-- **Engine.** The only component that understands schemas, ABI data, Location Protocol fields and signatures.
-- **Store.** Postgres with PostGIS.
+- **Engine.** The only component that understands schemas, ABI data, Location Protocol fields, coordinate systems and signatures.
+- **Store.** Postgres with PostGIS. It stores geometry already in 4326 and answers spatial queries; it does not transform (2026-11-19).
 - **Read API.** One query layer; OGC API Features and REST are thin presentations of it.
 - **Scheduler.** In-process timers guarded by Postgres advisory locks, so a second instance cannot double-run a sync **(my call)**. Single instance is the expected deployment, as in geo-notary.
 
@@ -218,7 +219,7 @@ The original design kept a pool of long-lived workers. If v2's submit route need
 |---|---|---|
 | `info` | none | engine version, `location_protocol` version, known location types, rule-set version |
 | `classify-schema` | `schema` string, `resolver`, `revocable` | computed `uid`; `indexable` (true or false); `generation` (`legacy`, `0.1`, `0.2`, or null when not indexable); parsed `fields`; `fieldMap` from each base field's current name (and `event_timestamp`) to the schema's actual field name; `problems` |
-| `process` | `items`, each a source item plus its schema string | per item: `dataHex`, `signedPackage` and `domainChainId` (the chain id in its signed domain) when `data` was a package, `base` fields, `event_timestamp`, `extras`, `geometry` with `geometry_srid`, `event_time`, the two flags and `issues` (see 7.3) |
+| `process` | `items`, each a source item plus its schema string | per item: `dataHex`, `signedPackage` and `domainChainId` (the chain id in its signed domain) when `data` was a package, `base` fields, `event_timestamp`, `extras`, `geometry` (in 4326) with `source_srid`, `event_time`, the two flags and `issues` (see 7.3) |
 | `verify-offchain` (v2) | `items`, each an EAS signed package | per item: `verified` (true or false), `uid`, `chainId`, `schemaUid`, `recoveredAddress`, the attestation fields, and on failure `code` and `reason` (the library's `VerificationFailure` values) |
 
 `process` accepts `data` as ABI hex or as an EAS signed package. For a package it takes the ABI hex from `sig.message.data` and returns the package text unchanged as `signedPackage`. It then decodes the hex itself, using the schema string. It does not trust EAS Scan's `decodedDataJson` **(my call)**. That keeps onchain and offchain attestations on one decode path, and the spike found `decodedDataJson` inconsistent.
@@ -231,7 +232,7 @@ The original design kept a pool of long-lived workers. If v2's submit route need
 - `event_timestamp`: returned beside the base fields, not among them, when the schema has an integer field named `event_timestamp`, `eventTimestamp` or bare `timestamp` (the last decided by the user, 2026-11-18). If a schema has more than one of them, the first in that order is used and the others stay in `extras` **(my call)**. It is carried under one name so that it can be queried, and it never affects `compliant` (D14).
 - How both are filled: legacy and 0.1 field names are mapped onto the current names; the 0.1 `specVersion` maps onto `lp_version` **(my call)**. Values are exactly as attested, in JSON-safe form whatever the field's Solidity type (a `uint8` version of 1 is stored as `"1"`). A base field typed as something other than `string` is recorded as a schema problem. A field the attestation does not have is `null`. Nothing is invented.
 - `extras`: every other decoded field, by its own name, with values in JSON-safe form (big integers as decimal strings, bytes as `0x` hex). Addresses are lower-cased **(my call)**.
-- `geometry`: GeoJSON in the attestation's **own** SRS, plus `geometry_srid`, or `null` when none can be derived. The engine does not reproject. PostGIS does (section 8).
+- `geometry`: GeoJSON in EPSG:4326, longitude first, or `null` when none can be derived. The engine transforms it from the record's own `srs` (decided by the user, 2026-11-19; see "How a location is processed" below). `source_srid` is the EPSG code the `srs` resolved to, or `null`. (Until 2026-11-19 the engine returned the geometry in the record's own `srs` with a `geometry_srid`, and PostGIS reprojected it.)
 - `location_valid`: true when the `location` value is geospatially valid for its stated location type.
 - `compliant`: true when the record fully conforms to the spec for its stated version (section 1.2). A record that is not location-valid is never compliant.
 - `issues`: a list of `{code, field, detail}`, holding every issue that applies to the record, not only the first found (decided by the user, 2026-11-18). `detail` is an optional value specific to the record, such as the `LP_*` code of an engine fault or the chain named by a mismatched package; it is null for most issues **(my call)**. The `message` and `affects` of an issue are not stored on the record: they are fixed per code and come from the issue lookup table at the end of this section. `affects` is `location_valid`, `compliant` or `none`, and says which flag the issue turns false. Because a record that is not location-valid is never compliant, an issue that affects `location_valid` accounts for both flags being false. `field` is null for an issue that is not about one field. This replaces the earlier status and severity words; where the compliance rule draft says "warning-level", read `affects: none`. The codes are listed at the end of this section.
@@ -243,19 +244,47 @@ The original design kept a pool of long-lived workers. If v2's submit route need
 - The `EPSG:4326` short form of `srs` (decided by the user): kept as attested, not rewritten; not compliant (`deprecated_srs`).
 - A version that is not a real spec version, such as `1.0.0`: not compliant. `1.0.0` was a ProofMode bug the user will fix, and it is also what the spec's own examples show.
 - A legacy record has no version and predates the spec, so it is never compliant. This began as Claude's reading of the user's definition; the user confirmed it on 2026-11-18, first by answering D3 as "never compliant, like legacy" and then directly.
-- **Axis order.** For GeoJSON and the `coordinate-decimal` types it comes from the location type, never from the `srs`: GeoJSON is longitude first, and `coordinate-decimal+lon-lat` and `coordinate-decimal+lat-lon` say their order in their names. For `wkt` it comes from the `srs` (decided by the user, 2026-11-18): under an EPSG:4326 identifier, in any of its forms, the coordinates are latitude then longitude; under CRS84 they are longitude then latitude. The engine returns geometry longitude first either way. Under a projected `srs` the order is the one that system defines (x then y for `EPSG:3857`). Under any `srs` that cannot be resolved, and under `gps` and `WGS84`, a `wkt` value is read latitude then longitude, the most common form (decided by the user, 2026-11-18). That reading decides whether the value passes the range check below. Whether the record gets a geometry is a separate question, settled by SRS resolution: `gps` and `WGS84` resolve to 4326 (O3), and an `srs` that does not resolve gives none (D7).
-- **Range check (decided by the user, 2026-11-18).** Coordinates are checked to ±180 for longitude and ±90 for latitude, in the order the axis rule gives. The `coordinate-decimal` types are always checked (D16). GeoJSON and `wkt` values are checked whenever the `srs` is degree-based or cannot be resolved. A value that fails is not location-valid (`invalid_location`): `POINT(-122.4 37.7)` under `EPSG:4326` is read as latitude -122.4 and fails. Under a projected `srs`, a UTM zone for example, the degree check does not apply: the coordinates are in that system's units and are transformed to 4326 like any other (decided by the user, 2026-11-18).
-- **Validation is a library's job, and its detail is scoped later (decided by the user, 2026-11-18).** The index should not write its own coordinate checks where a geospatial library already does them: parsing a geometry, knowing whether an `srs` is degree-based or projected, its axis order and its valid range, and transforming between systems. The rules in this section say what outcome is wanted. Which library does each part (geobase in the Dart library or engine, a TypeScript library in Node, PROJ through PostGIS, or another), and where in the data flow it runs, and how much checking beyond these outcomes the index does, is scoped after this stage of the design. The same holds for geocoding an `address` (section 17).
+- **Axis order.** For GeoJSON and the `coordinate-decimal` types it comes from the location type, never from the `srs`: GeoJSON is longitude first, and `coordinate-decimal+lon-lat` and `coordinate-decimal+lat-lon` say their order in their names. For `wkt` it comes from the `srs` (decided by the user, 2026-11-18): under an EPSG:4326 identifier, in any of its forms, the coordinates are latitude then longitude; under CRS84 they are longitude then latitude. The engine returns geometry longitude first either way. Under a projected `srs` the order is the one that system defines (x then y for `EPSG:3857`, easting then northing for a UTM zone). Under any `srs` that cannot be resolved, and under `gps` and `WGS84`, a `wkt` value is read latitude then longitude, the most common form (decided by the user, 2026-11-18). That reading decides whether the value passes the range check below. Whether the record gets a geometry is a separate question, settled by SRS resolution: `gps` and `WGS84` resolve to 4326 (O3), and an `srs` that does not resolve gives none (D7).
+- **Range check (decided by the user, 2026-11-18).** Coordinates are checked to ±180 for longitude and ±90 for latitude, in the order the axis rule gives. The `coordinate-decimal` types are always checked (D16). GeoJSON and `wkt` values are checked whenever the `srs` is degree-based or cannot be resolved. A value that fails is not location-valid (`invalid_location`): `POINT(-122.4 37.7)` under `EPSG:4326` is read as latitude -122.4 and fails. Under a projected `srs`, a UTM zone for example, the degree check does not apply: the coordinates are in that system's units and are transformed to 4326 like any other (decided by the user, 2026-11-18). They are checked against that system's own bounds instead (the bounds check below; 2026-11-19).
+- **Validation is a library's job, and its detail is scoped later (decided by the user, 2026-11-18).** The index should not write its own coordinate checks where a geospatial library already does them: parsing a geometry, knowing whether an `srs` is degree-based or projected, its axis order and its valid range, and transforming between systems. The rules in this section say what outcome is wanted. Which library does each part, and where in the data flow it runs, was scoped on 2026-11-19 and is recorded under "How a location is processed" below: everything runs in the engine. Geocoding an `address` is the one exception, a separate step after ingestion (section 17).
 - **Undecodable data (my call).** When the data does not decode against the schema, `process` still returns a result and the record is stored: every base field is null, there is no event timestamp, `extras` is empty, both flags are false, and there is one issue, `undecodable_data`. The raw data is kept. This covers the 135 legacy attestations found, a schema with an impossible type such as `unit8`, and any schema whose field types the engine's decoder does not support (the spike's did not handle tuple fields).
-- **Location-valid without a geometry.** An `address` has no geometry. So does a record whose `srs` the engine cannot resolve (`unsupported_srs`, which affects neither flag; D7). The `srs` matters only to types that hold coordinates: an `h3` or `geohash` value is a cell on the WGS84 globe whatever the `srs` says, so its geometry is derived as 4326 regardless **(my call)**. Such a record is location-valid with `geometry: null`; it is returned when the caller asks for records without a geometry (section 10.1), and `bbox` results leave it out.
+- **Location-valid without a geometry.** An `address` has no geometry from the engine; geocoding with Nominatim is planned to give it one after ingestion (section 17). So does a record whose `srs` the engine cannot resolve (`unsupported_srs`, which affects neither flag; D7). The `srs` matters only to types that hold coordinates: an `h3` or `geohash` value is a cell on the WGS84 globe whatever the `srs` says, so its geometry is derived as 4326 regardless **(my call)**. Such a record is location-valid with `geometry: null`; it is returned when the caller asks for records without a geometry (section 10.1), and `bbox` results leave it out.
 
-**SRS resolution.** The engine resolves `srs` to a PostGIS SRID and returns the geometry untouched; PostGIS reprojects to 4326 for the `geom` column (decided by the user). All spatial querying happens in PostGIS, never in the engine.
+**SRS resolution (decided by the user, 2026-11-19).** The engine resolves the `srs` against a closed list and transforms the geometry to 4326 itself. PostGIS stores the result and answers spatial queries; it no longer transforms. This replaces the decision of 2026-11-18 that PostGIS reprojects. The reasons: with a closed list the Dart library `geobase` can do every transform needed, so the per-record `ST_Transform` in Node, its savepoint and the issues Node raised about a location all go away, and the whole path from a record's values to its geometry sits in one place that can later move into `location_protocol`.
 
-The general rule **(my call)**: an EPSG code `n` is taken from `http://www.opengis.net/def/crs/EPSG/0/n` (also with `https`), `urn:ogc:def:crs:EPSG::n` or the shorthand `EPSG:n`, and the engine returns `n` as the `geometry_srid`. The two CRS84 forms, `http://www.opengis.net/def/crs/OGC/1.3/CRS84` and `urn:ogc:def:crs:OGC:1.3:CRS84`, resolve to 4326. Anything else, apart from the two exceptions in the table, does not resolve and is `unsupported_srs`, whatever its form. Resolution is separate from compliance: the shorthand resolves and is still not compliant.
+**The supported list (decided by the user, 2026-11-19).** Four systems resolve:
 
-**What Node adds (decided by the user, 2026-11-18, on Claude's recommendation).** The engine has no database, so it cannot know which SRIDs PostGIS holds. Node transforms each record's geometry on its own, so one failure cannot fail the page. If PostGIS does not know the SRID, the record is stored with no geometry and the issue `unsupported_srs`. If the transform itself fails, it is stored with no geometry and the issue `transform_failed`. These are the only issues Node raises about a location. (Node also records the three issues about obtaining a record, which the engine cannot see: `engine_error`, `unfetchable_data` and `chain_mismatch`.) None of the five decides `compliant` from a record's values, so compliance is still defined in the engine alone, and all five codes are in the engine's lookup table.
+| System | EPSG code | Unit | First axis the authority defines | Transform |
+|---|---|---|---|---|
+| EPSG:4326 | 4326 | degrees | latitude | none |
+| CRS84 | none (stored as 4326) | degrees | longitude | none |
+| EPSG:3857, Web Mercator | 3857 | metres | easting | `geobase` |
+| The WGS84 UTM zones | 32601 to 32660 (north), 32701 to 32760 (south) | metres | easting | `geobase` |
 
-The spellings found in real data, and the two decided exceptions:
+A regional UTM family (NAD83, ETRS89 and others) and any other projected system do not resolve. One can be added to the list when real data calls for it. No real record uses a projected `srs` correctly today, so the closed list loses nothing seen so far.
+
+The general rule **(my call)**: an EPSG code `n` is taken from `http://www.opengis.net/def/crs/EPSG/0/n` (also with `https`), `urn:ogc:def:crs:EPSG::n` or the shorthand `EPSG:n`. It resolves when `n` is in the list, and the engine returns `n` as the `source_srid`. The two CRS84 forms, `http://www.opengis.net/def/crs/OGC/1.3/CRS84` and `urn:ogc:def:crs:OGC:1.3:CRS84`, resolve to 4326. Anything else, apart from the two exceptions in the table below, does not resolve and is `unsupported_srs`, whatever its form. Resolution is separate from compliance: the shorthand resolves and is still not compliant.
+
+The list is one table in the engine, holding for each system its accepted spellings, unit, first axis and transform. It follows the curated mapping that the spec's [SRS appendix](https://spec.decentralizedgeo.org/appendices/srs/) asks for, with three differences the real data forces: the URN form is accepted, shorthand is resolved and flagged where the appendix would reject it, and the first-axis column is used for `wkt` only. `geobase` has an interface for such a table (`CoordRefSysResolver`), but its built-in registry does not know the URN forms, `https`, `CRS:84` or the UTM zones, so the engine supplies its own. Whether the table implements that interface or stands alone is left to the builder.
+
+**How a location is processed (decided by the user, 2026-11-19).** The engine runs five steps for a location type that holds coordinates:
+
+1. **Resolve the `srs`** against the list. If it does not resolve, the value is still parsed and checked as the rules above say, and the record gets `unsupported_srs` and no geometry.
+2. **Parse the `location`** with a strict parser for its location type. Parsing is the validation: a value that comes through the parser is well-formed, and one that does not is not location-valid (`invalid_location`). `geobase` reads GeoJSON and WKT, but it accepts values the rules reject (an unclosed ring, `POINT EMPTY`, an `SRID=` prefix), so the engine's parser applies D15 and D18 on top of it.
+3. **Decide the axis order**, by the axis rule above.
+4. **Check the numbers against the system's bounds** (below).
+5. **Transform to 4326**, for EPSG:3857 and the UTM zones. EPSG:4326 and CRS84 need none.
+
+The other location types skip most of this. A `geohash` value is checked and turned into its cell rectangle with the `fast_geohash` package. An `h3` value is checked by pattern (D22) and turned into its cell boundary with the `h3_dart` package, which wraps the H3 C library. Both give a geometry in 4326 whatever the `srs` says. An `address` is checked to be non-empty (D19) and gets no geometry from the engine.
+
+**The bounds check under a projected `srs` (my call, extending O3).** Degrees written under a projected `srs` transform without any error to a point near 0°N, in `geobase` as in PostGIS, so the engine must catch them before step 5.
+
+- If every coordinate lies within ±180 and ±90, the values are taken to be degrees: the record gets no geometry and the issue `srs_contradicts_values`, and stays location-valid. This is the user's O3 rule for `EPSG:3857`, applied to the UTM zones as well. No real UTM position is misread by it, since a UTM easting is never that small.
+- Otherwise, a coordinate outside the system's own range is not location-valid (`invalid_location`), as a degree value outside ±180 or ±90 is. The exact bounds are left to the builder (section 14): about ±20,037,508 metres on each axis for Web Mercator, and for a UTM zone at least the range `geobase` itself enforces.
+
+**What Node does (2026-11-19).** Node carries the engine's result to the database unchanged and raises no issue about a location. It still records the three issues about obtaining a record, which the engine cannot see: `engine_error`, `unfetchable_data` and `chain_mismatch`. None of the three decides `compliant` from a record's values, so compliance is still defined in the engine alone, and all three codes are in the engine's lookup table. Geocoding an `address`, when it is designed, will be a Node job that fills a geometry after ingestion (section 17).
+
+The spellings found in real data, the two decided exceptions, and a UTM example:
 
 | `srs` as attested | SRID | Note |
 |---|---|---|
@@ -263,6 +292,7 @@ The spellings found in real data, and the two decided exceptions:
 | `urn:ogc:def:crs:EPSG::4326`, `EPSG:4326` | 4326 | |
 | `gps`, `WGS84` | 4326 | Decided by the user, 2026-11-18 (O3): read as WGS84, and the geometry is derived, with the issue `srs_not_an_identifier`. Neither is an identifier, but both name WGS84 and the values agree: all 54 real records are GeoJSON points in degrees. |
 | `EPSG:3857` | 3857, or none | Decided by the user, 2026-11-18 (O3): when the values are degrees, the record gets no geometry and the issue `srs_contradicts_values`; it stays location-valid. All 19 real records with this value hold degrees, and reprojecting them would place them at 0°N 0°E. The test **(my call)**: every coordinate lies within ±180 and ±90. A true 3857 position that close to the origin would be misread, which is accepted. Otherwise the value is reprojected from 3857. That branch can apply only to GeoJSON and `wkt` values: a `coordinate-decimal` value is degrees by its type, so metres under it fail the range check and are not location-valid. The degree test applies to every form of `srs` that resolves to 3857. Under a degree-based or unresolved `srs`, GeoJSON and `wkt` coordinates are range-checked (see the range check above). |
+| `http://www.opengis.net/def/crs/EPSG/0/32633`, in any of the three forms | 32633, or none | A WGS84 UTM zone (2026-11-19): zone 33, north. The values are transformed to 4326, or get no geometry by the bounds check above. No real record uses a UTM zone. |
 
 **Rules decided in the 2026-11-18 review**
 
@@ -301,9 +331,8 @@ Geometry derivation in v1 covers `geojson-point/line/polygon`, bare `geojson`, `
 | `location_type_not_in_registry` | The location type is any other string outside the ten compliant types: the spec's nine and `coordinate-decimal+lat-lon`. | `compliant` |
 | `location_not_json_text` | An array or object location is not JSON text in the string field (D12). | `compliant` |
 | `location_wrapped_in_feature` | The value is a GeoJSON Feature, which was unwrapped to read its geometry (O4). The type calls for a bare geometry. | `compliant` |
-| `unsupported_srs` | The `srs` does not resolve to an SRID that PostGIS knows. Raised by the engine, or by Node when PostGIS lacks the SRID. | `none` |
-| `transform_failed` | PostGIS could not transform the geometry to 4326. Raised by Node. | `none` |
-| `srs_contradicts_values` | An `srs` that resolves to 3857 over degree values (O3). | `none` |
+| `unsupported_srs` | The `srs` is not in the supported list. | `none` |
+| `srs_contradicts_values` | A projected `srs` (3857 or a UTM zone) over degree values (O3). | `none` |
 | `axis_order_unknown` | A text pair whose order the numbers do not prove (O5). | `none` |
 | `axis_order_differs_from_srs` | The type fixes an axis order other than the one the `srs` defines: a longitude-first type with an EPSG:4326 identifier (D8), or `coordinate-decimal+lat-lon` with CRS84. The type's order is used. | `none` |
 | `event_timestamp_read_as_milliseconds` (and `_microseconds`, `_nanoseconds`), `event_timestamp_implausible` | How the event time was read, or that it was left null. | `none` |
@@ -318,6 +347,8 @@ Four things the engine needs that the library lacks. They are written in `packag
 2. A schema classifier (indexable, generation, problems), with the generation rules as a data table, and UID computation for any schema string.
 3. A reporting form of validation that returns issues instead of throwing.
 4. Offchain verification that needs no signer or private key.
+
+The location work of section 7.3 is also written in the engine (decided by the user, 2026-11-19): the `srs` table, the strict parsers, the bounds check and the transform, with `geobase`, `fast_geohash` and `h3_dart` as the engine's own dependencies. None of it goes into `location_protocol` for now, so the library stays pure Dart and its other users are unaffected. All but the H3 boundary could move upstream later; H3 needs a compiled C library, which a pure-Dart package cannot carry.
 
 ## 8. Data model
 
@@ -339,7 +370,7 @@ Only indexable schemas are stored **(my call)**. `indexable` exists for one case
 - Attestation fields: `schema_uid`, `type` (`onchain` or `offchain`), `source` (`eas_scan` or `geo_index`), `attester`, `recipient`, `time`, `expiration_time`, `revocation_time`, `ref_uid`, `revocable`, `tx_hash`
 - Base fields, each as attested: `lp_version`, `srs` and `location_type` as text, and `location` as jsonb (holding the attested value whatever its Solidity type)
 - `event_timestamp` as text, as attested, plus `event_time` (derived, section 7.3)
-- `geom` `geometry(Geometry, 4326)` with a GiST index, filled by `ST_Transform` from the engine's geometry and `geometry_srid`; `source_srid` keeps the original
+- `geom` `geometry(Geometry, 4326)` with a GiST index, filled from the engine's geometry, which is already in 4326; `source_srid` keeps the EPSG code of the record's own `srs`
 - `extras` (jsonb, GIN index)
 - `data_hex` (the raw ABI data) and `signed_package` (text, offchain only: the package exactly as received, byte for byte, so it can be re-verified)
 - `signature_status`: `verified` when the index has verified the offchain signature itself, `failed` when it tried and the signature did not verify, `not_verified` when it has not tried, and null for onchain records
@@ -470,12 +501,13 @@ All **(my call)**, following geo-notary where it has a precedent:
 - Fastify for HTTP, with JSON-schema validation that also generates the OpenAPI document.
 - Postgres 16+ with PostGIS, accessed through parameterized SQL. Plain SQL migration files.
 - Dart 3.11 for the engine, pinned `location_protocol` version. The spike's `pubspec.yaml` pointed at a local clone by absolute path; the real package must depend on a published or git-pinned version.
+- Engine packages beyond `location_protocol` (decided by the user, 2026-11-19): `geobase` 1.5 for parsing and for the Web Mercator and UTM transforms, `fast_geohash` for geohash cells, and `h3_dart` for H3 cell boundaries. None needs a Dart newer than 3.11. `h3_dart` loads a compiled copy of the H3 C library, so the Dart stage of the Dockerfile builds it and the image ships it beside `lp_engine`.
 - Multi-stage Dockerfile as in geo-notary: a Dart stage compiles `lp_engine`, a Node stage runs the server. `docker compose` brings up the service with PostGIS for local development.
 
 ## 12. Testing
 
 - **Engine (Dart).** Unit tests for the parser, classifier, generation mapping, validation and geometry. Classifier tests use real schema strings from the research crawl ([classified.tsv](../research/eas-crawl/classified.tsv)). Decoder tests round-trip against `AbiEncoder`. Validation tests use the measured values in [rules-vs-data](../review/rules-vs-data/), including the undecodable ones.
-- **Cross-check (Node).** Decode the same fixtures with viem or the EAS SDK and compare with the engine, as geo-notary's `abi-crosscheck` test does. With `verify-offchain` (v2): verify EAS-SDK-signed offchain attestations with the engine, and engine-accepted ones with the EAS SDK.
+- **Cross-check (Node).** Decode the same fixtures with viem or the EAS SDK and compare with the engine, as geo-notary's `abi-crosscheck` test does. Transform a spread of Web Mercator and UTM points with the engine and with PostGIS `ST_Transform`, and compare; `geobase`'s results have not yet been checked against PROJ. With `verify-offchain` (v2): verify EAS-SDK-signed offchain attestations with the engine, and engine-accepted ones with the EAS SDK.
 - **Pipeline.** Recorded EAS Scan responses replayed against a real PostGIS: paging across a same-second boundary, a response cut off mid-JSON, an offchain row carrying a signed package, a new schema on a chain with existing records, revocation.
 - **API.** Route tests against a seeded database, plus the OGC API Features conformance suite.
 
@@ -499,7 +531,10 @@ Each step is usable on its own. v1 is steps 1 to 4. After them the service is in
 - Error body shape and status codes for the read API.
 - `bbox` behaviour at the antimeridian.
 - Index choices beyond the ones named.
-- The H3 library. If no Dart option is workable, derive H3 cell boundaries in Node or PostGIS and record that as the one exception to "geometry comes from the engine".
+- The H3 build (2026-11-19): compiling the H3 C library in the Dockerfile and loading it from the compiled engine has not been tried. If it proves unworkable, derive H3 cell boundaries in Node and record that as the one exception to "geometry comes from the engine".
+- What an `h3` value gets when it passes the pattern (D22) but is not a real cell.
+- The exact bounds for the Web Mercator and UTM checks, and whether the `srs` table implements `geobase`'s `CoordRefSysResolver` (section 7.3).
+- A very long `geohash` (D17 sets no limit) decodes to a rectangle too small to tell from a point; whether to cap the precision used for the geometry.
 - Whether `verify-offchain` uses an upstream keyless verifier or constructs an `OffchainSigner` with a throwaway signer until that lands.
 - Limits on hostile input to the decoder (array length, data size), which the spike did not set.
 
@@ -607,7 +642,7 @@ The first adversarial review of this revision is summarised in the conversation 
 
 - **A broken engine** is caught by an `info` check before a run. Within a run every engine fault becomes an `engine_error` record (section 7.1).
 - **An offchain record from EAS Scan** is stored under the endpoint's chain. A different chain in its signed domain gives `chain_mismatch` (section 9.2).
-- **Node transforms each geometry on its own** and raises `unsupported_srs` or `transform_failed` when PostGIS cannot do it. These are the only issues Node raises about a location (section 7.3).
+- **Node transforms each geometry on its own** and raises `unsupported_srs` or `transform_failed` when PostGIS cannot do it. These are the only issues Node raises about a location (section 7.3). **Superseded on 2026-11-19:** the engine transforms, and Node raises no issue about a location (see the 2026-11-19 decisions below).
 - **`srs` issue codes:** `deprecated_srs` covers any `authority:code` shorthand, and `srs_not_an_identifier` covers every other value that is not an HTTP URI or a URN. Any HTTP URI or URN stays compliant (D4, D5).
 - **`wkt` axis order:** the `srs` decides it, and under `gps`, `WGS84` or an `srs` that cannot be resolved, the value is read latitude then longitude. This applies to `wkt` only; GeoJSON and the `coordinate-decimal` types keep the order their type fixes.
 - **Range check:** GeoJSON and `wkt` coordinates are checked to ±180 and ±90 whenever the `srs` is degree-based or cannot be resolved, and a value that fails is not location-valid. Under an unresolved `srs` the latitude-first reading only decides whether the value passes; the record gets no geometry (D7). Coordinates under a projected `srs`, such as a UTM zone, are not degree-checked and are transformed like any other.
@@ -615,7 +650,20 @@ The first adversarial review of this revision is summarised in the conversation 
 - **Mappable records are the default.** List queries return only records that have a geometry, unless the caller gives `has_geometry=false` or `has_geometry=any`. There is no second flag: `location_valid` is the one judgement about a location, and whether a record has a geometry is read from the geometry itself. (A `geometry_valid` flag was added and removed the same day, as confusing.)
 - **`issue=<code>` lifts the geometry default:** agreed, so that asking for an issue never returns nothing by default (section 10.1).
 - **Spec changes:** the user will add `coordinate-decimal+lat-lon` and the WKT axis rule to the spec itself.
-- **Street addresses (planned by the user, not yet designed):** the user plans a geocoding step that turns an `address` into coordinates, so that its geometry can be stored. An address that geocodes gets a geometry and so appears in default queries; one that does not (a wrong or unknown address) stays location-valid with no geometry. The user will probably use [Nominatim](https://nominatim.org/) for it (said 2026-11-18, after first naming Mapbox, whose permanent geocoding has no free tier). The public Nominatim server's usage policy allows at most 1 request per second, and 4 per minute for a script that runs at regular intervals; it requires an identifying User-Agent, cached results and OpenStreetMap attribution, and its data is under the ODbL. Self-hosting Nominatim removes the rate limits. Which version it belongs to is not decided, and it is the first place the index would call an outside service to derive a location. Until then every `address` record has no geometry.
+- **Street addresses (planned by the user, not yet designed):** the user plans a geocoding step that turns an `address` into coordinates, so that its geometry can be stored. An address that geocodes gets a geometry and so appears in default queries; one that does not (a wrong or unknown address) stays location-valid with no geometry. The user will use [Nominatim](https://nominatim.org/) for it (said 2026-11-18, after first naming Mapbox, whose permanent geocoding has no free tier; confirmed 2026-11-19). The public Nominatim server's usage policy allows at most 1 request per second, and 4 per minute for a script that runs at regular intervals; it requires an identifying User-Agent, cached results and OpenStreetMap attribution, and its data is under the ODbL. Self-hosting Nominatim removes the rate limits. Which version it belongs to is not decided, and it is the first place the index would call an outside service to derive a location. Until then every `address` record has no geometry.
+
+**Decided on 2026-11-19, after the [engine, Node and PostGIS research](../research/2026-11-18-engine-node-postgis-split.md).** That report's sections 10 and 11 hold the evidence. The user decided:
+
+- **The engine does all location work.** It resolves the `srs`, parses the value, applies the axis rule, checks the numbers and transforms to 4326. PostGIS only stores and queries. Node raises no issue about a location (section 7.3).
+- **The `srs` list is closed:** EPSG:4326, CRS84, EPSG:3857 and the 120 WGS84 UTM zones (EPSG 32601 to 32660 and 32701 to 32760). Anything else is `unsupported_srs`. Regional UTM families are left out until real data needs one.
+- **Parsing is the validation.** A value enters through one strict parser per location type, and what comes through is well-formed.
+- **The transform uses `geobase`,** which handles Web Mercator and the UTM zones without help. `proj4dart` and PROJ are not needed for a closed list.
+- **H3 is in the engine,** through `h3_dart` and a compiled copy of the H3 C library. It does not go into `location_protocol`.
+- **Geohash uses `fast_geohash`,** a small MIT package with no dependencies that needs no newer Dart. The user chose it over `minted_geography`, which would have needed Dart 3.13 for the geohash part alone. The coordinate range check is the engine's own code.
+- **None of this goes into `location_protocol` for now.** It is written in the engine, so `geo-notary` and ProofMode are unaffected.
+- **Geocoding still uses Nominatim.** It is a step after ingestion, run by Node, because of the public server's rate limit and the need to cache results. It is still not designed. A reprocess must not erase a geometry that geocoding produced, since the engine will always return none for an `address`; the geocoding design has to settle how.
+
+Not yet checked, and for the spike: `geobase`'s transforms against PROJ; the exact bounds for the projected systems; the H3 build inside the engine's image.
 
 ## 18. Calls Claude made in this revision
 
@@ -646,7 +694,7 @@ The first adversarial review of this revision is summarised in the conversation 
 - Made while fixing the third review's findings: the `detail` member of an issue and `GET /v1/issue/list`; `invalid_lp_version` only on 0.2 records; the codes `location_wrapped_in_feature` and `axis_order_differs_from_srs` (renamed from `lon_lat_type_with_lat_lon_srs`); the revocation cursor pair and its overlap; a reprocess never overwrites a good record with an `engine_error` one; a new rule set restarts discovery; `chain_id` in the default order; `coordinate-decimal+lat-lon` is range-checked; the signing domain's version comes from the package (7.3, 8, 9.1, 9.2, 10).
 - `issue=<code>` lifts the default that hides records (10.1). Agreed by the user on 2026-11-18; the default it lifts is now `has_geometry`, and giving `location_valid` lifts it too.
 - The general `srs` resolution rule, and that `h3` and `geohash` geometry ignores the `srs` (7.3).
-- The issue code `transform_failed`, and the wording of `deprecated_srs` and `srs_not_an_identifier` (7.3).
+- The issue code `transform_failed`, and the wording of `deprecated_srs` and `srs_not_an_identifier` (7.3). (`transform_failed` was removed on 2026-11-19, when the transform moved into the engine.)
 - A type string naming a geometry kind must hold that kind; bare `geojson` admits three kinds; type strings are read case-insensitively (7.3, 17).
 - Edge cases for text pairs and `string[]` locations; precedence between timestamp fields (7.3).
 - A text pair under `coordinate-decimal+lon-lat` is read longitude first (17, O4).
@@ -656,6 +704,14 @@ The first adversarial review of this revision is summarised in the conversation 
 - The configuration file is the single source of the chain list; `synced` replaces `enabled` (8).
 - A v2 reprocess verifies stored offchain packages (9.2).
 - The revocation sweep covers every stored schema (8, 9.2).
+
+**Made on 2026-11-19 while recording the user's decisions, and not reviewed:**
+
+- `srs_contradicts_values` also covers degrees under a UTM zone, and a projected coordinate outside its system's range is `invalid_location` (7.3).
+- The issue code `transform_failed` is removed, and `unsupported_srs` is raised by the engine alone (7.3).
+- The engine's result carries `source_srid` in place of `geometry_srid`, since its geometry is now always in 4326 (7.2, 7.3).
+- The five-step order, and that an unresolved `srs` is still parsed and checked (7.3).
+- The fallback of deriving H3 boundaries in Node if the engine build proves unworkable; the builder items on H3, bounds and long geohashes (14).
 
 **Marked (my call) inline before 2026-11-18 and never listed here, so also not reviewed:**
 
