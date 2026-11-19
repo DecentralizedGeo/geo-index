@@ -85,7 +85,6 @@ No version field. Never compliant (user decision; design 7.3). No rule table is 
 | `wkt` | Any string. S02-schema `locationWKT`. Registry text: "a Well-Known Text (WKT) representation of a geometric object". | Non-empty, and must parse as a WKT `Point`, `LineString` or `Polygon` (`_validateWkt`). D18. | Spec is silent. Any compliant `srs`; coordinates are in that SRS **(inferred)**. |
 | `address` | Any string. S02-schema `locationAddress`. | Non-empty after trimming (`_validateAddress`). D19. | As `h3` (D9). |
 | `scaledCoordinates` | JSON object with integer `x`, `y`, `scale`; `scale` > 0. S02-schema `locationScaledCoordinates`. | Accepts any number for all three and does not require `scale` > 0 (`_validateScaledCoordinatesMap`). D20. | Spec is silent, including on what `x`, `y` and `scale` mean. D21. |
-
 | `coordinate-decimal+lat-lon` | Not in the spec. Compliant by the user's decision of 2026-11-18 (D10): a JSON array of exactly two numbers, `[lat, lon]`. | Not a known type in Dart. The index range-checks it like its sibling, latitude first. | Any compliant `srs`; the type name fixes the order as lat, lon. |
 
 Not in the 0.2 registry, so not compliant: bare `geojson` (user decision), `coordinate-decimal` without the modifier, and any custom or `community.*` type (D10).
