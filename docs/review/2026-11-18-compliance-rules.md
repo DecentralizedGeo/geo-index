@@ -1,7 +1,7 @@
 # Compliance rule table (draft for the spec author)
 
 **Date:** 2026-11-18
-**Status:** the spec author answered every decision in section 4 on 2026-11-18. All but one were answered as recommended: D21 is answered only for now, because the spec will change, and accepting `https` under D4 remains Claude's call. So the rules in sections 1 to 3 that carry a D number now stand. Two will be revisited when the spec changes (D11, D21). The rules without a D number, and those marked **(inferred)**, have not been reviewed line by line.
+**Status:** the spec author answered every decision in section 4 on 2026-11-18. All but one were answered as recommended: D21 is answered only for now, because the spec will change, and accepting `https` under D4 remains Claude's call. So the rules in sections 1 to 3 that carry a D number now stand. **Revised 2026-11-19:** the user superseded D1, reversed D3 to (b) and answered D3a ([ADR 0009](../adr/0009-compliance-is-judged-against-the-claimed-spec-version.md)); the answers below are marked. Two will be revisited when the spec changes (D11, D21). The rules without a D number, and those marked **(inferred)**, have not been reviewed line by line.
 **Scope:** the rules behind the `compliant` flag on a record ([design](../design/2026-11-17-location-index-api-design.md) sections 1.2 and 7.3). It does not plan the engine.
 
 How to read it:
@@ -114,7 +114,7 @@ What the sources say:
 - Onchain (CRAWL): `1.0.0` on 532 sampled records, `0.2.0` on 23 (Sepolia `0x7e142d0c…`).
 - The design records that `1.0.0` is not a real spec version and is not compliant (design 4 and 7.3).
 
-**Proposed accepted set (D1): exactly `"0.2.0"`.** Its rules are the S02 text (D2). Spec 0.1 never used the field name `lp_version`, so `"0.1.0"` is not in the set.
+**Proposed accepted set (D1): exactly `"0.2.0"`.** Its rules are the S02 text (D2). Spec 0.1 never used the field name `lp_version`, so `"0.1.0"` is not in the set. **Superseded on 2026-11-19:** each record is judged against the version it claims, for any version the rule set lists; 0.1 records are judged by the 0.1 spec through their `specVersion` ([ADR 0009](../adr/0009-compliance-is-judged-against-the-claimed-spec-version.md)).
 
 ---
 
@@ -127,10 +127,14 @@ Each item is a yes-or-no or pick-one question. "Rec." is my recommended answer. 
 **D1. Is `"0.2.0"` the only `lp_version` string a compliant record may carry today?** No spec page names its own version; the tag is `v0.2.0-rc.1`; DART uses `0.2.0`; the spec's examples use `1.0.0`. **Rec.: yes.** `1.0.0` stays not compliant even though the spec's own examples show it.
 
 > **Answered:** yes. `"0.2.0"` is the only compliant `lp_version`. Decided by the user on 2026-11-18 (design section 17, O7). The user will update ProofMode, which writes `1.0.0`, to be spec compliant.
+>
+> **Superseded on 2026-11-19:** a record is judged against the version it claims, for any version the rule set lists (0.1 and 0.2.0 today, 0.3.0 when released). `1.0.0` is still not compliant: it is not a listed version, and carries `unknown_lp_version` ([ADR 0009](../adr/0009-compliance-is-judged-against-the-claimed-spec-version.md)).
 
 **D2. Does `"0.2.0"` mean the text tagged `v0.2.0-rc.1` (the live site today)?** There is no final 0.2.0 tag. **Rec.: yes**, and the rule set carries the commit hash so a later 0.2.0 final can replace it.
 
 > **Answered:** yes. Decided by the user on 2026-11-18 (design section 17, O7).
+>
+> **Revised 2026-11-19:** instead of a commit hash, the rule set pairs each version it lists with the URL of the spec's JSON Schema at that version's tag; for `0.2.0`, `json-schema/schema.json` at `v0.2.0-rc.1`.
 
 **D3. How are spec 0.1 records (schemas with `specVersion`) judged? Pick one.**
 - (a) Never compliant, like legacy.
@@ -140,10 +144,14 @@ Each item is a yes-or-no or pick-one question. "Rec." is my recommended answer. 
 **Rec.: (a).** Spec 0.1 gives three formats for `specVersion`, two types for it, and a JSON Schema enum that matches none of its own type names, so there is no single 0.1 rule set to conform to. About 22 such attestations exist, all on Sepolia (research Finding 1). This changes design 7.3, which currently reads "a 0.1 record is judged by the 0.1 spec".
 
 > **Answered:** (a), never compliant. Decided by the user on 2026-11-18 (design section 17, O7). The design has been changed to match.
+>
+> **Reversed on 2026-11-19:** (b). 0.1 records are judged by the 0.1 spec ([ADR 0009](../adr/0009-compliance-is-judged-against-the-claimed-spec-version.md)). Where the 0.1 spec contradicts itself the rule set picks one reading, starting with D3a.
 
 **D3a. Only if D3 is (b) or (c): which `specVersion` form is compliant? Pick one:** `uint8` with value `1` (EAS appendix and examples; what is onchain), or `string` matching `major.minor` (data model). **Rec.: `uint8` value `1`**, since the EAS appendix is the part that governs EAS records.
 
 > **Answered:** does not apply, since D3 is (a).
+>
+> **Answered on 2026-11-19, after D3 was reversed:** the `string` form. The user accepted the 0.1 spec as written: a `specVersion` field typed `uint8` is not compliant, since every base field must be a `string` (D11). Every 0.1 schema found onchain types it `uint8`, so no 0.1 record is compliant today; each carries `schema_problem`.
 
 ### `srs`
 
@@ -245,7 +253,7 @@ Each item is a yes-or-no or pick-one question. "Rec." is my recommended answer. 
 
 ### Count
 
-24 decisions: D1, D2, D3, D3a, D4 to D23. D3a applies only if D3 is not (a). **All answered on 2026-11-18.** D3a does not apply. D11 and D21 will be revisited when the spec's definition of `scaledCoordinates` changes. The answers are also listed in design section 17 under O7.
+24 decisions: D1, D2, D3, D3a, D4 to D23. D3a applies only if D3 is not (a). **All answered on 2026-11-18.** D3a did not apply then; on 2026-11-19 D1 was superseded, D3 reversed to (b) and D3a answered (section 4). D11 and D21 will be revisited when the spec's definition of `scaledCoordinates` changes. The answers are also listed in design section 17 under O7.
 
 ### Spec corrections these findings point to
 

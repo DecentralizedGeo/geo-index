@@ -3,7 +3,7 @@
 **Date:** 2026-11-19
 **About:** [the design](../design/2026-11-17-location-index-api-design.md), section 18, the calls listed there as "not reviewed".
 
-The user went through every call that section 18 lists as made by Claude and not reviewed. Each was traced to the decision it follows from, and the user approved all of them. The design's section 18 still lists them as not reviewed and needs updating to match.
+The user went through every call that section 18 lists as made by Claude and not reviewed. Each was traced to the decision it follows from, and the user approved all of them. The design's section 18 was updated on 2026-11-19 to mark them approved.
 
 ## Approved as following from an existing decision
 
