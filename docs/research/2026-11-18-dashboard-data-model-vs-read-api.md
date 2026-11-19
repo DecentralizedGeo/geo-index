@@ -318,7 +318,7 @@ Questions for the user:
 
 ## 7. Decisions by the user after reading this note (2026-11-18)
 
-These replace the ranking in section 5 where they differ. The design has not been edited to match; that is still to do.
+These replace the ranking in section 5 where they differ. The one design change (the four list fields) was written into design §10.1, §10.2 and §18 on 2026-11-18.
 
 | Topic | Decision | Effect on section 5 |
 |---|---|---|
