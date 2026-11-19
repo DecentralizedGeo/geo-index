@@ -483,3 +483,63 @@ The design is not changed. Each item gives the section.
 | 14, the H3 library | "If no Dart option is workable, derive H3 cell boundaries in Node or PostGIS." | Confirmed as the likely outcome: no pure-Dart H3 exists, and the FFI packages need a native library shipped beside the binary. |
 
 The list of library gaps (L9 to L16 in the [changes list](../review/2026-11-18-spec-and-library-changes.md)) stands. This report adds one: the library has no notion of CRS facts at all, and L16 cannot be closed with `geobase` alone.
+
+## 10. Follow-up: the user's library list, and transforming in the engine
+
+Added on 2026-11-18 after the user read the report. The user made two points and named eight Dart packages. Package facts are from the pub.dev API and each package's repository, read the same day. The UTM results are from `probe2.dart` in the shared notes folder, run against `geobase` 1.5.0 on Dart 3.11.5.
+
+### 10.1 "Parsing is our way to validate"
+
+Agreed as the rule for the library: a location value enters through one parser per location type, and holding the parsed value means it is well-formed. It replaces "parse, then run checks" in steps 10 to 15 of section 3 with one step.
+
+It does not remove the work in blocker 3 of section 8. It moves it. The rule only holds if the parser is strict, and `geobase`'s is not (4.2): it accepts an unclosed ring, `POINT EMPTY`, an `SRID=` prefix and latitude 95. So the door has to be the library's own: a type per location type in `location_protocol` whose only constructor calls `geobase` and then applies D15, D18, the axis rule and the range check. `geobase` stays the tokeniser behind that door.
+
+The index needs one thing more than a mobile app does. An app can refuse a bad value. The index keeps the record and flags it, so the parse must return the reason it failed as an issue code, not only null or an exception.
+
+### 10.2 Can `geobase` transform UTM? Yes
+
+Observed (`probe2.dart`):
+
+- `Utm(33, 'N', 500000, 4649776).toGeographic()` returns `15.0, 41.999998`. `Utm.fromGeographic` goes the other way. All 60 zones and both hemispheres work, and the class takes a datum: WGS84, ETRS89, ED50, NAD27, NAD83 and six others (`lib/src/geodesy/ellipsoidal/datum.dart:113-193`).
+- It has a rough range check (`utm.dart:418-436`): easting 9,000,000, northing 9,500,000 in the north and zone 61 all throw `FormatException`.
+- The check does not catch degrees tagged as UTM: `Utm(33, 'N', 12.5, 41.9)` returns `10.51, 0.0004` without error. Easting 900,000, which is outside the zone, also converts.
+
+So section 4.2 already had this right and the recommendation undersold it. What `geobase` lacks is not the mathematics. It lacks two things:
+
+- **The link from an `srs` to a zone.** Nothing turns `EPSG:32633` into "zone 33, north, WGS84". For the WGS84 zones that is a formula (326xx north, 327xx south). Other datums need a short table.
+- **Any projected system that is not UTM or Web Mercator.** National grids and state plane systems need `proj4dart` with a definition string for each code.
+
+### 10.3 What this changes in the recommendation
+
+The choice between Split A and the recommended split now rests on one decision, the first open question in section 8: is the `srs` list closed or open?
+
+- **Closed list** (4326, CRS84, 3857 and the UTM zones): the engine can transform with `geobase` alone. PostGIS stores and queries only. The transform becomes reusable in `location_protocol`, Node stops raising `unsupported_srs` and `transform_failed`, and the per-record savepoint goes away. The CRS facts table shrinks to a few lines, since every member of the list is known. This is Split A, and with a closed list it is the better split.
+- **Open list** (any EPSG code): the recommendation in section 6 stands, because only PROJ has the definitions and the datum grids.
+
+No real record uses a projected `srs` correctly (section 5), so a closed list loses no data seen so far. A record with an `srs` outside the list would be kept with no geometry and an `unsupported_srs` issue, as the design already does.
+
+Two things remain in either case:
+
+- **A check for values that do not fit the `srs`** (blocker 2). `geobase` accepts degrees as UTM metres just as PostGIS does. Inference, not tested: a tighter easting bound would catch it, since a real UTM easting lies between about 166,000 and 834,000 and no degree value exceeds 180.
+- **Agreement with PROJ.** Before relying on `geobase` for stored geometry, compare its UTM and Web Mercator results with PROJ's for a spread of points.
+
+### 10.4 The packages
+
+| Package | Version, date, licence | What it is | Use for this work |
+|---|---|---|---|
+| [`h3_dart`](https://pub.dev/packages/h3_dart) | 0.8.0, 2026-11-05, Apache-2.0 | Not a Dart port. On the VM it delegates to `h3_ffi`, which loads a compiled copy of the C library by path (`H3Factory().byPath(...)`); the README has you build it with `scripts/build_h3.sh` and cmake. On the web it delegates to `h3_web`. Flutter apps use `h3_flutter`, which bundles the native library. | Usable, at the cost section 4.3 gave: the engine's image must build and ship `libh3.so` beside the binary. It would give a real `isValidCell` and the cell boundary in the engine. A pure-Dart `location_protocol` cannot depend on it directly, so H3 would sit behind an interface with the FFI version supplied by the engine and `h3_flutter` by an app. |
+| [`geodata`](https://pub.dev/packages/geodata) | 1.3.0, 2024-11-10, BSD-3 | An HTTP client for GeoJSON files and OGC API Features services. Its "conformance" is `client.conformance()`, which reads the conformance classes a server declares. | None. It does not check a geometry against a standard. |
+| [`minted_geography`](https://pub.dev/packages/minted_geography) | 1.2.0, 2026-09-21, BSD-3 | Value types built on "parse, don't validate": `GeoCoordinate` (latitude and longitude in range, parsed from ISO 6709 text or from two numbers), `Geohash` (with `bounds` and `centre`), Plus Codes and a bounding box. | The geohash cell rectangle and the alphabet check are what the geohash type needs (step 16), and `GeoCoordinate` is the range check of step 13 for a degree-based pair. Limits: it needs Dart `^3.13.0`, and `location_protocol` declares `^3.11.0` with 3.11.5 installed here; it refuses a CRS identifier by design, so it only covers degree-based values; it does not parse GeoJSON, WKT or a `lat, lon` text pair; it is new (5 versions, 39 downloads in 30 days, no likes). The idea is worth copying whether or not the package is used. |
+| [`proj4dart`](https://pub.dev/packages/proj4dart) | 3.0.0, 2025-11-06, MIT | A port of proj4js. Already covered in 4.3. | Needed only for an open `srs` list, with a table of definition strings. `geobase` 1.5.0 pins `^2.0.0`. |
+| [`turf`](https://pub.dev/packages/turf) | 0.0.14, 2026-09-24, MIT | A partial port of turf.js on its own GeoJSON types (`geotypes`), separate from `geobase`'s. It has `booleanValid`, `toMercator`, `toWgs84` and `cleanCoords`. | `booleanValid` covers part of D15 (position length, ring length, closure). Two cautions: its ring-closure test passes when the first and last positions share a longitude *or* a latitude (`lib/src/booleans/boolean_valid.dart`, `_checkRingsClose`), which accepts some unclosed rings; and it has no range check. The checks D15 needs are small enough to write against `geobase`'s types without a second geometry model. |
+| [`geoengine`](https://pub.dev/packages/geoengine) | 1.1.1, 2026-06-09, MIT | A large toolkit: distances, UTM and MGRS, projections, and a `Geocoder` with Google, Nominatim, local and custom strategies. | It brings eleven dependencies, among them a data-frame and a mathematics library, and does not support the web platform. Too much for one HTTP call. |
+| [`osm_nominatim`](https://pub.dev/packages/osm_nominatim) | 4.0.1, 2025-07-06, **GPL-3.0** | Nominatim search and reverse search over `http`. | The licence is the issue: `location_protocol` is BSD-3-Clause, and linking a GPL-3.0 package would bind anything distributed with it. |
+| [`nominatim_api_client`](https://pub.dev/packages/nominatim_api_client) | 0.5.0, 2025-10-26, MIT | A small Nominatim client over `http`. | Usable. Little used (36 downloads in 30 days). |
+
+On geocoding, the library choice is the small part. A Dart client makes it possible to geocode in Dart, and for a mobile app that is useful. For the index the reasons in trace 5.6 are unchanged whichever language makes the call: the public Nominatim server allows one request a second, results must be cached and attributed, and a lookup cannot sit inside the engine's batch or the page's transaction. Geocoding stays a job after ingestion. That job can call a Dart command or a Node function.
+
+### 10.5 What to decide
+
+1. **Closed or open `srs` list.** Closed moves the transform into the engine (10.3).
+2. **H3 in the engine or in Node.** In the engine it costs a native build step and an interface in the library; in Node it costs nothing to build and is not reusable.
+3. **Raise `location_protocol`'s Dart floor to 3.13** if `minted_geography` is to be used, or copy the pattern and write the two types.

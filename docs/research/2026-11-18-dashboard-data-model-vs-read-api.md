@@ -308,10 +308,26 @@ Not established from the repository:
 
 Questions for the user:
 
-1. Which records does the dashboard want: every attestation on schema `0xde87be8a…` on Sepolia, or a narrower set (the event's dates, the campus area, known participants)? Should other chains be pulled at all?
-2. What should happen to a submission whose attestation is revoked: removed from the public map, shown with a status, or ignored?
-3. Does the dashboard need `tx_hash` (and the other single-record fields) stored for every record, or is a link to EAS Scan enough? This decides whether B1 costs anything.
-4. How fresh must the dashboard be after a participant attests: seconds, a minute, several minutes? This decides whether pull-only (B2) is acceptable and sets the sync intervals.
-5. Should the ETL keep records the index could not map (no geometry, not location-valid) as ingestion errors, or drop them?
-6. Is `attestation_object` meant to be a faithful copy of something (the EAS Scan row, the geo-index record), or just a readable summary for the detail page?
-7. For A1 and A2, is a small re-pull overlap in the ETL acceptable to you, or should the index guarantee an exact change feed?
+1. Which records does the dashboard want: every attestation on schema `0xde87be8a…` on Sepolia, or a narrower set (the event's dates, the campus area, known participants)? Should other chains be pulled at all? As noted above, schema `0xde87be8a…` across all chains.
+2. What should happen to a submission whose attestation is revoked: removed from the public map, shown with a status, or ignored? When this dashboard app was getting built, I was not planning to use the revoked attestation functionality.  Validation and verification was going to be done by an admin who'd review the submissions.
+3. Does the dashboard need `tx_hash` (and the other single-record fields) stored for every record, or is a link to EAS Scan enough? This decides whether B1 costs anything. Is txid the same as tx_hash? See attached picture of the "full submission page" for details of data that's used. That is the place where I believe everything is used.  As part of the ingestion pipeline for the dashboard, there will be some ETL tooling that will need to be built do support extracting data from the API endpoint. 
+4. How fresh must the dashboard be after a participant attests: seconds, a minute, several minutes? This decides whether pull-only (B2) is acceptable and sets the sync intervals. Let's make an assumption of every 5 minutes.
+5. Should the ETL keep records the index could not map (no geometry, not location-valid) as ingestion errors, or drop them? I don't expect the ETL to keep records the index could not map.
+6. Is `attestation_object` meant to be a faithful copy of something (the EAS Scan row, the geo-index record), or just a readable summary for the detail page? See the attached picture of where RAW Attestation​ exposes the data displayed.
+7. For A1 and A2, is a small re-pull overlap in the ETL acceptable to you, or should the index guarantee an exact change feed? If by "small re-pull overlap in the ETL acceptable" means that the next dashboard ETL pulls in that record that may have been missed, that'll be fine.
+
+## 7. Decisions by the user after reading this note (2026-11-18)
+
+These replace the ranking in section 5 where they differ. The design has not been edited to match; that is still to do.
+
+| Topic | Decision | Effect on section 5 |
+|---|---|---|
+| Missed records on an `updated_since` pull (A1, A2) | The ETL re-pulls with an overlap and upserts. This is an implementation detail of the dashboard's ETL and nothing to do with geo-index. | A1 and A2 are closed with no design change. The overlap must be deliberate: a later pull does not return a missed record by itself (section 4.2). |
+| The geometry default on `updated_since` (A3) | Same: the ETL's concern. The dashboard does not keep records the index could not map (answer 5) and does not use revocation (answer 2). | A3 is closed with no design change. `has_geometry=any` on the pull is still what tells the ETL that a record it holds lost its geometry. |
+| Single-record-only fields (B1) | **Add `tx_hash`, `expiration_time`, `ref_uid` and `revocable` to list responses.** `data_hex` and `signed_package` stay on `GET /v1/record/{uid}`. The dashboard's "Raw attestation" panel shows all four (`txid` is `tx_hash`). | The one change to the design: §10.1 (properties of each record) and §10.2 (the single-record row). It removes the extra request per record. |
+| Chains (B5) | The dashboard pulls schema `0xde87be8a…` across every chain, which is what a schema's collection already returns. It needs to store only the schema UID to know what to query. | Not a gap in the API. Each record carries its own `chain_id`; what the dashboard does with it (keys, explorer links) is the dashboard's business. |
+| Capture time (B3) | The dashboard does not correct ProofMode's local-time bug. It affects only app versions installed before the 2026-10-02 update. | Closed. The ETL uses `event_time` as returned. The mock's fixture does correct it (`generate-fixtures.mjs:87`), so those records will show a different time in production. |
+| Latency (B2) | Five minutes from attestation to dashboard is good enough for now. | A figure for the builder: the index's sync interval plus the ETL's interval stay under five minutes (design §14 leaves the intervals to the builder). |
+| CIDs encoded as JSON strings (B4) | Not an issue; the ETL parses them. | Closed. |
+
+Still open in the design and untouched by these decisions: B7 (whether `GET /v1/chain/list` returns `eas_scan_url`), B9 (whether `attester` is lower-cased), and the unstated formats of `time`, `revocation_time`, `ingested_at` and `updated_at` (part of A2).
