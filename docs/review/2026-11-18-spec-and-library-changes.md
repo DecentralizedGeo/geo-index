@@ -123,7 +123,7 @@ The design (section 7.4) writes these in the engine. Moving any of them into the
 | L11 | Validation throws on the first fault. | The index reports every issue on a record without rejecting it. |
 | L12 | Offchain verification needs a signer or private key. | Needed in v2, when the index verifies signed packages it did not sign. |
 | L13 | Whether the library verifies EAS offchain version 1 packages is unchecked. | One of the 26 real offchain packages is version 1. All 26 verify with the EAS SDK ([offchain-verify](offchain-verify/)). |
-| L17 | No `srs` table (accepted spellings, unit, first axis), no `srs`-aware parsing or bounds check, no transform to 4326, and no geometry for `h3` or `geohash` cells. | The index gives every record with coordinates a 4326 geometry. Decided by the user on 2026-11-19: written in the engine, with `geobase`, `fast_geohash` and `h3_dart`. |
+| L17 | No `srs` table (accepted spellings, unit, first axis), no `srs`-aware parsing or bounds check, no transform to 4326, and no geometry for `h3` or `geohash` cells. | The index gives every record with coordinates a 4326 geometry. Decided by the user on 2026-11-19: written in the engine, with `geobase`, `fast_geohash` and `h3_ffi`. |
 
 One behaviour of `on_chain` to know about: malformed data makes it throw `Error` subclasses such as `RangeError`, not only exceptions, with raw messages. Anything that decodes untrusted data with it must catch both.
 

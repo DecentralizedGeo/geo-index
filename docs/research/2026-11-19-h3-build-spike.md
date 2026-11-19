@@ -31,7 +31,6 @@ A throwaway two-stage image, built and run with Docker 29.9.3 on linux x86_64. N
 ## Not checked
 
 - A native arm64 machine, and Android. The arm64 run below was under emulation, and Linux arm64 says nothing about an Android build, which uses the NDK through Flutter.
-- `h3_ffi` on its own, without `h3_dart`. The engine runs only on the Dart VM, so `h3_ffi` alone may be enough and would drop the web packages. Left to the builder.
 - `h3_core` beyond one call each of `latLngToCell`, `isValidCell` and `cellToBoundary`.
 - Cells that cross the antimeridian or contain a pole, and pentagons.
 - Performance, and loading the library once per engine process against once per record.
@@ -46,6 +45,8 @@ A throwaway two-stage image, built and run with Docker 29.9.3 on linux x86_64. N
 - `dart build cli` works on Dart 3.11.5. It compiles the H3 C source itself, with no cmake step, and writes `bundle/bin/probe` beside `bundle/lib/libh3.so`. The bundle ran in `node:24-slim`.
 - `dart build cli` prints that it "is in preview at the moment".
 - The engine stage needed `build-essential` and `clang` installed; which of the two the hook uses was not checked.
+
+**`h3_ffi` alone works.** The first probe was rebuilt with `h3_ffi: 0.8.0` as its only dependency and `const H3FfiFactory().byPath(...)` as the loader. `dart pub get` brought in four packages (`h3_ffi`, `h3_common`, `ffi`, `path`) in place of eight, and the output was identical for all four cells. The user chose `h3_ffi` for the engine.
 
 **How the packages relate** (read from the upstream repositories and pub.dev pages on 2026-11-19):
 

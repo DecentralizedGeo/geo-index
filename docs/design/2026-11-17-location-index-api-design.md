@@ -275,7 +275,7 @@ The list is one table in the engine, holding for each system its accepted spelli
 4. **Check the numbers against the system's bounds** (below).
 5. **Transform to 4326**, for EPSG:3857 and the UTM zones. EPSG:4326 and CRS84 need none.
 
-The other location types skip most of this. A `geohash` value is checked and turned into its cell rectangle with the `fast_geohash` package. An `h3` value is checked by pattern (D22) and turned into its cell boundary with the `h3_dart` package, which wraps the H3 C library. Both give a geometry in 4326 whatever the `srs` says. An `address` is checked to be non-empty (D19) and gets no geometry from the engine.
+The other location types skip most of this. A `geohash` value is checked and turned into its cell rectangle with the `fast_geohash` package. An `h3` value is checked by pattern (D22) and turned into its cell boundary with the `h3_ffi` package, which binds the H3 C library. Both give a geometry in 4326 whatever the `srs` says. An `address` is checked to be non-empty (D19) and gets no geometry from the engine.
 
 **The bounds check under a projected `srs` (my call, extending O3).** Degrees written under a projected `srs` transform without any error to a point near 0°N, in `geobase` as in PostGIS, so the engine must catch them before step 5.
 
@@ -348,7 +348,7 @@ Four things the engine needs that the library lacks. They are written in `packag
 3. A reporting form of validation that returns issues instead of throwing.
 4. Offchain verification that needs no signer or private key.
 
-The location work of section 7.3 is also written in the engine (decided by the user, 2026-11-19): the `srs` table, the strict parsers, the bounds check and the transform, with `geobase`, `fast_geohash` and `h3_dart` as the engine's own dependencies. None of it goes into `location_protocol` for now, so the library stays pure Dart and its other users are unaffected. All but the H3 boundary could move upstream later; H3 needs a compiled C library, which a pure-Dart package cannot carry.
+The location work of section 7.3 is also written in the engine (decided by the user, 2026-11-19): the `srs` table, the strict parsers, the bounds check and the transform, with `geobase`, `fast_geohash` and `h3_ffi` as the engine's own dependencies. None of it goes into `location_protocol` for now, so the library stays pure Dart and its other users are unaffected. All but the H3 boundary could move upstream later; H3 needs a compiled C library, which a pure-Dart package cannot carry.
 
 ## 8. Data model
 
@@ -504,7 +504,7 @@ All **(my call)**, following geo-notary where it has a precedent:
 - Fastify for HTTP, with JSON-schema validation that also generates the OpenAPI document.
 - Postgres 16+ with PostGIS, accessed through parameterized SQL. Plain SQL migration files.
 - Dart 3.11 for the engine, pinned `location_protocol` version. The spike's `pubspec.yaml` pointed at a local clone by absolute path; the real package must depend on a published or git-pinned version.
-- Engine packages beyond `location_protocol` (decided by the user, 2026-11-19): `geobase` 1.5 for parsing and for the Web Mercator and UTM transforms, `fast_geohash` for geohash cells, and `h3_dart` for H3 cell boundaries. None needs a Dart newer than 3.11. `h3_dart` loads a compiled copy of the H3 C library, so the Dart stage of the Dockerfile builds it and the image ships it beside `lp_engine`.
+- Engine packages beyond `location_protocol` (decided by the user, 2026-11-19): `geobase` 1.5 for parsing and for the Web Mercator and UTM transforms, `fast_geohash` for geohash cells, and `h3_ffi` for H3 cell boundaries (first `h3_dart`, which only adds a browser implementation the engine never uses; changed by the user, 2026-11-19). None needs a Dart newer than 3.11. `h3_ffi` loads a compiled copy of the H3 C library, so the Dart stage of the Dockerfile builds it and the image ships it beside `lp_engine`.
 - Multi-stage Dockerfile as in geo-notary: a Dart stage compiles `lp_engine`, a Node stage runs the server. `docker compose` brings up the service with PostGIS for local development.
 
 ## 12. Testing
@@ -534,7 +534,7 @@ Each step is usable on its own. v1 is steps 1 to 4. After them the service is in
 - Error body shape and status codes for the read API.
 - `bbox` behaviour at the antimeridian.
 - Index choices beyond the ones named.
-- The H3 build (tried on 2026-11-19; [spike note](../research/2026-11-19-h3-build-spike.md)): it works. The H3 C library, version 4.5.0, compiles in the `dart:3.11.5` stage with cmake, and an engine built with `dart compile exe` loads `libh3.so` from its own folder in the `node:24-slim` stage. A fallback that derived the boundaries in Node was dropped after the fourth review and is not needed. A Linux arm64 build also works, under emulation. Left to the builder: whether `h3_ffi` alone replaces `h3_dart`, and cells that cross the antimeridian. `h3_core` is a second workable package: it compiles the C source itself through build hooks, but needs `dart build cli`, which is still in preview, in place of `dart compile exe`.
+- The H3 build (tried on 2026-11-19; [spike note](../research/2026-11-19-h3-build-spike.md)): it works. The H3 C library, version 4.5.0, compiles in the `dart:3.11.5` stage with cmake, and an engine built with `dart compile exe` loads `libh3.so` from its own folder in the `node:24-slim` stage. A fallback that derived the boundaries in Node was dropped after the fourth review and is not needed. A Linux arm64 build also works, under emulation. The spike ran with `h3_dart` and again with `h3_ffi` alone, which needs four packages in place of eight; the user chose `h3_ffi`. Left to the builder: cells that cross the antimeridian. `h3_core` is a second workable package: it compiles the C source itself through build hooks, but needs `dart build cli`, which is still in preview, in place of `dart compile exe`.
 - What an `h3` value gets when it passes the pattern (D22) but is not a real cell. The library's `isValidCell` tells the two apart (confirmed by the spike).
 - The exact bounds for the Web Mercator and UTM checks, and whether the `srs` table implements `geobase`'s `CoordRefSysResolver` (section 7.3).
 - A very long `geohash` (D17 sets no limit) decodes to a rectangle too small to tell from a point; whether to cap the precision used for the geometry.
@@ -661,7 +661,7 @@ The first adversarial review of this revision is summarised in the conversation 
 - **The `srs` list is closed:** EPSG:4326, CRS84, EPSG:3857 and the 120 WGS84 UTM zones (EPSG 32601 to 32660 and 32701 to 32760). Anything else is `unsupported_srs`. Regional UTM families are left out until real data needs one.
 - **Parsing is the validation.** A value enters through one strict parser per location type, and what comes through is well-formed.
 - **The transform uses `geobase`,** which handles Web Mercator and the UTM zones without help. `proj4dart` and PROJ are not needed for a closed list.
-- **H3 is in the engine,** through `h3_dart` and a compiled copy of the H3 C library. It does not go into `location_protocol`.
+- **H3 is in the engine,** through `h3_ffi` (first `h3_dart`; changed by the user later the same day, after the build spike) and a compiled copy of the H3 C library. It does not go into `location_protocol`.
 - **Geohash uses `fast_geohash`,** a small MIT package with no dependencies that needs no newer Dart. The user chose it over `minted_geography`, which would have needed Dart 3.13 for the geohash part alone. The coordinate range check is the engine's own code.
 - **None of this goes into `location_protocol` for now.** It is written in the engine, so `geo-notary` and ProofMode are unaffected.
 - **Geocoding still uses Nominatim.** It is a step after ingestion, run by Node, because of the public server's rate limit and the need to cache results. It is still not designed. A reprocess must not erase a geometry that geocoding produced, since the engine will always return none for an `address`; the geocoding design has to settle how.
