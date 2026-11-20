@@ -24,6 +24,8 @@ run = "pnpm exec vitest run"
 
 [tasks.check]
 description = "The full required gate"
+# The engine's Dart tests load libh3.so from the build folder.
+depends = ["engine:h3"]
 run = [
   "pnpm exec tsc --noEmit",
   "cd packages/index-engine && dart pub get && dart analyze --fatal-infos && dart format --output=none --set-exit-if-changed . && dart test",
