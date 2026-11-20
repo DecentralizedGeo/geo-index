@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'process.dart';
 import 'rule_set.dart';
 import 'schema.dart';
+import 'srs.dart';
 
 /// The compliance pass (ADR 0009, ADR 0010): every compliance issue of a
 /// record whose data decoded, from its schema's fields and its base fields.
@@ -35,6 +36,9 @@ List<Issue> compliancePass(
     final srs = base['srs'];
     if (srs != null && !isSrsIdentifier(srs)) {
       issues.add(const Issue('srs_not_an_identifier', field: 'srs'));
+    } else if (isSrsShorthand(srs) && !supportedSrs.containsKey(srs)) {
+      // Shorthand is accepted where it resolves on the supported SRS list.
+      issues.add(const Issue('deprecated_srs', field: 'srs'));
     }
     final locationType = base['location_type'];
     if (locationType != null) {

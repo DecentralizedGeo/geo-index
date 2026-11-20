@@ -1,5 +1,5 @@
 /// The rule set's version. Bump it whenever a rule changes.
-const rulesVersion = '3';
+const rulesVersion = '4';
 
 /// The spec versions the rule set lists.
 const specVersions = ['0.1', '0.2.0'];
@@ -284,9 +284,13 @@ const listedVersions = [
 /// Whether an `srs` value is written as an identifier: an HTTP or HTTPS URI, a
 /// URN, or an `authority:code` shorthand such as `EPSG:4326` (D4, D5, V3).
 bool isSrsIdentifier(Object? srs) =>
+    isSrsShorthand(srs) ||
     srs is String &&
-    (_srsShorthand.hasMatch(srs) ||
-        const {'http', 'https', 'urn'}.contains(Uri.tryParse(srs)?.scheme));
+        const {'http', 'https', 'urn'}.contains(Uri.tryParse(srs)?.scheme);
 
-/// One authority, one colon, one code.
+/// Whether an `srs` value is an `authority:code` shorthand: one authority, one
+/// colon, one code.
+bool isSrsShorthand(Object? srs) =>
+    srs is String && _srsShorthand.hasMatch(srs);
+
 final _srsShorthand = RegExp(r'^[A-Za-z][A-Za-z0-9.-]*:[A-Za-z0-9.-]+$');

@@ -59,6 +59,8 @@ test('a record in Web Mercator metres under EPSG:3857 is served with a CRS84 geo
     location: '{"type":"Point","coordinates":[-13627665.27,4547675.35]}',
     source_srid: 3857,
     location_valid: true,
+    compliant: true,
+    issues: [],
   });
   // PostGIS's own ST_Transform of the same point to EPSG:4326.
   const { geometry } = response.body as { geometry: { type: string; coordinates: number[] } };
@@ -78,8 +80,11 @@ test('a record under an unsupported SRS is location-valid, with unsupported_srs 
     geometry: null,
     source_srid: null,
     location_valid: true,
+    // A shorthand that does not resolve is not compliant under 0.2.
+    compliant: false,
+    issues: [
+      expect.objectContaining({ code: 'unsupported_srs', field: 'srs', affects: 'none' }),
+      expect.objectContaining({ code: 'deprecated_srs', field: 'srs', affects: 'compliant' }),
+    ],
   });
-  expect((response.body as { issues: unknown[] }).issues).toContainEqual(
-    expect.objectContaining({ code: 'unsupported_srs', field: 'srs', affects: 'none' }),
-  );
 });
