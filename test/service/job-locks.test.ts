@@ -282,3 +282,24 @@ describe('many runs of one job', () => {
     expect(warnings).not.toContain('MaxListenersExceededWarning');
   });
 });
+
+describe('the scheduled jobs on a fresh index', () => {
+  let easScan: FakeEasScan;
+  let service: Service;
+  beforeAll(async () => {
+    easScan = await startFakeEasScan({ [sepolia]: recorded('sepolia-schema-page.json') }, { [sepolia]: [proofModePage] });
+    service = await startService({
+      adminToken: 'the-admin-secret',
+      easScanUrl: (chain) => easScan.urlFor(chain.chain_id),
+      schedule: { discover: hour, sync: hour, reprocess: hour },
+    });
+  });
+  afterAll(async () => {
+    await service.close();
+    await easScan.close();
+  });
+
+  test('sync at start the schemas discovery at start finds, with no trigger and no wait for the next tick', async () => {
+    await vi.waitFor(async () => expect(await recordCount(service)).toBe(proofModeCount), { timeout: 10_000 });
+  });
+});
