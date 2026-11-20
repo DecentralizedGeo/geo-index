@@ -101,8 +101,8 @@ ProcessResult processAttestation(ProcessItem item) {
   } catch (_) {
     // The decoder throws `Error`s as well as exceptions on data that does not
     // fit the schema. Neither pass runs on such a record (ADR 0003).
-    return const ProcessResult(
-      base: {
+    return ProcessResult(
+      base: const {
         'lp_version': null,
         'srs': null,
         'location_type': null,
@@ -113,8 +113,9 @@ ProcessResult processAttestation(ProcessItem item) {
       sourceSrid: null,
       locationValid: false,
       compliant: false,
-      issues: [Issue('undecodable_data', detail: 'LP_INVALID_PAYLOAD')],
-      package: null,
+      issues: const [Issue('undecodable_data', detail: 'LP_INVALID_PAYLOAD')],
+      // The raw data is kept (ADR 0003): a package comes back as received.
+      package: package,
     );
   }
   // A legacy or 0.1 schema names the location type `locationType`.

@@ -342,6 +342,44 @@ void main() {
       expectInvariants(result);
     });
 
+    test('a signed package whose ABI data does not decode gives '
+        'undecodable_data, and the package still comes back unchanged with '
+        'its ABI data and the chain id its domain names', () {
+      // Constructed, never recorded: the recorded ProofMode package with its
+      // sig.message.data cut short, every other byte as received.
+      final item = recordedItem('base-sepolia-proofmode-offchain.json');
+      final hex = abiData(item);
+      final cut = hex.substring(0, 2 + 3 * 64);
+      final package = (item['data'] as String).replaceFirst(hex, cut);
+
+      final result = process({...item, 'data': package});
+
+      expect(result, {
+        'base': {
+          'lp_version': null,
+          'srs': null,
+          'location_type': null,
+          'location': null,
+        },
+        'extras': <String, Object?>{},
+        'geometry': null,
+        'sourceSrid': null,
+        'locationValid': false,
+        'compliant': false,
+        'issues': [
+          {
+            'code': 'undecodable_data',
+            'field': null,
+            'detail': 'LP_INVALID_PAYLOAD',
+          },
+        ],
+        'dataHex': cut,
+        'signedPackage': package,
+        'domainChainId': 84532,
+      });
+      expectInvariants(result);
+    });
+
     // Each 0.2-schema fixture whose version AbiEncoder accepts.
     for (final name in [
       'base-sepolia-proofmode-offchain.json',
