@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'process.dart';
 import 'rule_set.dart';
 import 'schema.dart';
@@ -35,6 +37,20 @@ const info = InfoResult(
   issues: issueKinds,
 );
 
+/// Answers one NDJSON line with one response object. A line that is not a
+/// JSON request object gets an `LP_BAD_REQUEST` error response with no id.
+Map<String, Object?> handleLine(String line) {
+  final Map<String, Object?> request;
+  try {
+    request = (jsonDecode(line) as Map).cast<String, Object?>();
+  } catch (e) {
+    // Errors too, as in `handle`: a line that is not a request must not stop
+    // the engine.
+    return _badRequest(null, e);
+  }
+  return handle(request);
+}
+
 /// Answers one NDJSON request object with one response object. A request
 /// whose command or input the engine cannot act on gets an `LP_BAD_REQUEST`
 /// error response.
@@ -45,13 +61,15 @@ Map<String, Object?> handle(Map<String, Object?> request) {
   } catch (e) {
     // Errors too (a failed cast is a TypeError): a bad request must not stop
     // the engine.
-    return {
-      'id': id,
-      'ok': false,
-      'error': {'code': 'LP_BAD_REQUEST', 'message': '$e'},
-    };
+    return _badRequest(id, e);
   }
 }
+
+Map<String, Object?> _badRequest(Object? id, Object e) => {
+  'id': id,
+  'ok': false,
+  'error': {'code': 'LP_BAD_REQUEST', 'message': '$e'},
+};
 
 Map<String, Object?> _run(Map<String, Object?> request) {
   switch (request['cmd']) {

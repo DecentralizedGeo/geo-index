@@ -12,7 +12,8 @@ Future<void> main() async {
   loadH3('${File(Platform.resolvedExecutable).parent.path}/libh3.so');
   final lines = stdin.transform(utf8.decoder).transform(const LineSplitter());
   await for (final line in lines) {
-    final request = (jsonDecode(line) as Map).cast<String, Object?>();
-    stdout.writeln(jsonEncode(handle(request)));
+    // A blank line holds no request, and gets no response.
+    if (line.trim().isEmpty) continue;
+    stdout.writeln(jsonEncode(handleLine(line)));
   }
 }
