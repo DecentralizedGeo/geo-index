@@ -72,6 +72,8 @@ test('an attestation whose data does not decode is stored and served with its ra
     source_srid: null,
     engine_version: info.engineVersion,
     rules_version: info.rulesVersion,
+    ingested_at: expect.any(Number),
+    updated_at: expect.any(Number),
   });
 });
 
@@ -138,6 +140,8 @@ test('an attestation whose location is not a string is served in full, its locat
     source_srid: 4326,
     engine_version: info.engineVersion,
     rules_version: info.rulesVersion,
+    ingested_at: expect.any(Number),
+    updated_at: expect.any(Number),
   });
 });
 

@@ -1,0 +1,84 @@
+import type pg from 'pg';
+import { fetchAttestationData } from './eas-scan.ts';
+import { engineInfo, type InfoResult, processAttestations } from './engine.ts';
+import { withChainCheck } from './sync.ts';
+
+/** How many records a reprocess sends to the engine as one batch: a page's worth, as sync does (design §14). */
+const batchSize = 30;
+
+/** A stored record as a reprocess reads it. */
+interface StoredRecord {
+  chain_id: string;
+  uid: string;
+  type: 'onchain' | 'offchain';
+  schema_string: string;
+  eas_scan_url: string;
+  /** What sync sent to the engine: an offchain record's signed package, else its ABI data; null on an unfetchable record. */
+  data: string | null;
+}
+
+/**
+ * Reprocess (design §10.3): runs the engine again over every stored record, a
+ * batch at a time in `(chain_id, uid)` order, and stores each result under the
+ * run's engine and rule-set versions. A record's `updated_at` moves only when
+ * its result differs from the stored one (design §8).
+ */
+export async function reprocessRecords(pool: pg.Pool, enginePath: string): Promise<void> {
+  const info = await engineInfo(enginePath);
+  let after = { chain_id: '0', uid: '' };
+  for (;;) {
+    const { rows } = await pool.query<StoredRecord>(
+      `SELECT r.chain_id, r.uid, r.type, s.schema_string, c.eas_scan_url, coalesce(r.signed_package, r.data_hex) AS data
+       FROM records r JOIN schemas s ON s.uid = r.schema_uid JOIN chains c ON c.chain_id = r.chain_id
+       WHERE (r.chain_id, r.uid) > ($1, $2) ORDER BY r.chain_id, r.uid LIMIT $3`,
+      [after.chain_id, after.uid, batchSize],
+    );
+    await reprocessBatch(pool, enginePath, info, rows);
+    if (rows.length < batchSize) return;
+    after = rows[rows.length - 1];
+  }
+}
+
+/** Processes one batch of stored records and stores their results. */
+async function reprocessBatch(pool: pg.Pool, enginePath: string, info: InfoResult, batch: StoredRecord[]): Promise<void> {
+  // A record stored with unfetchable_data has no data: it is fetched again, alone (design §9.2).
+  const data: string[] = [];
+  for (const stored of batch) data.push(stored.data ?? (await fetchAttestationData(stored.eas_scan_url, stored.uid)));
+  const { results } = await processAttestations(
+    enginePath,
+    batch.map(({ schema_string }, i) => ({ schema: schema_string, data: data[i] })),
+  );
+  // A record the engine faults on keeps what is stored: a good result is never replaced by an engine_error one
+  // (ADR 0003; design §10.3), and an engine_error record stays one.
+  const records = batch.flatMap((stored, i) => {
+    const result = results[i];
+    if ('error' in result) return [];
+    return [{ chain_id: stored.chain_id, uid: stored.uid, data: data[i], ...result.base, ...withChainCheck(result, stored.chain_id) }];
+  });
+  await pool.query(
+    `UPDATE records r SET lp_version = n.lp_version, srs = n.srs, location_type = n.location_type, location = n.location,
+       extras = n.extras, geom = n.geom, source_srid = n.source_srid, location_valid = n.location_valid, compliant = n.compliant,
+       issues = n.issues, engine_version = $2, rules_version = $3,
+       -- The raw data, filed by type as sync files it: where the engine gave none back, onchain in data_hex, offchain in
+       -- signed_package. It changes only on a record that was unfetchable, or whose package the engine had not read.
+       data_hex = coalesce(n.data_hex, CASE WHEN r.type = 'onchain' THEN n.data END),
+       signed_package = coalesce(n.signed_package, CASE WHEN r.type = 'offchain' THEN n.data END),
+       -- The engine and rule-set versions are rewritten by every reprocess, and do not count as a change (design §8).
+       updated_at = CASE
+         WHEN (r.lp_version, r.srs, r.location_type, r.location, r.extras, r.geom, r.source_srid, r.location_valid, r.compliant, r.issues)
+           IS DISTINCT FROM (n.lp_version, n.srs, n.location_type, n.location, n.extras, n.geom, n.source_srid, n.location_valid, n.compliant, n.issues)
+         THEN now() ELSE r.updated_at END
+     FROM (
+       SELECT p.chain_id, p.uid, p.lp_version, p.srs, p.location_type, p.location, p.extras,
+         ST_SetSRID(ST_GeomFromGeoJSON(p.geometry), 4326) AS geom, p."sourceSrid" AS source_srid,
+         p."locationValid" AS location_valid, p.compliant, p.issues, p."dataHex" AS data_hex,
+         p."signedPackage" AS signed_package, p.data
+       FROM jsonb_to_recordset($1::jsonb) AS p(
+         chain_id bigint, uid text, lp_version text, srs text, location_type text, location jsonb, extras jsonb,
+         geometry jsonb, "sourceSrid" integer, "locationValid" boolean, compliant boolean, issues jsonb, "dataHex" text,
+         "signedPackage" text, data text)
+     ) n
+     WHERE r.chain_id = n.chain_id AND r.uid = n.uid`,
+    [JSON.stringify(records), info.engineVersion, info.rulesVersion],
+  );
+}

@@ -5,6 +5,7 @@ import { type ChainConfig, checkChainConfig, loadChains } from './chains.ts';
 import { createPool, migrate } from './db.ts';
 import { discoverSchemas } from './discovery.ts';
 import { engineInfo, type Issue } from './engine.ts';
+import { reprocessRecords } from './reprocess.ts';
 import { syncAttestations } from './sync.ts';
 
 export interface AppOptions {
@@ -188,7 +189,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
              extract(epoch FROM time)::bigint AS time, extract(epoch FROM expiration_time)::bigint AS expiration_time,
              extract(epoch FROM revocation_time)::bigint AS revocation_time, ref_uid, revocable, tx_hash,
              lp_version, srs, location_type, location, extras, ST_AsGeoJSON(geom, 15)::json AS geometry, data_hex,
-             signed_package, signature_status, location_valid, compliant, issues, source_srid, engine_version, rules_version
+             signed_package, signature_status, location_valid, compliant, issues, source_srid, engine_version, rules_version,
+             -- Floored, so that a time served is never later than the instant it stands for.
+             floor(extract(epoch FROM ingested_at))::bigint AS ingested_at, floor(extract(epoch FROM updated_at))::bigint AS updated_at
            FROM records WHERE uid = $1 AND ($2::bigint IS NULL OR chain_id = $2) ORDER BY chain_id`,
           [uid, chain ?? null],
         ),
@@ -242,6 +245,10 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         return reply.code(204).send();
       },
     );
+    admin.post('/admin/reprocess', { schema: { response: { 204: { type: 'null' }, ...adminResponses } } }, async (_request, reply) => {
+      await reprocessRecords(pool, options.enginePath);
+      return reply.code(204).send();
+    });
   });
   return app;
 }
@@ -310,6 +317,7 @@ const recordBody = {
     'uid', 'chain_id', 'schema_uid', 'type', 'source', 'attester', 'recipient', 'time', 'expiration_time', 'revocation_time',
     'ref_uid', 'revocable', 'tx_hash', 'lp_version', 'srs', 'location_type', 'location', 'extras', 'geometry', 'data_hex',
     'signed_package', 'signature_status', 'location_valid', 'compliant', 'issues', 'source_srid', 'engine_version', 'rules_version',
+    'ingested_at', 'updated_at',
   ],
   additionalProperties: false,
   properties: {
@@ -368,6 +376,10 @@ const recordBody = {
     source_srid: nullable('integer'),
     engine_version: { type: 'string' },
     rules_version: { type: 'string' },
+    /** When the index first stored the record. */
+    ingested_at: { type: 'integer' },
+    /** When something stored about the record last changed; equal to `ingested_at` until then. */
+    updated_at: { type: 'integer' },
   },
 };
 

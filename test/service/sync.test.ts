@@ -71,6 +71,8 @@ test('a synced attestation is served in full: its raw data, tx_hash, lower-cased
     source_srid: 4326,
     engine_version: info.engineVersion,
     rules_version: info.rulesVersion,
+    ingested_at: expect.any(Number),
+    updated_at: expect.any(Number),
   });
 });
 

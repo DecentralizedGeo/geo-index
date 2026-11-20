@@ -106,14 +106,7 @@ async function storePage(
   const records = page.map((attestation) => {
     const result = attestation.data === null ? unfetchable : processed.next().value!;
     if ('error' in result) return { ...attestation, ...engineErrorRecord(result) };
-    const { domainChainId, issues } = result;
-    const mismatch = domainChainId !== undefined && domainChainId !== Number(schema.chain_id);
-    return {
-      ...attestation,
-      ...result.base,
-      ...result,
-      issues: mismatch ? [...issues, { code: 'chain_mismatch', field: null, detail: String(domainChainId) }] : issues,
-    };
+    return { ...attestation, ...result.base, ...withChainCheck(result, schema.chain_id) };
   });
   const last = page[page.length - 1];
   await pool.query(
@@ -147,6 +140,16 @@ async function storePage(
     [JSON.stringify(records), schema.chain_id, schema.uid, info.engineVersion, info.rulesVersion, last.timeCreated, last.id],
   );
   return { time: last.timeCreated, id: last.id };
+}
+
+/**
+ * The engine's result for a record on the given chain, with `chain_mismatch`
+ * raised when a signed package's domain names another chain (ADR 0005).
+ */
+export function withChainCheck(result: ProcessResult, chainId: string): ProcessResult {
+  const { domainChainId, issues } = result;
+  const mismatch = domainChainId !== undefined && domainChainId !== Number(chainId);
+  return { ...result, issues: mismatch ? [...issues, { code: 'chain_mismatch', field: null, detail: String(domainChainId) }] : issues };
 }
 
 /** The result an unfetchable attestation is stored with, the same shape as an undecodable one's (design §9.2). */

@@ -75,6 +75,8 @@ test('an offchain attestation synced from EAS Scan is served in full under its e
     source_srid: 4326,
     engine_version: info.engineVersion,
     rules_version: info.rulesVersion,
+    ingested_at: expect.any(Number),
+    updated_at: expect.any(Number),
   });
 });
 

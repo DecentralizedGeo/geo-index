@@ -105,6 +105,8 @@ describe('an attestation every response carrying its data is cut off', () => {
       source_srid: null,
       engine_version: info.engineVersion,
       rules_version: info.rulesVersion,
+      ingested_at: expect.any(Number),
+      updated_at: expect.any(Number),
     });
   });
 

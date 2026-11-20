@@ -74,6 +74,15 @@ export async function fetchAttestationPage(easScanUrl: string, schemaUid: string
   return { attestations: body.data.attestations.map((attestation) => ({ ...attestation, data: null })), size: 1 };
 }
 
+const attestationDataQuery = 'query($id: String!) { attestation(where: { id: $id }) { data } }';
+
+/** One attestation's `data`, fetched alone by its UID, as a reprocess fetches again an unfetchable one (design §9.2). */
+export async function fetchAttestationData(easScanUrl: string, uid: string): Promise<string> {
+  const response = await postWithRetry(easScanUrl, JSON.stringify({ query: attestationDataQuery, variables: { id: uid } }));
+  const body = (await response.json()) as { data: { attestation: { data: string } } };
+  return body.data.attestation.data;
+}
+
 /** How many times a request is tried before its chain is given up on for the run. */
 const attempts = 3;
 /** The wait before the first retry; it doubles before each one after. */
