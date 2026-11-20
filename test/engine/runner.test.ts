@@ -182,6 +182,8 @@ test('the compiled engine processes the ProofMode reference fixture, an offchain
       locationValid: true,
       compliant: false,
       issues: [
+        // GeoJSON is longitude first under an EPSG:4326 identifier (D8).
+        { code: 'axis_order_differs_from_srs', field: 'srs', detail: null },
         { code: 'unknown_lp_version', field: 'lp_version', detail: null },
         { code: 'event_timestamp_read_as_milliseconds', field: 'event_timestamp', detail: null },
       ],

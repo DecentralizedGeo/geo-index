@@ -1,5 +1,5 @@
 /// The rule set's version. Bump it whenever a rule changes.
-const rulesVersion = '7';
+const rulesVersion = '8';
 
 /// The spec versions the rule set lists.
 const specVersions = ['0.1', '0.2.0'];
@@ -24,6 +24,29 @@ const geoJsonLocationTypes = <String, String?>{
   'geojson:point': 'Point',
   'geojson-feature': null,
 };
+
+/// The location types the location pass reads as a coordinate pair, whatever
+/// their letter case (O4, O5), each with whether its name puts latitude
+/// first, or null where only the numbers can prove the order.
+const pairLocationTypes = <String, bool?>{
+  'coordinate-decimal+lon-lat': false,
+  'coordinate-decimal+lat-lon': true,
+  'decimaldegrees<string>': null,
+  'decimaldegrees': null,
+  'coordinate-decimal': null,
+};
+
+/// The location type the location pass reads as a `string[]` of two numbers,
+/// longitude first, whatever its letter case (O4).
+const pairArrayLocationType = 'coordinate-decimal/lon-lat';
+
+/// The location type the location pass reads as the spec's
+/// `scaledCoordinates`, whatever its letter case (D21).
+const scaledCoordinatesLocationType = 'scaledcoordinates';
+
+/// The location type the location pass reads as a street address, whatever
+/// its letter case. The engine gives an address no geometry (design §7.3).
+const addressLocationType = 'address';
 
 /// The location type the location pass reads as WKT, whatever its letter case
 /// (O4).

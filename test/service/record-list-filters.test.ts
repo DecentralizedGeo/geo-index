@@ -270,12 +270,16 @@ test('has_geometry, when given beside issue, still applies', async () => {
 test('location_valid=false keeps the records that are not location-valid, though none has a geometry', async () => {
   const collection = await list('location_valid=false');
 
-  // Text that is not GeoJSON on Sepolia's 0.2 schema, the uint40[] locations, and the two undecodable records.
-  expect(collection.features).toHaveLength(62);
+  // Text that is not GeoJSON on Sepolia's 0.2 schema, the uint40[] locations, and the two undecodable records. Its
+  // address locations and `coordinate-decimal+lat-lon` text pairs are location-valid with no geometry (#18).
+  expect(collection.features).toHaveLength(32);
   expect(collection.features.every((feature) => feature.properties.location_valid === false && feature.geometry === null)).toBe(true);
   expect(ids(collection)).toEqual(expect.arrayContaining([geometryLess, ...undecodable]));
-  // location_valid=true lifts the geometry default too: 3 of its 102 records have no geometry.
-  expect((await list('location_valid=true')).features).toHaveLength(102);
+  // location_valid=true lifts the geometry default too: 33 of its 132 records have no geometry, 30 of them the
+  // address locations and the text pairs under EPSG:3857 over degrees.
+  const valid = await list('location_valid=true');
+  expect(valid.features).toHaveLength(132);
+  expect(valid.features.filter((feature) => feature.geometry === null)).toHaveLength(33);
 });
 
 test('extras.<name>=<value> keeps the records whose extra field of that name has that value', async () => {

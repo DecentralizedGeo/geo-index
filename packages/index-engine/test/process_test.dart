@@ -334,6 +334,11 @@ void main() {
         'locationValid': true,
         'compliant': false,
         'issues': [
+          {
+            'code': 'axis_order_differs_from_srs',
+            'field': 'srs',
+            'detail': null,
+          },
           {'code': 'unknown_lp_version', 'field': 'lp_version', 'detail': null},
           {
             'code': 'event_timestamp_read_as_milliseconds',
@@ -378,6 +383,11 @@ void main() {
         'locationValid': true,
         'compliant': false,
         'issues': [
+          {
+            'code': 'axis_order_differs_from_srs',
+            'field': 'srs',
+            'detail': null,
+          },
           {'code': 'missing_base_field', 'field': 'lp_version', 'detail': null},
         ],
         'dataHex': abiData(item),
@@ -464,7 +474,13 @@ void main() {
         'sourceSrid': 4326,
         'locationValid': true,
         'compliant': true,
-        'issues': <Object?>[],
+        'issues': [
+          {
+            'code': 'axis_order_differs_from_srs',
+            'field': 'srs',
+            'detail': null,
+          },
+        ],
       });
     });
 
@@ -674,6 +690,11 @@ void main() {
         expect(result['eventTime'], 1748871151);
         expect(result['extras'], isNot(contains('eventTimestamp')));
         expect(result['issues'], [
+          {
+            'code': 'axis_order_differs_from_srs',
+            'field': 'srs',
+            'detail': null,
+          },
           {'code': 'missing_base_field', 'field': 'lp_version', 'detail': null},
         ]);
         expectInvariants(result);
@@ -1078,6 +1099,11 @@ void main() {
         'locationValid': true,
         'compliant': false,
         'issues': [
+          {
+            'code': 'axis_order_differs_from_srs',
+            'field': 'srs',
+            'detail': null,
+          },
           {'code': 'missing_base_field', 'field': 'lp_version', 'detail': null},
         ],
       });
