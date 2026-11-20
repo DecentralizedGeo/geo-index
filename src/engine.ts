@@ -71,6 +71,15 @@ export interface ProcessResult {
   domainChainId?: number;
 }
 
+/**
+ * What `process` returns in place of a result for an item the engine faulted on:
+ * an error entry. The runner gives one too, with no code, to an item whose batch
+ * the engine fails when it is sent alone.
+ */
+export interface ProcessError {
+  error: { code: string | null; message: string };
+}
+
 type Request = { id: string; cmd: string; input: unknown };
 type Response = { id: string; ok: true; result: unknown } | { id: string; ok: false; error: { code: string; message: string } };
 
@@ -86,13 +95,42 @@ export async function classifySchemas(
   return { info: result('info') as InfoResult, results: inputs.map((_, i) => result(String(i)) as ClassifySchemaResult) };
 }
 
-/** Processes a page of attestations as one `process` request, whose results keep the items' order. */
+/** Asks the engine for `info` alone. */
+export async function engineInfo(binary: string): Promise<InfoResult> {
+  return (await runBatch(binary, []))('info') as InfoResult;
+}
+
+/**
+ * Processes a page of attestations as one `process` request, whose results keep
+ * the items' order. A batch the engine fails is tried once more, then sent one
+ * item at a time (design §7.1), so that only an item the engine fails alone
+ * gets an error entry in place of its result.
+ */
 export async function processAttestations(
   binary: string,
   items: ProcessItem[],
-): Promise<{ info: InfoResult; results: ProcessResult[] }> {
+): Promise<{ results: (ProcessResult | ProcessError)[] }> {
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      return { results: await processBatch(binary, items) };
+    } catch {
+      // Tried again, then item by item below.
+    }
+  }
+  const results: (ProcessResult | ProcessError)[] = [];
+  for (const item of items) {
+    try {
+      results.push(...(await processBatch(binary, [item])));
+    } catch (error) {
+      results.push({ error: { code: null, message: (error as Error).message } });
+    }
+  }
+  return { results };
+}
+
+async function processBatch(binary: string, items: ProcessItem[]): Promise<(ProcessResult | ProcessError)[]> {
   const result = await runBatch(binary, [{ id: 'process', cmd: 'process', input: { items } }]);
-  return { info: result('info') as InfoResult, results: (result('process') as { results: ProcessResult[] }).results };
+  return (result('process') as { results: (ProcessResult | ProcessError)[] }).results;
 }
 
 /**

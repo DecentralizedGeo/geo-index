@@ -509,5 +509,34 @@ void main() {
         ],
       });
     });
+
+    test('an item the engine faults on gets an error entry, and the rest of '
+        'its batch their results', () {
+      // Constructed, not recorded: data that starts as a signed package does
+      // but is not one, which the engine faults on whatever rules it holds.
+      final response = handle({
+        'id': 'p2',
+        'cmd': 'process',
+        'input': {
+          'items': [
+            {
+              'schema': recordedItem('sepolia-legacy-geojson.json')['schema'],
+              'data': '{"not":"a signed package"}',
+            },
+            recordedItem('sepolia-legacy-geojson.json'),
+          ],
+        },
+      });
+
+      expect(response['ok'], true, reason: '$response');
+      final results =
+          (response['result'] as Map<String, Object?>)['results'] as List;
+      expect(results, [
+        {
+          'error': {'code': 'LP_ENGINE_FAULT', 'message': isA<String>()},
+        },
+        process(recordedItem('sepolia-legacy-geojson.json')),
+      ]);
+    });
   });
 }

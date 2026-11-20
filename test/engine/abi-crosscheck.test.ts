@@ -48,6 +48,7 @@ test.each(fixtures)('the engine decodes %s as viem does', async (name) => {
     results: [result],
   } = await processAttestations(engineBinary, [input]);
 
+  if ('error' in result) throw new Error(`the engine faulted on ${name}: ${result.error.message}`);
   if (expected === null) {
     expect(result.issues).toEqual([{ code: 'undecodable_data', field: null, detail: 'LP_INVALID_PAYLOAD' }]);
     return;

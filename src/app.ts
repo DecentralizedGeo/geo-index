@@ -4,7 +4,7 @@ import Fastify, { type FastifyError, type FastifyInstance, type FastifyReply } f
 import { type ChainConfig, checkChainConfig, loadChains } from './chains.ts';
 import { createPool, migrate } from './db.ts';
 import { discoverSchemas } from './discovery.ts';
-import { classifySchemas, type Issue } from './engine.ts';
+import { engineInfo, type Issue } from './engine.ts';
 import { syncAttestations } from './sync.ts';
 
 export interface AppOptions {
@@ -50,8 +50,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   app.get('/health', { schema: { response: { 200: healthBody, 503: healthBody } } }, async (_request, reply) => {
     const [database, engine] = await Promise.all([
       pool.query('SELECT 1').then(up, down),
-      // An empty batch asks the engine for `info` alone.
-      classifySchemas(options.enginePath, []).then(up, down),
+      engineInfo(options.enginePath).then(up, down),
     ]);
     const ok = database === 'up' && engine === 'up';
     return reply.code(ok ? 200 : 503).send({ status: ok ? 'ok' : 'degraded', database, engine });
@@ -183,7 +182,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       // UIDs are stored as EAS Scan writes them, in lowercase hex.
       const uid = (request.params as { uid: string }).uid.toLowerCase();
       const { chain } = request.query as { chain?: number };
-      const [{ rows }, { info }] = await Promise.all([
+      const [{ rows }, info] = await Promise.all([
         pool.query(
           `SELECT uid, chain_id, schema_uid, type, source, attester, recipient,
              extract(epoch FROM time)::bigint AS time, extract(epoch FROM expiration_time)::bigint AS expiration_time,
@@ -193,8 +192,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
            FROM records WHERE uid = $1 AND ($2::bigint IS NULL OR chain_id = $2) ORDER BY chain_id`,
           [uid, chain ?? null],
         ),
-        // An empty batch asks the engine for `info` alone; its issue lookup table gives each issue's message and flag.
-        classifySchemas(options.enginePath, []),
+        // Its issue lookup table gives each issue's message and flag.
+        engineInfo(options.enginePath),
       ]);
       if (rows.length === 0) return sendError(reply, 404, 'not_found', 'No record has this UID.');
       // A UID can exist on more than one chain (ADR 0005): the caller chooses one.
