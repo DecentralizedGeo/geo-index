@@ -26,15 +26,8 @@ export async function syncAttestations(pool: pg.Pool, enginePath: string, scope:
     'SELECT chain_id, eas_scan_url FROM chains WHERE synced AND ($1::bigint IS NULL OR chain_id = $1) ORDER BY chain_id',
     [scope.chain ?? null],
   );
-  let info: InfoResult;
-  try {
-    info = await engineInfo(enginePath);
-  } catch (error) {
-    // A run whose engine does not answer `info` does not start (ADR 0003), so that
-    // a broken engine cannot fill the index with `engine_error` records.
-    for (const chain of chains) await recordSyncError(pool, chain.chain_id, error);
-    return;
-  }
+  const info = await infoBeforeRun(pool, enginePath, chains);
+  if (info === undefined) return;
   for (const chain of chains) {
     try {
       await syncChain(pool, enginePath, info, chain, scope.schema ?? null);
@@ -42,6 +35,25 @@ export async function syncAttestations(pool: pg.Pool, enginePath: string, scope:
     } catch (error) {
       await recordSyncError(pool, chain.chain_id, error);
     }
+  }
+}
+
+/**
+ * Asks the engine for `info` before a sync or reprocess run. A run whose engine
+ * does not answer does not start (ADR 0003), so that a broken engine cannot fill
+ * the index with `engine_error` records: the error is recorded on each of the
+ * given chains, and nothing is returned.
+ */
+export async function infoBeforeRun(
+  pool: pg.Pool,
+  enginePath: string,
+  chains: { chain_id: string }[],
+): Promise<InfoResult | undefined> {
+  try {
+    return await engineInfo(enginePath);
+  } catch (error) {
+    for (const chain of chains) await recordSyncError(pool, chain.chain_id, error);
+    return undefined;
   }
 }
 

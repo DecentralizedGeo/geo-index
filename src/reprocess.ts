@@ -1,7 +1,7 @@
 import type pg from 'pg';
 import { fetchAttestationData } from './eas-scan.ts';
-import { engineInfo, type InfoResult, processAttestations } from './engine.ts';
-import { withChainCheck } from './sync.ts';
+import { type InfoResult, processAttestations } from './engine.ts';
+import { infoBeforeRun, withChainCheck } from './sync.ts';
 
 /** How many records a reprocess sends to the engine as one batch: a page's worth, as sync does (design §14). */
 const batchSize = 30;
@@ -21,10 +21,14 @@ interface StoredRecord {
  * Reprocess (design §10.3): runs the engine again over every stored record, a
  * batch at a time in `(chain_id, uid)` order, and stores each result under the
  * run's engine and rule-set versions. A record's `updated_at` moves only when
- * its result differs from the stored one (design §8).
+ * its result differs from the stored one (design §8). A run whose engine does
+ * not answer `info` does not start, and each synced chain shows the error, as
+ * for sync.
  */
 export async function reprocessRecords(pool: pg.Pool, enginePath: string): Promise<void> {
-  const info = await engineInfo(enginePath);
+  const { rows: chains } = await pool.query<{ chain_id: string }>('SELECT chain_id FROM chains WHERE synced');
+  const info = await infoBeforeRun(pool, enginePath, chains);
+  if (info === undefined) return;
   let after = { chain_id: '0', uid: '' };
   for (;;) {
     const { rows } = await pool.query<StoredRecord>(

@@ -213,3 +213,37 @@ describe('a reprocess under an engine that faults on a good record', () => {
     expect((await record(markedAttestations.onchain.uid)).body).toEqual(before);
   });
 });
+
+describe('a reprocess under an engine that does not answer info', () => {
+  let easScan: FakeEasScan;
+  let service: Service;
+  let options: ServiceOptions;
+  let before: Record;
+  beforeAll(async () => {
+    easScan = await startFakeEasScan({ [sepolia]: recorded('sepolia-schema-page.json') }, { [sepolia]: ['sepolia-proofmode-page-1'] });
+    options = { adminToken: 'the-admin-secret', easScanUrl: (chain) => easScan.urlFor(chain.chain_id) };
+    service = await startService(options);
+    expect((await service.request('POST', '/admin/schema/discover', { headers: bearer })).status).toBe(204);
+    expect((await service.request('POST', '/admin/sync', { headers: bearer })).status).toBe(204);
+    before = (await service.request('GET', '/v1/record/{uid}', { params: { uid: firstOnPage1 } })).body as Record;
+    await service.restart({ ...options, enginePath: stubEngines.failingInfo });
+  });
+  afterAll(async () => {
+    await service.close();
+    await easScan.close();
+  });
+
+  test('starts no run: no record changes, and each chain shows the error', async () => {
+    expect((await service.request('POST', '/admin/reprocess', { headers: bearer })).status).toBe(204);
+
+    const { chains } = (await service.request('GET', '/v1/chain/list')).body as {
+      chains: { chain_id: number; synced: boolean; last_sync_error: string | null }[];
+    };
+    for (const chain of chains.filter((listed) => listed.synced)) {
+      expect(chain.last_sync_error, String(chain.chain_id)).toEqual(expect.stringContaining('info'));
+    }
+    // The record route asks the engine for `info` too, so it is read with the compiled engine.
+    await service.restart(options);
+    expect((await service.request('GET', '/v1/record/{uid}', { params: { uid: firstOnPage1 } })).body).toEqual(before);
+  });
+});
