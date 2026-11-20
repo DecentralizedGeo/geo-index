@@ -50,7 +50,7 @@ export interface Issue {
 /** What `process` returns for one item. */
 export interface ProcessResult {
   /** The four base fields under their current names, as attested. */
-  base: { lp_version: string | null; srs: string | null; location_type: string | null; location: string | null };
+  base: { lp_version: string | null; srs: string | null; location_type: string | null; location: string | string[] | null };
   /** Every other decoded field by the schema's own name: integers as decimal strings, bytes and addresses as lower-case hex. */
   extras: Record<string, unknown>;
   /** GeoJSON in CRS84, or null when none is derived. */

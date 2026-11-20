@@ -147,7 +147,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       schema: {
         params: { type: 'object', required: ['uid'], properties: { uid: { type: 'string', pattern: '^0x[0-9a-fA-F]{64}$' } } },
         querystring: { type: 'object', additionalProperties: false, properties: { chain: { type: 'integer' } } },
-        response: { 200: recordBody, 400: errorBody, 404: errorBody, 500: errorBody },
+        response: { 200: recordBody, 400: errorBody, 404: errorBody, 409: errorBody, 500: errorBody },
       },
     },
     async (request, reply) => {
@@ -161,13 +161,21 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
              extract(epoch FROM revocation_time)::bigint AS revocation_time, ref_uid, revocable, tx_hash,
              lp_version, srs, location_type, location, extras, ST_AsGeoJSON(geom, 15)::json AS geometry, data_hex,
              location_valid, compliant, issues, source_srid, engine_version, rules_version
-           FROM records WHERE uid = $1 AND ($2::bigint IS NULL OR chain_id = $2)`,
+           FROM records WHERE uid = $1 AND ($2::bigint IS NULL OR chain_id = $2) ORDER BY chain_id`,
           [uid, chain ?? null],
         ),
         // An empty batch asks the engine for `info` alone; its issue lookup table gives each issue's message and flag.
         classifySchemas(options.enginePath, []),
       ]);
       if (rows.length === 0) return sendError(reply, 404, 'not_found', 'No record has this UID.');
+      // A UID can exist on more than one chain (ADR 0005): the caller chooses one.
+      if (rows.length > 1) {
+        return reply.code(409).send({
+          code: 'ambiguous_uid',
+          message: 'This UID exists on more than one chain; choose one with chain.',
+          chains: rows.map((row) => row.chain_id),
+        });
+      }
       const record = rows[0];
       const kinds = new Map(info.issues.map((kind) => [kind.code, kind]));
       return { ...record, issues: record.issues.map((issue: Issue) => ({ ...issue, ...kinds.get(issue.code) })) };
@@ -220,7 +228,12 @@ const errorBody = {
   type: 'object' as const,
   required: ['code', 'message'],
   additionalProperties: false,
-  properties: { code: { type: 'string' as const }, message: { type: 'string' as const } },
+  properties: {
+    code: { type: 'string' as const },
+    message: { type: 'string' as const },
+    /** The chains to choose from, when a UID exists on more than one. */
+    chains: { type: 'array' as const, items: { type: 'integer' as const } },
+  },
 };
 
 const up = () => 'up' as const;
@@ -267,7 +280,8 @@ const recordBody = {
     lp_version: nullable('string'),
     srs: nullable('string'),
     location_type: nullable('string'),
-    location: nullable('string'),
+    /** As attested, in JSON-safe form: a string, or an array for an array-typed field. */
+    location: { type: ['array', 'string', 'null'], items: { type: 'string' } },
     /** Every other field of the attestation, by the schema's own name, never flattened into the record. */
     extras: { type: 'object', additionalProperties: true },
     /** GeoJSON in CRS84, or null when the record has none. */

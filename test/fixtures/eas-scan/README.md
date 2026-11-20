@@ -15,6 +15,7 @@ Requests and responses recorded from live EAS Scan GraphQL endpoints, replayed b
 | `sepolia-empty-attestation-page.json` | An attestation page for a Sepolia schema with no attestations (`0x1ca39632…`), 2026-11-20. The fake answers every attestation-page request it has no recording for with it. |
 | `base-sepolia-legacy-page-1.json` | The first attestation page sync asks Base Sepolia for on the legacy schema `0xba4171c9…`, from the cursor `(0, '')`, 2026-11-20: 30 onchain attestations. |
 | `base-sepolia-legacy-page-2.json` | The next page, from the cursor at page 1's last attestation, 2026-11-20: the last 11. Its sixth and seventh (`0xcac16c56…`, `0xc0dbe93e…`) hold 384 bytes written for another schema, which do not decode. |
+| `sepolia-0x5894dbce-page-1.json` | The first attestation page sync asks Sepolia for on the legacy schema `0x5894dbce…`, whose `location` is a `uint40[]`, from the cursor `(0, '')`, 2026-11-20: all 24 of its attestations, onchain. |
 | `sepolia-0x509c17cf-page-1.json` | The first attestation page sync asks Sepolia for on the legacy schema `0x509c17cf…`, from the cursor `(0, '')`, 2026-11-20: all 15 of its attestations, onchain. |
 | `ink-sepolia-502.html` | The body `https://ink-sepolia.easscan.org/graphql` answered with HTTP 502, 2026-11-20 (a maintenance page). The fake answers with it, as 502, for a chain a test tells to `fail`. |
 
@@ -25,6 +26,8 @@ The attestation pages, arranged ones included, were re-recorded on 2026-11-20 wh
 ## Arranged from recordings
 
 Each of these is a recorded response with entries removed, to set up a case the live data does not give directly. Nothing in them is invented: every entry left is as received.
+
+One arrangement is not a file. To put one UID on two chains (ADR 0005), `test/service/record.test.ts` has the fake answer Sepolia's request for the legacy schema `0xba4171c9…` from the cursor `(0, '')` with `base-sepolia-legacy-page-1.json`, byte for byte: the request is the same on both chains, and Sepolia's schema page lists that schema too. No real UID was found on two chains: on 2026-11-20 each of the 1,742 attestation UIDs in [`samples.ndjson`](../../../docs/review/rules-vs-data/samples.ndjson) (every attestation on an indexable schema, fetched 2026-11-18) was looked up on all 17 synced chains' endpoints, read-only, and none was on a second chain. Polygon Amoy, Scroll Sepolia and Ink Sepolia answered every lookup with an error page, and 8 of the 9 lookups on Sepolia failed, so those four chains were only partly checked.
 
 | File | What it is |
 |---|---|
