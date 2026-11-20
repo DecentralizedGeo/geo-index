@@ -12,6 +12,7 @@ class ClassifySchemaResult {
     required this.uid,
     required this.indexable,
     required this.generation,
+    required this.fieldMap,
   });
 
   final String uid;
@@ -20,10 +21,17 @@ class ClassifySchemaResult {
   /// `legacy`, `0.1` or `0.2`; null when the schema is not indexable.
   final String? generation;
 
+  /// From each base field's current name, and `event_timestamp`, to the
+  /// schema's own name for that field, for each one the schema has.
+  final Map<String, String> fieldMap;
+
   Map<String, Object?> toJson() => {
     'uid': uid,
     'indexable': indexable,
     'generation': generation,
+    'fieldMap': fieldMap,
+    // The schema's problems. The classifier raises none yet.
+    'problems': <Object?>[],
   };
 }
 
@@ -44,8 +52,24 @@ ClassifySchemaResult classifySchema(Schema schema) {
         : names.contains('specVersion')
         ? '0.1'
         : 'legacy',
+    fieldMap: {
+      for (final MapEntry(key: field, value: candidates)
+          in _namesByField.entries)
+        field: ?candidates.where(names.contains).firstOrNull,
+    },
   );
 }
+
+/// The names a schema can give each base field and the event timestamp, in the
+/// order they are read: a base field's current name before its older one, and
+/// the event timestamp's names in the order design §7.3 gives.
+const _namesByField = {
+  'lp_version': ['lp_version', 'specVersion'],
+  'srs': ['srs'],
+  'location_type': ['location_type', 'locationType'],
+  'location': ['location'],
+  'event_timestamp': ['event_timestamp', 'eventTimestamp', 'timestamp'],
+};
 
 /// The field names of a schema string `type name,type name,...`.
 Set<String> fieldNames(String schema) => {

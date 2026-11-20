@@ -34,6 +34,8 @@ test('discovery stores an indexable 0.2 schema once, with every chain it is foun
     schema_string:
       'string lp_version,string srs,string location_type,string location,uint256 event_timestamp,string recipe_type,string recipe_payload,string media_type,string media_data,string memo',
     generation: '0.2',
+    problems: [],
+    record_count: 0,
     chains: [optimism, sepolia],
   });
 });
