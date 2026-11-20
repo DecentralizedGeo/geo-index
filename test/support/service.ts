@@ -6,6 +6,7 @@ import { Ajv } from 'ajv';
 import pg from 'pg';
 import { buildApp } from '../../src/app.ts';
 import { type ChainConfig, readChainConfig } from '../../src/chains.ts';
+import type { Schedule } from '../../src/scheduler.ts';
 import { engineBinary } from './engine.ts';
 
 export const serverUrl = `postgres://geo_index:geo_index@127.0.0.1:${process.env.DB_PORT ?? '5432'}`;
@@ -21,6 +22,8 @@ export interface ServiceOptions {
   chains?: ChainConfig[];
   /** Replaces each synced chain's EAS Scan URL, as a fake EAS Scan server does. */
   easScanUrl?: (chain: ChainConfig) => string;
+  /** The jobs to run on timers; none by default. */
+  schedule?: Schedule;
 }
 
 export interface Response {
@@ -50,8 +53,9 @@ export async function startService(options: ServiceOptions = {}): Promise<Servic
   const database = `geo_index_test_${randomUUID().replaceAll('-', '')}`;
   await runOnMaintenanceDatabase(`CREATE DATABASE ${database}`);
 
-  const build = ({ adminToken, enginePath = engineBinary, chains = configuredChains, easScanUrl }: ServiceOptions) =>
+  const build = ({ adminToken, enginePath = engineBinary, chains = configuredChains, easScanUrl, schedule }: ServiceOptions) =>
     buildApp({
+      schedule,
       databaseUrl: `${serverUrl}/${database}`,
       enginePath,
       adminToken,

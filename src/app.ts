@@ -5,9 +5,11 @@ import { type ChainConfig, checkChainConfig, loadChains } from './chains.ts';
 import { createPool, migrate } from './db.ts';
 import { discoverSchemas } from './discovery.ts';
 import { engineInfo, type Issue } from './engine.ts';
+import { runExclusively } from './jobs.ts';
 import { decodeCursor, type ListQuery, listRecords } from './record-list.ts';
 import { reprocessRecords } from './reprocess.ts';
-import { syncAttestations } from './sync.ts';
+import { type Schedule, startScheduler } from './scheduler.ts';
+import { type SyncScope, syncAttestations } from './sync.ts';
 
 export interface AppOptions {
   databaseUrl: string;
@@ -15,6 +17,8 @@ export interface AppOptions {
   /** The bearer secret for the admin routes; unset or empty turns them off. */
   adminToken: string | undefined;
   chains: ChainConfig[];
+  /** The jobs to run on timers, and how often; none by default. */
+  schedule?: Schedule;
   logger?: boolean;
 }
 
@@ -24,13 +28,19 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const pool = createPool(options.databaseUrl);
   await migrate(pool);
   await loadChains(pool, options.chains);
+  // Each job's one entry point, which its admin trigger and its timer both call: it runs the job under the job's
+  // advisory lock, and returns false, having run nothing, when a run of it is already in progress.
+  const jobs = {
+    discover: () => runExclusively(pool, 'discover', () => discoverSchemas(pool, options.enginePath)),
+    sync: (scope: SyncScope = {}) => runExclusively(pool, 'sync', () => syncAttestations(pool, options.enginePath, scope)),
+    reprocess: () => runExclusively(pool, 'reprocess', () => reprocessRecords(pool, options.enginePath)),
+  };
 
   const app = Fastify({
     logger: options.logger ?? false,
     // A URL Fastify cannot route, such as a bad percent-encoding or an over-long parameter.
     frameworkErrors: (error, _request, reply: FastifyReply) => sendError(reply, 400, 'bad_request', error.message),
   });
-  app.addHook('onClose', () => pool.end());
   app.setErrorHandler((error: FastifyError, request, reply) => {
     if (error.statusCode !== undefined && error.statusCode < 500) {
       return sendError(reply, error.statusCode, 'bad_request', error.message);
@@ -369,10 +379,11 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         return sendError(reply, 401, 'unauthorized', 'An admin route needs the bearer secret.');
       }
     });
-    const adminResponses = { 401: errorBody, 404: errorBody, 500: errorBody };
+    // 409: a run of the same job is already in progress, here or on another instance.
+    const adminResponses = { 401: errorBody, 404: errorBody, 409: errorBody, 500: errorBody };
 
     admin.post('/admin/schema/discover', { schema: { response: { 204: { type: 'null' }, ...adminResponses } } }, async (_request, reply) => {
-      await discoverSchemas(pool, options.enginePath);
+      if (!(await jobs.discover())) return sendError(reply, 409, 'run_in_progress', 'A discovery run is already in progress.');
       return reply.code(204).send();
     });
     admin.post(
@@ -390,14 +401,22 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       async (request, reply) => {
         const { chain, schema } = request.query as { chain?: number; schema?: string };
         // Schema UIDs are stored as the engine writes them, in lowercase hex.
-        await syncAttestations(pool, options.enginePath, { chain, schema: schema?.toLowerCase() });
+        const ran = await jobs.sync({ chain, schema: schema?.toLowerCase() });
+        if (!ran) return sendError(reply, 409, 'run_in_progress', 'A sync run is already in progress.');
         return reply.code(204).send();
       },
     );
     admin.post('/admin/reprocess', { schema: { response: { 204: { type: 'null' }, ...adminResponses } } }, async (_request, reply) => {
-      await reprocessRecords(pool, options.enginePath);
+      if (!(await jobs.reprocess())) return sendError(reply, 409, 'run_in_progress', 'A reprocess run is already in progress.');
       return reply.code(204).send();
     });
+  });
+
+  const stopScheduler = startScheduler(options.schedule ?? {}, jobs, (error) => app.log.error(error));
+  // The timers stop before the pool they use closes.
+  app.addHook('onClose', async () => {
+    stopScheduler();
+    await pool.end();
   });
   return app;
 }
