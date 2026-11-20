@@ -221,7 +221,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
           type: 'object',
           properties: {
             /** Keeps the schemas registered on this chain. */
-            chain: { type: 'integer' },
+            chain: chainParam,
             generation: { type: 'string', enum: ['legacy', '0.1', '0.2'] },
             origin: { type: 'string', enum: ['eas_scan', 'registered'] },
             /** Keeps the schemas the index holds records of (true), or those it holds none of (false). */
@@ -280,7 +280,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     {
       schema: {
         params: { type: 'object', required: ['uid'], properties: { uid: { type: 'string', pattern: '^0x[0-9a-fA-F]{64}$' } } },
-        querystring: { type: 'object', additionalProperties: false, properties: { chain: { type: 'integer' } } },
+        querystring: { type: 'object', additionalProperties: false, properties: { chain: chainParam } },
         response: { 200: recordBody, 400: errorBody, 404: errorBody, 409: errorBody, 500: errorBody },
       },
     },
@@ -341,7 +341,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
           // Each one narrows the run; with neither, it covers every synced chain and stored schema.
           querystring: {
             type: 'object',
-            properties: { chain: { type: 'integer' }, schema: { type: 'string' } },
+            properties: { chain: chainParam, schema: { type: 'string' } },
           },
           response: { 204: { type: 'null' }, 400: errorBody, ...adminResponses },
         },
@@ -415,6 +415,12 @@ const schemaBody = {
 const schemaColumns = `s.uid, s.schema_string, s.generation, s.problems,
   (SELECT count(*) FROM records r WHERE r.schema_uid = s.uid) AS record_count,
   ARRAY(SELECT sc.chain_id FROM schema_chains sc WHERE sc.uid = s.uid ORDER BY sc.chain_id) AS chains`;
+
+/**
+ * A chain id in a query string: an integer a JavaScript number holds exactly, so
+ * that the value queried is the value sent and Postgres can take it as a bigint.
+ */
+const chainParam = { type: 'integer' as const, minimum: -Number.MAX_SAFE_INTEGER, maximum: Number.MAX_SAFE_INTEGER };
 
 const nullable = (type: string) => ({ type: [type, 'null'] });
 
