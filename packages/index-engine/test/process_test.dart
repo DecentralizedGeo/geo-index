@@ -83,6 +83,8 @@ const fixtures = [
   'sepolia-legacy-geojson.json',
   // A compliant version over a location the location pass does not read.
   'base-sepolia-v0.2-polygon.json',
+  'optimism-legacy-3857-point.json',
+  'sepolia-legacy-wgs84-geojson.json',
 ];
 
 void main() {

@@ -8,7 +8,7 @@ import { buildApp } from '../../src/app.ts';
 import { type ChainConfig, readChainConfig } from '../../src/chains.ts';
 import { engineBinary } from './engine.ts';
 
-const serverUrl = `postgres://geo_index:geo_index@127.0.0.1:${process.env.DB_PORT ?? '5432'}`;
+export const serverUrl = `postgres://geo_index:geo_index@127.0.0.1:${process.env.DB_PORT ?? '5432'}`;
 
 /** The real chain config file. */
 export const configuredChains = readChainConfig();

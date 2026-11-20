@@ -11,6 +11,7 @@ Requests and responses recorded from live EAS Scan GraphQL endpoints, replayed b
 | `sepolia-proofmode-page-1.json` | The first attestation page sync asks Sepolia for on the ProofMode schema `0xde87be8a…`, from the cursor `(0, '')`, 2026-11-20: 30 onchain attestations. |
 | `sepolia-proofmode-page-2.json` | The next page, from the cursor at page 1's last attestation, 2026-11-20: 30 more. |
 | `sepolia-proofmode-page-3.json` | The next page, from the cursor at page 2's last attestation, 2026-11-20: 30 more. |
+| `optimism-legacy-page-1.json` | The first attestation page sync asks Optimism for on the legacy schema `0xba4171c9…`, from the cursor `(0, '')`, 2026-11-20: its 4 onchain attestations, all under `EPSG:3857` over degree values, one a GeoJSON `Point` and three text pairs. |
 | `sepolia-empty-attestation-page.json` | An attestation page for a Sepolia schema with no attestations (`0x1ca39632…`), 2026-11-20. The fake answers every attestation-page request it has no recording for with it. |
 
 Each `<name>.request.json` beside a response is the body that was sent for it. Every response file is the body exactly as received. To re-record, send the request body to the endpoint and save what comes back.
@@ -27,3 +28,7 @@ Each is the answer to `<name>.request.json`, which asks one endpoint for one att
 | `base-sepolia-v0.2-point.json` | `base-sepolia.easscan.org` | `lp_version` `0.2`, `EPSG:4326`, `point`. |
 | `sepolia-legacy-geojson.json` | `sepolia.easscan.org` | A legacy attestation (no version field, `locationType`), `EPSG:4326`, `geojson`. |
 | `base-sepolia-v0.2-polygon.json` | `base-sepolia.easscan.org` | `lp_version` `0.2`, `EPSG:4326`, `polygon`. |
+| `optimism-legacy-3857-point.json` | `optimism.easscan.org` | A legacy attestation under `EPSG:3857` whose GeoJSON `Point` holds degrees. It is also the first attestation of `optimism-legacy-page-1.json`. |
+| `sepolia-legacy-wgs84-geojson.json` | `sepolia.easscan.org` | A legacy attestation whose `srs` is `WGS84`, `geojson`. |
+
+A read-only search of the EAS Scan endpoints that answered on 2026-11-20 found no attestation holding true projected values, and none whose `srs` is off the supported SRS list. The engine tests build those cases by ABI-encoding their own values.

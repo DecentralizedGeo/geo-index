@@ -3,7 +3,8 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     projects: [
-      { test: { name: 'engine', include: ['test/engine/**/*.test.ts'] } },
+      // The engine suite's cross-check asks PostGIS for its own transforms.
+      { test: { name: 'engine', include: ['test/engine/**/*.test.ts'], globalSetup: ['test/support/postgis.ts'] } },
       {
         test: {
           name: 'service',
