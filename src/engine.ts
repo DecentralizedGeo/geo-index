@@ -34,21 +34,62 @@ export interface ClassifySchemaResult {
   generation: 'legacy' | '0.1' | '0.2' | null;
 }
 
+/** A `process` item: an attestation's ABI data and its schema string. */
+export interface ProcessItem {
+  schema: string;
+  data: string;
+}
+
+/** One finding about a record; the issue lookup table gives its message and the flag it affects. */
+export interface Issue {
+  code: string;
+  field: string | null;
+  detail: string | null;
+}
+
+/** What `process` returns for one item. */
+export interface ProcessResult {
+  /** The four base fields under their current names, as attested. */
+  base: { lp_version: string | null; srs: string | null; location_type: string | null; location: string | null };
+  /** GeoJSON in CRS84, or null when none is derived. */
+  geometry: { type: string; coordinates: unknown } | null;
+  sourceSrid: number | null;
+  locationValid: boolean;
+  compliant: boolean;
+  issues: Issue[];
+}
+
+type Request = { id: string; cmd: string; input: unknown };
 type Response = { id: string; ok: true; result: unknown } | { id: string; ok: false; error: { code: string; message: string } };
+
+/** Classifies each schema of a batch, one `classify-schema` request per schema. */
+export async function classifySchemas(
+  binary: string,
+  inputs: Schema[],
+): Promise<{ info: InfoResult; results: ClassifySchemaResult[] }> {
+  const result = await runBatch(
+    binary,
+    inputs.map((input, i) => ({ id: String(i), cmd: 'classify-schema', input })),
+  );
+  return { info: result('info') as InfoResult, results: inputs.map((_, i) => result(String(i)) as ClassifySchemaResult) };
+}
+
+/** Processes a page of attestations as one `process` request, whose results keep the items' order. */
+export async function processAttestations(
+  binary: string,
+  items: ProcessItem[],
+): Promise<{ info: InfoResult; results: ProcessResult[] }> {
+  const result = await runBatch(binary, [{ id: 'process', cmd: 'process', input: { items } }]);
+  return { info: result('info') as InfoResult, results: (result('process') as { results: ProcessResult[] }).results };
+}
 
 /**
  * Starts a fresh engine for one batch, asks it for `info`, then sends the batch,
  * and matches each response to its request by `id`.
  */
-export async function classifySchemas(
-  binary: string,
-  inputs: Schema[],
-): Promise<{ info: InfoResult; results: ClassifySchemaResult[] }> {
+async function runBatch(binary: string, batch: Request[]): Promise<(id: string) => unknown> {
   const child = spawn(binary, [], { stdio: ['pipe', 'pipe', 'inherit'] });
-  const requests = [
-    { id: 'info', cmd: 'info', input: {} },
-    ...inputs.map((input, i) => ({ id: String(i), cmd: 'classify-schema', input })),
-  ];
+  const requests = [{ id: 'info', cmd: 'info', input: {} }, ...batch];
   // An engine that exits before reading every request is reported below as
   // missing responses, so the broken pipe needs no handling of its own.
   child.stdin.on('error', () => {});
@@ -57,15 +98,11 @@ export async function classifySchemas(
   // Both are awaited together, so an engine that cannot start rejects the batch.
   const [responses] = await Promise.all([readResponses(child.stdout), once(child, 'close')]);
 
-  const result = (id: string): unknown => {
+  return (id) => {
     const response = responses.get(id);
     if (!response) throw new Error(`engine gave no response to request ${id}`);
     if (!response.ok) throw new Error(`engine refused request ${id}: ${response.error.code} ${response.error.message}`);
     return response.result;
-  };
-  return {
-    info: result('info') as InfoResult,
-    results: inputs.map((_, i) => result(String(i)) as ClassifySchemaResult),
   };
 }
 

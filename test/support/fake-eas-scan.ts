@@ -16,13 +16,21 @@ export interface FakeEasScan {
 }
 
 /**
- * Answers the recorded schema-page request with `pages[chainId]` for that chain,
- * and with Telos's recorded empty page for every other chain. Any other request
- * gets a GraphQL error.
+ * Answers the recorded schema-page request with `schemaPages[chainId]` for that
+ * chain, and with Telos's recorded empty page for every other chain. Answers an
+ * attestation-page request recorded as one of `attestationPages[chainId]` (each
+ * the name of a `.request.json` and `.json` pair) with its recorded response, and
+ * every other attestation-page request with a recorded empty page. Any other
+ * request gets a GraphQL error.
  */
-export async function startFakeEasScan(pages: Record<number, string>): Promise<FakeEasScan> {
+export async function startFakeEasScan(
+  schemaPages: Record<number, string>,
+  attestationPages: Record<number, string[]> = {},
+): Promise<FakeEasScan> {
   const empty = recorded('telos-schema-page.json');
   const schemaPageRequest = JSON.parse(recorded('schema-page.request.json'));
+  const emptyAttestationPage = recorded('sepolia-empty-attestation-page.json');
+  const attestationPageQuery = JSON.parse(recorded('sepolia-empty-attestation-page.request.json')).query;
   const server = createServer((request, response) => {
     const match = /^\/(\d+)\/graphql$/.exec(request.url ?? '');
     if (request.method !== 'POST' || !match) {
@@ -33,11 +41,18 @@ export async function startFakeEasScan(pages: Record<number, string>): Promise<F
     request.setEncoding('utf8');
     request.on('data', (chunk: string) => (body += chunk));
     request.on('end', () => {
-      if (!isDeepStrictEqual(JSON.parse(body), schemaPageRequest)) {
-        response.writeHead(400, { 'content-type': 'application/json' }).end('{"errors":[{"message":"not a recorded request"}]}');
+      const sent = JSON.parse(body);
+      const chainId = Number(match[1]);
+      if (isDeepStrictEqual(sent, schemaPageRequest)) {
+        response.writeHead(200, { 'content-type': 'application/json' }).end(schemaPages[chainId] ?? empty);
         return;
       }
-      response.writeHead(200, { 'content-type': 'application/json' }).end(pages[Number(match[1])] ?? empty);
+      if (sent.query === attestationPageQuery) {
+        const page = attestationPages[chainId]?.find((name) => isDeepStrictEqual(JSON.parse(recorded(`${name}.request.json`)), sent));
+        response.writeHead(200, { 'content-type': 'application/json' }).end(page ? recorded(`${page}.json`) : emptyAttestationPage);
+        return;
+      }
+      response.writeHead(400, { 'content-type': 'application/json' }).end('{"errors":[{"message":"not a recorded request"}]}');
     });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));

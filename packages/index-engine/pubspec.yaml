@@ -12,3 +12,4 @@ dev_dependencies:
 dependencies:
   blockchain_utils: ^6.0.0
   h3_ffi: 0.8.0
+  on_chain: ^8.0.0

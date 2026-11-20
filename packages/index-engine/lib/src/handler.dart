@@ -1,3 +1,4 @@
+import 'process.dart';
 import 'rule_set.dart';
 import 'schema.dart';
 
@@ -63,6 +64,17 @@ Map<String, Object?> _run(Map<String, Object?> request) {
         resolver: input['resolver'] as String,
         revocable: input['revocable'] as bool,
       )).toJson();
+    case 'process':
+      final input = request['input'] as Map<String, Object?>;
+      return {
+        'results': [
+          for (final item in (input['items'] as List).cast<Map>())
+            processAttestation((
+              schemaString: item['schema'] as String,
+              data: item['data'] as String,
+            )).toJson(),
+        ],
+      };
     default:
       throw ArgumentError.value(request['cmd'], 'cmd', 'unknown command');
   }

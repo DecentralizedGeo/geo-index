@@ -52,6 +52,12 @@ Set<String> fieldNames(String schema) => {
   for (final field in schema.split(',')) field.split(RegExp(r'\s+')).last,
 };
 
+/// The fields of a schema string `type name,type name,...`, in order.
+List<({String type, String name})> schemaFields(String schema) => [
+  for (final field in schema.split(','))
+    (type: field.split(' ').first, name: field.split(' ').last),
+];
+
 /// The schema UID EAS computes:
 /// `keccak256(abi.encodePacked(schema, resolver, revocable))`.
 String schemaUid(Schema schema) {

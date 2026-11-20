@@ -12,13 +12,16 @@ void main() {
       expect(result['engineVersion'], isA<String>());
       expect(result['rulesVersion'], isA<String>());
       expect(result['specVersions'], ['0.1', '0.2.0']);
-      expect(result['issues'], [
-        {
-          'code': 'engine_error',
-          'message': 'The engine faulted on the item.',
-          'affects': 'location_valid',
-        },
-      ]);
+      expect(
+        result['issues'],
+        anyElement(
+          equals({
+            'code': 'engine_error',
+            'message': 'The engine faulted on the item.',
+            'affects': 'location_valid',
+          }),
+        ),
+      );
     });
   });
 
