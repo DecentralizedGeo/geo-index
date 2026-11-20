@@ -67,13 +67,16 @@ test('times are Unix seconds, and a time EAS leaves unset (0) is null', async ()
   expect(response.body).toMatchObject({ time: 1781399784, expiration_time: null, revocation_time: null });
 });
 
-test('each later sync moves past the page before it and changes no stored record', async () => {
+test('one sync run pages on from each page to the next until a page is short', async () => {
+  // The fake answers the page after page 3 with an empty one.
+  expect((await service.request('GET', '/v1/record/{uid}', { params: { uid: firstOnPage2 } })).status).toBe(200);
+  expect((await service.request('GET', '/v1/record/{uid}', { params: { uid: firstOnPage3 } })).status).toBe(200);
+});
+
+test('a second sync changes no stored record', async () => {
   const before = await service.request('GET', '/v1/record/{uid}', { params: { uid: firstOnPage1 } });
 
   expect((await service.request('POST', '/admin/sync', { headers: bearer })).status).toBe(204);
-  expect((await service.request('GET', '/v1/record/{uid}', { params: { uid: firstOnPage2 } })).status).toBe(200);
-  expect((await service.request('POST', '/admin/sync', { headers: bearer })).status).toBe(204);
-  expect((await service.request('GET', '/v1/record/{uid}', { params: { uid: firstOnPage3 } })).status).toBe(200);
 
   expect(await service.request('GET', '/v1/record/{uid}', { params: { uid: firstOnPage1 } })).toEqual(before);
 });

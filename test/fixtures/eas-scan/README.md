@@ -12,8 +12,21 @@ Requests and responses recorded from live EAS Scan GraphQL endpoints, replayed b
 | `sepolia-proofmode-page-2.json` | The next page, from the cursor at page 1's last attestation, 2026-11-20: 30 more. |
 | `sepolia-proofmode-page-3.json` | The next page, from the cursor at page 2's last attestation, 2026-11-20: 30 more. |
 | `sepolia-empty-attestation-page.json` | An attestation page for a Sepolia schema with no attestations (`0x1ca39632…`), 2026-11-20. The fake answers every attestation-page request it has no recording for with it. |
+| `base-sepolia-schema-page.json` | The response from `https://base-sepolia.easscan.org/graphql`, 2026-11-20: 5 schemas. |
+| `sepolia-0x509c17cf-page-1.json` | The first attestation page sync asks Sepolia for on the legacy schema `0x509c17cf…`, from the cursor `(0, '')`, 2026-11-20: all 15 of its attestations, onchain. |
+| `ink-sepolia-502.html` | The body `https://ink-sepolia.easscan.org/graphql` answered with HTTP 502, 2026-11-20 (a maintenance page). The fake answers with it, as 502, for a chain a test tells to `fail`. |
 
-Each `<name>.request.json` beside a response is the body that was sent for it. Every response file is the body exactly as received. To re-record, send the request body to the endpoint and save what comes back.
+Each `<name>.request.json` beside a response is the body that was sent for it. Every response file is the body exactly as received, except the arranged files below. To re-record, send the request body to the endpoint and save what comes back.
+
+## Arranged from recordings
+
+Each of these is a recorded response with entries removed, to set up a case the live data does not give directly. Nothing in them is invented: every entry left is as received.
+
+| File | What it is |
+|---|---|
+| `sepolia-schema-page-without-proofmode.json` | `sepolia-schema-page.json` without the ProofMode schema `0xde87be8a…`, so that a first discovery finds every other Sepolia schema and a later one finds ProofMode as new. |
+| `base-sepolia-proofmode-page-1-cut.json` | The response to its request (Base Sepolia, ProofMode `0xde87be8a…`, cursor `(0, '')`), 2026-11-20, cut to its first 15 attestations. The 14th to 17th were created in the same second (`timeCreated` 1794413203), so the cut falls inside that run, as a page boundary can. Live, the first page holds 30 and no page boundary from `(0, '')` falls inside a same-second run. |
+| `base-sepolia-proofmode-after-cut.json` | The response to its request, the page after the cut (cursor at the 15th attestation, `0x7557cd0f…`), 2026-11-20, without its last 5 rows: the 2 offchain attestations (`0x52950aaf…`, `0x212ce11f…`) and the 3 onchain ones created after them. It is the page as EAS Scan would have answered before 2026-11-17, when the first of those 5 was created. It starts with the other 2 attestations of the same second. The offchain rows are left out because the engine refuses a whole `process` batch that holds one (`LP_BAD_REQUEST`, invalid hex), and offchain rows are ticket #12's. |
 
 ## Single attestations, for the engine tests
 
