@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
 import swagger from '@fastify/swagger';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { type ChainConfig, loadChains } from './chains.ts';
@@ -56,5 +57,33 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       return { chains: rows };
     },
   );
+  await app.register(async (admin) => {
+    admin.addHook('onRequest', async (request, reply) => {
+      if (options.adminToken === undefined) return reply.code(404).send({ code: 'not_found', message: 'Not found.' });
+      if (!isBearer(request.headers.authorization, options.adminToken)) {
+        return reply.code(401).send({ code: 'unauthorized', message: 'An admin route needs the bearer secret.' });
+      }
+    });
+    const adminResponses = { 401: errorBody, 404: errorBody };
+
+    admin.post('/admin/schema/discover', { schema: { response: { 204: { type: 'null' }, ...adminResponses } } }, async (_request, reply) =>
+      reply.code(204).send(),
+    );
+  });
   return app;
+}
+
+/** The body of every error response. */
+const errorBody = {
+  type: 'object',
+  required: ['code', 'message'],
+  additionalProperties: false,
+  properties: { code: { type: 'string' }, message: { type: 'string' } },
+} as const;
+
+/** Whether an Authorization header carries the secret, compared in constant time. */
+function isBearer(header: string | undefined, secret: string): boolean {
+  const sent = createHash('sha256').update(header ?? '').digest();
+  const expected = createHash('sha256').update(`Bearer ${secret}`).digest();
+  return timingSafeEqual(sent, expected);
 }
