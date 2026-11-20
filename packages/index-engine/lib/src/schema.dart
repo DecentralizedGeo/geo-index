@@ -60,12 +60,14 @@ ClassifySchemaResult classifySchema(Schema schema) {
           in _namesByField.entries)
         field: ?candidates.where(names.contains).firstOrNull,
     },
-    problems: [
-      if (_mixedNames.any((pair) => pair.every(names.contains)))
-        'mixed_base_field_names',
-    ],
+    problems: [if (mixesBaseFieldNames(names)) 'mixed_base_field_names'],
   );
 }
+
+/// Whether a schema's field names include base-field names from more than one
+/// spec version's naming (ADR 0004).
+bool mixesBaseFieldNames(Set<String> names) =>
+    _mixedNames.any((pair) => pair.every(names.contains));
 
 /// The names a schema can give each base field and the event timestamp, in the
 /// order they are read: a base field's current name before its older one, and
@@ -75,8 +77,12 @@ const _namesByField = {
   'srs': ['srs'],
   'location_type': ['location_type', 'locationType'],
   'location': ['location'],
-  'event_timestamp': ['event_timestamp', 'eventTimestamp', 'timestamp'],
+  'event_timestamp': eventTimestampNames,
 };
+
+/// The names a schema can give the event timestamp, in the order design §7.3
+/// reads them.
+const eventTimestampNames = ['event_timestamp', 'eventTimestamp', 'timestamp'];
 
 /// The pairs of base-field names that come from different spec versions'
 /// naming (ADR 0004).

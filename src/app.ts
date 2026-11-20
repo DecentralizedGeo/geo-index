@@ -109,6 +109,111 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     },
   );
   app.get(
+    '/v1/issue/list',
+    {
+      schema: {
+        response: {
+          200: {
+            type: 'object',
+            required: ['issues'],
+            additionalProperties: false,
+            properties: {
+              issues: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  required: ['code', 'message', 'affects'],
+                  additionalProperties: false,
+                  properties: {
+                    code: { type: 'string' },
+                    message: { type: 'string' },
+                    /** The flag the issue turns false, if any. */
+                    affects: { type: 'string', enum: ['location_valid', 'compliant', 'none'] },
+                  },
+                },
+              },
+            },
+          },
+          500: errorBody,
+        },
+      },
+    },
+    async () => {
+      // The issue lookup table is the engine's; Node keeps no copy.
+      return { issues: (await engineInfo(options.enginePath)).issues };
+    },
+  );
+  // Counts every record the index holds (design §10.2). Each breakdown is named after the list filter it matches.
+  app.get(
+    '/v1/stats',
+    {
+      schema: {
+        response: {
+          200: {
+            type: 'object',
+            required: ['chain', 'schema', 'type', 'source', 'location_valid', 'compliant', 'has_geometry', 'geometry_type'],
+            additionalProperties: false,
+            properties: {
+              /** Each chain the index holds records on, by chain id. */
+              chain: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  required: ['chain_id', 'record_count'],
+                  additionalProperties: false,
+                  properties: { chain_id: { type: 'integer' }, record_count: { type: 'integer' } },
+                },
+              },
+              /** Each schema the index holds records of, on every chain, by schema UID. */
+              schema: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  required: ['schema_uid', 'record_count'],
+                  additionalProperties: false,
+                  properties: { schema_uid: { type: 'string' }, record_count: { type: 'integer' } },
+                },
+              },
+              type: counts('onchain', 'offchain'),
+              source: counts('eas_scan', 'geo_index'),
+              location_valid: counts('true', 'false'),
+              compliant: counts('true', 'false'),
+              /** Whether the record is mappable: read from its geometry, not a flag (ADR 0006). */
+              has_geometry: counts('true', 'false'),
+              /** The kind of each record's geometry, for the records that have one. */
+              geometry_type: counts('point', 'line', 'polygon'),
+            },
+          },
+          500: errorBody,
+        },
+      },
+    },
+    async () => {
+      const [chains, schemas, totals] = await Promise.all([
+        pool.query('SELECT chain_id, count(*) AS record_count FROM records GROUP BY chain_id ORDER BY chain_id'),
+        pool.query('SELECT schema_uid, count(*) AS record_count FROM records GROUP BY schema_uid ORDER BY schema_uid'),
+        pool.query(
+          `SELECT
+             json_build_object('onchain', count(*) FILTER (WHERE type = 'onchain'),
+               'offchain', count(*) FILTER (WHERE type = 'offchain')) AS type,
+             json_build_object('eas_scan', count(*) FILTER (WHERE source = 'eas_scan'),
+               'geo_index', count(*) FILTER (WHERE source = 'geo_index')) AS source,
+             json_build_object('true', count(*) FILTER (WHERE location_valid),
+               'false', count(*) FILTER (WHERE NOT location_valid)) AS location_valid,
+             json_build_object('true', count(*) FILTER (WHERE compliant),
+               'false', count(*) FILTER (WHERE NOT compliant)) AS compliant,
+             json_build_object('true', count(*) FILTER (WHERE geom IS NOT NULL),
+               'false', count(*) FILTER (WHERE geom IS NULL)) AS has_geometry,
+             json_build_object('point', count(*) FILTER (WHERE GeometryType(geom) = 'POINT'),
+               'line', count(*) FILTER (WHERE GeometryType(geom) = 'LINESTRING'),
+               'polygon', count(*) FILTER (WHERE GeometryType(geom) = 'POLYGON')) AS geometry_type
+           FROM records`,
+        ),
+      ]);
+      return { chain: chains.rows, schema: schemas.rows, ...totals.rows[0] };
+    },
+  );
+  app.get(
     '/v1/schema/list',
     {
       schema: {
@@ -188,7 +293,10 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
           `SELECT uid, chain_id, schema_uid, type, source, attester, recipient,
              extract(epoch FROM time)::bigint AS time, extract(epoch FROM expiration_time)::bigint AS expiration_time,
              extract(epoch FROM revocation_time)::bigint AS revocation_time, ref_uid, revocable, tx_hash,
-             lp_version, srs, location_type, location, extras, ST_AsGeoJSON(geom, 15)::json AS geometry, data_hex,
+             lp_version, srs, location_type, location, event_timestamp,
+             -- float8, as on the chain list: the serializer does not coerce a bigint's string to a nullable integer.
+             extract(epoch FROM event_time)::bigint::float8 AS event_time,
+             extras, ST_AsGeoJSON(geom, 15)::json AS geometry, data_hex,
              signed_package, signature_status, location_valid, compliant, issues, source_srid, engine_version, rules_version,
              -- Floored, so that a time served is never later than the instant it stands for.
              floor(extract(epoch FROM ingested_at))::bigint AS ingested_at, floor(extract(epoch FROM updated_at))::bigint AS updated_at
@@ -310,12 +418,21 @@ const schemaColumns = `s.uid, s.schema_string, s.generation, s.problems,
 
 const nullable = (type: string) => ({ type: [type, 'null'] });
 
+/** A record count for each of the given values. */
+const counts = (...values: string[]) => ({
+  type: 'object' as const,
+  required: values,
+  additionalProperties: false,
+  properties: Object.fromEntries(values.map((value) => [value, { type: 'integer' as const }])),
+});
+
 /** One record in full (design §10.2). Times are Unix seconds, or null when unset (ADR 0008). */
 const recordBody = {
   type: 'object' as const,
   required: [
     'uid', 'chain_id', 'schema_uid', 'type', 'source', 'attester', 'recipient', 'time', 'expiration_time', 'revocation_time',
-    'ref_uid', 'revocable', 'tx_hash', 'lp_version', 'srs', 'location_type', 'location', 'extras', 'geometry', 'data_hex',
+    'ref_uid', 'revocable', 'tx_hash', 'lp_version', 'srs', 'location_type', 'location', 'event_timestamp', 'event_time',
+    'extras', 'geometry', 'data_hex',
     'signed_package', 'signature_status', 'location_valid', 'compliant', 'issues', 'source_srid', 'engine_version', 'rules_version',
     'ingested_at', 'updated_at',
   ],
@@ -340,6 +457,10 @@ const recordBody = {
     location_type: nullable('string'),
     /** As attested, in JSON-safe form: a string, or an array for an array-typed field. */
     location: { type: ['array', 'string', 'null'], items: { type: 'string' } },
+    /** The event timestamp exactly as attested, a decimal string that may hold milliseconds; null when there is none. */
+    event_timestamp: nullable('string'),
+    /** The event time derived from the event timestamp, in Unix seconds; null when unset or implausible. */
+    event_time: nullable('integer'),
     /** Every other field of the attestation, by the schema's own name, never flattened into the record. */
     extras: { type: 'object', additionalProperties: true },
     /** GeoJSON in CRS84, or null when the record has none. */

@@ -24,3 +24,10 @@ test('a discovery run whose engine cannot start fails with the error body, and t
   expect(discovered.body).toMatchObject({ code: 'internal_error' });
   expect((await service.request('GET', '/v1/chain/list')).status).toBe(200);
 });
+
+test('the issue list, which only the engine holds, fails with the error body when the engine cannot start', async () => {
+  const response = await service.request('GET', '/v1/issue/list');
+
+  expect(response.status).toBe(500);
+  expect(response.body).toMatchObject({ code: 'internal_error' });
+});

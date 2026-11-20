@@ -33,8 +33,48 @@ void main() {
       );
     });
 
-    test('lists unfetchable_data, which Node raises', () {
+    test('gives every issue code once, with a message and the flag it '
+        'affects', () {
       final response = handle({'id': 'a2', 'cmd': 'info', 'input': {}});
+
+      final issues =
+          (response['result'] as Map<String, Object?>)['issues'] as List;
+      // The issue lookup table of design §7.3, without the v2 code
+      // `signature_failed`.
+      expect(
+        [for (final kind in issues) ((kind as Map)['code'], kind['affects'])],
+        unorderedEquals([
+          ('engine_error', 'location_valid'),
+          ('undecodable_data', 'location_valid'),
+          ('unfetchable_data', 'location_valid'),
+          ('unrecognised_location_type', 'location_valid'),
+          ('invalid_location', 'location_valid'),
+          ('missing_base_field', 'compliant'),
+          ('unknown_lp_version', 'compliant'),
+          ('mixed_base_field_names', 'compliant'),
+          ('deprecated_srs', 'compliant'),
+          ('srs_not_an_identifier', 'compliant'),
+          ('location_type_not_in_registry', 'compliant'),
+          ('location_not_json_text', 'compliant'),
+          ('location_wrapped_in_feature', 'compliant'),
+          ('unsupported_srs', 'none'),
+          ('srs_contradicts_values', 'none'),
+          ('axis_order_unknown', 'none'),
+          ('axis_order_differs_from_srs', 'none'),
+          ('event_timestamp_read_as_milliseconds', 'none'),
+          ('event_timestamp_read_as_microseconds', 'none'),
+          ('event_timestamp_read_as_nanoseconds', 'none'),
+          ('event_timestamp_implausible', 'none'),
+          ('chain_mismatch', 'none'),
+        ]),
+      );
+      for (final kind in issues) {
+        expect((kind as Map)['message'], isNotEmpty, reason: '$kind');
+      }
+    });
+
+    test('lists unfetchable_data, which Node raises', () {
+      final response = handle({'id': 'a3', 'cmd': 'info', 'input': {}});
 
       final result = response['result'] as Map<String, Object?>;
       expect(

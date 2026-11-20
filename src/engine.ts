@@ -38,10 +38,12 @@ export interface ClassifySchemaResult {
   problems: string[];
 }
 
-/** A `process` item: an attestation's data, ABI hex or an offchain attestation's signed package, and its schema string. */
+/** A `process` item: an attestation's data, ABI hex or an offchain attestation's signed package, its schema string and its time. */
 export interface ProcessItem {
   schema: string;
   data: string;
+  /** The attestation's time in Unix seconds, which bounds a plausible event time. */
+  time: number;
 }
 
 /** One finding about a record; the issue lookup table gives its message and the flag it affects. */
@@ -55,6 +57,10 @@ export interface Issue {
 export interface ProcessResult {
   /** The four base fields under their current names, as attested. */
   base: { lp_version: string | null; srs: string | null; location_type: string | null; location: string | string[] | null };
+  /** The event timestamp as attested, a decimal string, or null when the schema has none. */
+  eventTimestamp: string | null;
+  /** The event time derived from the event timestamp, in Unix seconds, or null. */
+  eventTime: number | null;
   /** Every other decoded field by the schema's own name: integers as decimal strings, bytes and addresses as lower-case hex. */
   extras: Record<string, unknown>;
   /** GeoJSON in CRS84, or null when none is derived. */

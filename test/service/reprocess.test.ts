@@ -53,9 +53,11 @@ describe('a reprocess under an engine that changes some results', () => {
 
     const after = (await record(markedAttestations.onchain.uid)).body as Record;
 
-    expect(stored).toMatchObject({ location_type: null, issues: [{ code: 'engine_error' }] });
+    expect(stored).toMatchObject({ location_type: null, event_timestamp: null, event_time: null, issues: [{ code: 'engine_error' }] });
     expect(after).toMatchObject({
       location_type: 'geojson',
+      event_timestamp: expect.any(String),
+      event_time: expect.any(Number),
       location_valid: true,
       geometry: { type: 'Point' },
       data_hex: stored.data_hex,
@@ -252,7 +254,8 @@ describe('a reprocess under an engine that faults on a good record', () => {
 
     expect((await service.request('POST', '/admin/reprocess', { headers: bearer })).status).toBe(204);
 
-    expect(before).toMatchObject({ location_valid: true, issues: [{ code: 'unknown_lp_version' }] });
+    expect(before).toMatchObject({ location_type: 'geojson', location_valid: true });
+    expect(before.issues).not.toContainEqual(expect.objectContaining({ code: 'engine_error' }));
     expect((await record(markedAttestations.onchain.uid)).body).toEqual(before);
   });
 });

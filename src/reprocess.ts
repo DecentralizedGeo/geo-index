@@ -15,6 +15,8 @@ interface StoredRecord {
   eas_scan_url: string;
   /** What sync sent to the engine: an offchain record's signed package, else its ABI data; null on an unfetchable record. */
   data: string | null;
+  /** The attestation's time in Unix seconds, which `process` needs to judge an event time (design §7.3). */
+  time: number;
 }
 
 /**
@@ -32,7 +34,9 @@ export async function reprocessRecords(pool: pg.Pool, enginePath: string): Promi
   let after = { chain_id: '0', uid: '' };
   for (;;) {
     const { rows } = await pool.query<StoredRecord>(
-      `SELECT r.chain_id, r.uid, r.type, s.schema_string, c.eas_scan_url, coalesce(r.signed_package, r.data_hex) AS data
+      `SELECT r.chain_id, r.uid, r.type, s.schema_string, c.eas_scan_url, coalesce(r.signed_package, r.data_hex) AS data,
+         -- float8, which pg reads as a number.
+         extract(epoch FROM r.time)::bigint::float8 AS time
        FROM records r JOIN schemas s ON s.uid = r.schema_uid JOIN chains c ON c.chain_id = r.chain_id
        WHERE (r.chain_id, r.uid) > ($1, $2) ORDER BY r.chain_id, r.uid LIMIT $3`,
       [after.chain_id, after.uid, batchSize],
@@ -54,7 +58,7 @@ async function reprocessBatch(pool: pg.Pool, enginePath: string, info: InfoResul
   }
   const { results } = await processAttestations(
     enginePath,
-    ready.map(({ schema_string, data }) => ({ schema: schema_string, data })),
+    ready.map(({ schema_string, data, time }) => ({ schema: schema_string, data, time })),
   );
   // A record the engine faults on keeps what is stored: a good result is never replaced by an engine_error one
   // (ADR 0003; design §10.3), and an engine_error record stays one.
@@ -65,7 +69,7 @@ async function reprocessBatch(pool: pg.Pool, enginePath: string, info: InfoResul
   });
   await pool.query(
     `UPDATE records r SET lp_version = n.lp_version, srs = n.srs, location_type = n.location_type, location = n.location,
-       extras = n.extras, geom = n.geom, source_srid = n.source_srid, location_valid = n.location_valid, compliant = n.compliant,
+       event_timestamp = n.event_timestamp, event_time = n.event_time, extras = n.extras, geom = n.geom, source_srid = n.source_srid, location_valid = n.location_valid, compliant = n.compliant,
        issues = n.issues, engine_version = $2, rules_version = $3,
        -- The raw data, filed by type as sync files it: where the engine gave none back, onchain in data_hex, offchain in
        -- signed_package. It changes only on a record that was unfetchable, or whose package the engine had not read.
@@ -73,16 +77,20 @@ async function reprocessBatch(pool: pg.Pool, enginePath: string, info: InfoResul
        signed_package = coalesce(n.signed_package, CASE WHEN r.type = 'offchain' THEN n.data END),
        -- The engine and rule-set versions are rewritten by every reprocess, and do not count as a change (design §8).
        updated_at = CASE
-         WHEN (r.lp_version, r.srs, r.location_type, r.location, r.extras, r.geom, r.source_srid, r.location_valid, r.compliant, r.issues)
-           IS DISTINCT FROM (n.lp_version, n.srs, n.location_type, n.location, n.extras, n.geom, n.source_srid, n.location_valid, n.compliant, n.issues)
+         WHEN (r.lp_version, r.srs, r.location_type, r.location, r.event_timestamp, r.event_time, r.extras, r.geom, r.source_srid,
+           r.location_valid, r.compliant, r.issues)
+           IS DISTINCT FROM (n.lp_version, n.srs, n.location_type, n.location, n.event_timestamp, n.event_time, n.extras, n.geom,
+           n.source_srid, n.location_valid, n.compliant, n.issues)
          THEN now() ELSE r.updated_at END
      FROM (
-       SELECT p.chain_id, p.uid, p.lp_version, p.srs, p.location_type, p.location, p.extras,
+       SELECT p.chain_id, p.uid, p.lp_version, p.srs, p.location_type, p.location, p."eventTimestamp" AS event_timestamp,
+         to_timestamp(p."eventTime") AS event_time, p.extras,
          ST_SetSRID(ST_GeomFromGeoJSON(p.geometry), 4326) AS geom, p."sourceSrid" AS source_srid,
          p."locationValid" AS location_valid, p.compliant, p.issues, p."dataHex" AS data_hex,
          p."signedPackage" AS signed_package, p.data
        FROM jsonb_to_recordset($1::jsonb) AS p(
-         chain_id bigint, uid text, lp_version text, srs text, location_type text, location jsonb, extras jsonb,
+         chain_id bigint, uid text, lp_version text, srs text, location_type text, location jsonb, "eventTimestamp" text,
+         "eventTime" bigint, extras jsonb,
          geometry jsonb, "sourceSrid" integer, "locationValid" boolean, compliant boolean, issues jsonb, "dataHex" text,
          "signedPackage" text, data text)
      ) n

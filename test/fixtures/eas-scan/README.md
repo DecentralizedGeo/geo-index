@@ -17,6 +17,7 @@ Requests and responses recorded from live EAS Scan GraphQL endpoints, replayed b
 | `base-sepolia-legacy-page-2.json` | The next page, from the cursor at page 1's last attestation, 2026-11-20: the last 11. Its sixth and seventh (`0xcac16c56…`, `0xc0dbe93e…`) hold 384 bytes written for another schema, which do not decode. |
 | `sepolia-0x5894dbce-page-1.json` | The first attestation page sync asks Sepolia for on the legacy schema `0x5894dbce…`, whose `location` is a `uint40[]`, from the cursor `(0, '')`, 2026-11-20: all 24 of its attestations, onchain. |
 | `sepolia-0x509c17cf-page-1.json` | The first attestation page sync asks Sepolia for on the legacy schema `0x509c17cf…`, from the cursor `(0, '')`, 2026-11-20: all 15 of its attestations, onchain. |
+| `base-sepolia-0x3902cc7b-page-1.json` | The first attestation page sync asks Base Sepolia for on the 0.2 schema `0x3902cc7b…`, from the cursor `(0, '')`, 2026-11-20: all 4 of its attestations, onchain, claiming `0.2` under `EPSG:4326`. The first and third are `point` locations, the first being `base-sepolia-v0.2-point.json`'s attestation; the second and fourth are `polygon` locations, the second being `base-sepolia-v0.2-polygon.json`'s. |
 | `base-sepolia-proofmode-page-1.json` | The first attestation page sync asks Base Sepolia for on the ProofMode schema `0xde87be8a…`, from the cursor `(0, '')`, 2026-11-20: 30 onchain attestations. Its first 15 are `base-sepolia-proofmode-page-1-cut.json`. |
 | `base-sepolia-proofmode-page-2.json` | The next page, from the cursor at page 1's last attestation, 2026-11-20: the last 11, of which the seventh and eighth (`0x52950aaf…`, `0x212ce11f…`) are offchain, each with an empty `txid` and its signed package, naming Base Sepolia, as its `data`. |
 | `sepolia-0x5894dbce-page-1-take-15.json`, `-take-7`, `-take-3`, `-take-1` | The first page on the legacy schema `0x5894dbce…`, from the cursor `(0, '')`, asked for at half the page size, and at each halving after (15, 7, 3 and 1 attestations), as sync asks for it when a response does not parse, 2026-11-20. |
@@ -50,7 +51,7 @@ To sync a signed package from an endpoint whose chain its signed domain does not
 
 ## Single attestations, for the engine tests
 
-Each is the answer to `<name>.request.json`, which asks one endpoint for one attestation's `data` and schema string. The engine's Dart tests and the Node-side binary suite send its schema string and `data`, as received, to `process`. An offchain attestation's `data` is its signed package, whose ABI data is in `sig.message.data`.
+Each is the answer to `<name>.request.json`, which asks one endpoint for one attestation's `data`, `time` and schema string. The engine's Dart tests and the Node-side binary suite send its schema string, `data` and `time`, as received, to `process`. An offchain attestation's `data` is its signed package, whose ABI data is in `sig.message.data`. Each was re-recorded on 2026-11-20 when `process` began taking the attestation's `time`; apart from `time`, each response is the same as the first recording.
 
 | File | Endpoint, 2026-11-20 | What it is |
 |---|---|---|
