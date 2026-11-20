@@ -46,6 +46,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   });
   app.setErrorHandler((error: FastifyError, request, reply) => {
     if (error.statusCode !== undefined && error.statusCode < 500) {
+      // A query parameter a route does not define fails its querystring's `propertyNames`.
+      const unknown = error.validation?.find((failure) => failure.keyword === 'propertyNames');
+      if (unknown !== undefined) return sendError(reply, 400, 'bad_request', `Unknown query parameter: ${unknown.params.propertyName}.`);
       return sendError(reply, error.statusCode, 'bad_request', error.message);
     }
     request.log.error(error);
@@ -683,55 +686,58 @@ const noNul = '^[^\\u0000]*$';
 const text = { type: 'string' as const, pattern: noNul };
 
 /** The parameters of a list query (design §10.1), as the REST list route and the OGC items route both take them. */
+const listParameters = {
+  chain: chainParam,
+  testnet: { type: 'boolean' },
+  schema: text,
+  attester: text,
+  recipient: text,
+  type: { type: 'string', enum: ['onchain', 'offchain'] },
+  source: { type: 'string', enum: ['eas_scan', 'geo_index'] },
+  signature_status: { type: 'string', enum: ['verified', 'failed', 'not_verified'] },
+  location_type: text,
+  /** Matches the version exactly as attested: `0.2` is not `0.2.0`. */
+  lp_version: text,
+  compliant: { type: 'boolean' },
+  /** No default. Lifts the `has_geometry` default when `has_geometry` is not given. */
+  location_valid: { type: 'boolean' },
+  /** An issue code: keeps the records carrying it. Lifts the `has_geometry` default when `has_geometry` is not given. */
+  issue: text,
+  /** `true` by default: `false` keeps the records with no geometry, and `any` lifts the default. */
+  has_geometry: { type: 'string', enum: ['true', 'false', 'any'] },
+  /** `false` by default: `true` keeps the revoked records, and `any` lifts the default. */
+  revoked: { type: 'string', enum: ['true', 'false', 'any'] },
+  /** Matches only records with a geometry. */
+  geometry_type: { type: 'string', enum: geometryKinds },
+  /** `west,south,east,north` in degrees: keeps the records whose geometry intersects the box. */
+  bbox: { type: 'string', pattern: `^${decimal},${decimal},${decimal},${decimal}$` },
+  /** Attestation time: an RFC 3339 instant, or a range `start/end` with both ends included, either end `..` to leave it open. */
+  datetime: { type: 'string' },
+  /** Event time, as `datetime`. */
+  event_time: { type: 'string' },
+  updated_since: {
+    type: 'integer',
+    // The seconds of the years 0000 to 9999, as RFC 3339 writes them, all within Postgres's timestamps.
+    minimum: -62167219200,
+    maximum: 253402300799,
+    description:
+      'Unix seconds: keeps the records whose `updated_at` is at or after this second, oldest change first, revoked records included. ' +
+      'A consumer pulls again from an overlap before the latest `updated_at` it holds and upserts each record by its id, since a record ' +
+      'stored late can fall behind its position. It pulls with `has_geometry=any` to hear of a record that lost its geometry or ' +
+      'stopped being location-valid, which the default leaves out.',
+  },
+  limit: { type: 'integer', minimum: 1, maximum: 1000, default: 100 },
+  /** Opaque: the `next` link of the page before carries it. */
+  cursor: { type: 'string' },
+};
+
 const listQuerystring = {
   type: 'object' as const,
-  properties: {
-    chain: chainParam,
-    testnet: { type: 'boolean' },
-    schema: text,
-    attester: text,
-    recipient: text,
-    type: { type: 'string', enum: ['onchain', 'offchain'] },
-    source: { type: 'string', enum: ['eas_scan', 'geo_index'] },
-    signature_status: { type: 'string', enum: ['verified', 'failed', 'not_verified'] },
-    location_type: text,
-    /** Matches the version exactly as attested: `0.2` is not `0.2.0`. */
-    lp_version: text,
-    compliant: { type: 'boolean' },
-    /** No default. Lifts the `has_geometry` default when `has_geometry` is not given. */
-    location_valid: { type: 'boolean' },
-    /** An issue code: keeps the records carrying it. Lifts the `has_geometry` default when `has_geometry` is not given. */
-    issue: text,
-    /** `true` by default: `false` keeps the records with no geometry, and `any` lifts the default. */
-    has_geometry: { type: 'string', enum: ['true', 'false', 'any'] },
-    /** `false` by default: `true` keeps the revoked records, and `any` lifts the default. */
-    revoked: { type: 'string', enum: ['true', 'false', 'any'] },
-    /** Matches only records with a geometry. */
-    geometry_type: { type: 'string', enum: geometryKinds },
-    /** `west,south,east,north` in degrees: keeps the records whose geometry intersects the box. */
-    bbox: { type: 'string', pattern: `^${decimal},${decimal},${decimal},${decimal}$` },
-    /** Attestation time: an RFC 3339 instant, or a range `start/end` with both ends included, either end `..` to leave it open. */
-    datetime: { type: 'string' },
-    /** Event time, as `datetime`. */
-    event_time: { type: 'string' },
-    updated_since: {
-      type: 'integer',
-      // The seconds of the years 0000 to 9999, as RFC 3339 writes them, all within Postgres's timestamps.
-      minimum: -62167219200,
-      maximum: 253402300799,
-      description:
-        'Unix seconds: keeps the records whose `updated_at` is at or after this second, oldest change first, revoked records included. ' +
-        'A consumer pulls again from an overlap before the latest `updated_at` it holds and upserts each record by its id, since a record ' +
-        'stored late can fall behind its position. It pulls with `has_geometry=any` to hear of a record that lost its geometry or ' +
-        'stopped being location-valid, which the default leaves out.',
-    },
-    limit: { type: 'integer', minimum: 1, maximum: 1000, default: 100 },
-    /** Opaque: the `next` link of the page before carries it. */
-    cursor: { type: 'string' },
-  },
+  properties: listParameters,
   /** `extras.<name>`: keeps the records whose extra field of that name has the value given. */
   patternProperties: { '^extras\\.': text },
-  propertyNames: { pattern: noNul },
+  // Any other parameter is refused, so that a misspelt filter does not list everything (Part 1 Core, /req/core/query-param-unknown).
+  propertyNames: { anyOf: [{ enum: Object.keys(listParameters) }, { pattern: '^extras\\.[^\\u0000]*$' }] },
 };
 
 /**
@@ -746,8 +752,6 @@ const itemsQuerystring = {
     bbox: { type: 'string', pattern: `^${decimal},${decimal},${decimal},${decimal}(?:,${decimal},${decimal})?$` },
     limit: { type: 'integer', minimum: 1, default: 100, description: 'At most 1000: a greater limit is taken as 1000.' },
   },
-  // Any other parameter is refused (Part 1 Core, /req/core/query-param-unknown).
-  propertyNames: { anyOf: [{ enum: Object.keys(listQuerystring.properties) }, { pattern: '^extras\\.[^\\u0000]*$' }] },
 };
 
 /**

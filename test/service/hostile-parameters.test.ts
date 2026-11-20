@@ -73,3 +73,13 @@ test('a sync trigger whose schema holds U+0000 is refused, and records no sync e
   const { chains } = (await service.request('GET', '/v1/chain/list')).body as { chains: { last_sync_error: string | null }[] };
   expect(chains.map((chain) => chain.last_sync_error).filter((error) => error !== null)).toEqual([]);
 });
+
+// A misspelt filter must not quietly list everything (QA round 2): each list route refuses a parameter it does not define.
+for (const path of ['/v1/record/list', '/collections/{collectionId}/items']) {
+  test(`${path} refuses a query parameter it does not define, naming it`, async () => {
+    const response = await service.request('GET', path, { url: `${path.replace('{collectionId}', 'all')}?attestor=0xabc` });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({ code: 'bad_request', message: expect.stringContaining('attestor') });
+  });
+}
