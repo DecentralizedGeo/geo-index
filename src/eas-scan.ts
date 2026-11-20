@@ -30,7 +30,8 @@ export interface Attestation {
   timeCreated: number;
   /** The transaction hash; empty on an offchain attestation. */
   txid: string;
-  data: string;
+  /** Null when EAS Scan could not return it: the attestation was fetched without it (`unfetchable_data`). */
+  data: string | null;
 }
 
 /** Where a schema's sync has reached on a chain: the last stored attestation's `(timeCreated, id)`. */
@@ -40,22 +41,37 @@ export interface Cursor {
 }
 
 /** How many attestations a page holds (design §4); a shorter page is the last. */
-export const attestationPageSize = 30;
+const attestationPageSize = 30;
 
-const attestationPageQuery = `query($schemaId: String!, $time: Int!, $id: String!) { attestations(where: { schemaId: { equals: $schemaId }, OR: [{ timeCreated: { gt: $time } }, { timeCreated: { equals: $time }, id: { gt: $id } }] }, orderBy: [{ timeCreated: asc }, { id: asc }], take: ${attestationPageSize}) { id attester recipient refUID revocable revocationTime expirationTime time timeCreated txid data } }`;
+/** A page of attestations and the page size it was fetched at; a page shorter than its size is the last. */
+export interface AttestationPage {
+  attestations: Attestation[];
+  size: number;
+}
+
+const attestationFields = 'id attester recipient refUID revocable revocationTime expirationTime time timeCreated txid';
+
+const attestationPageQuery = (take: number, fields: string) =>
+  `query($schemaId: String!, $time: Int!, $id: String!) { attestations(where: { schemaId: { equals: $schemaId }, OR: [{ timeCreated: { gt: $time } }, { timeCreated: { equals: $time }, id: { gt: $id } }] }, orderBy: [{ timeCreated: asc }, { id: asc }], take: ${take}) { ${fields} } }`;
 
 /**
  * One schema's attestations whose `(timeCreated, id)` pair is strictly after the
  * cursor, in that order, one page (design §9.2). The cursor `(0, '')` is
- * before every attestation.
+ * before every attestation. A response that does not parse is taken to be too
+ * large (design §4): the page is asked for again at half the size. When a page
+ * of one still does not parse, that attestation is fetched again without its
+ * `data`, so that it does not block its schema.
  */
-export async function fetchAttestationPage(easScanUrl: string, schemaUid: string, cursor: Cursor): Promise<Attestation[]> {
-  const response = await postWithRetry(
-    easScanUrl,
-    JSON.stringify({ query: attestationPageQuery, variables: { schemaId: schemaUid, time: cursor.time, id: cursor.id } }),
-  );
-  const body = (await response.json()) as { data: { attestations: Attestation[] } };
-  return body.data.attestations;
+export async function fetchAttestationPage(easScanUrl: string, schemaUid: string, cursor: Cursor): Promise<AttestationPage> {
+  const variables = { schemaId: schemaUid, time: cursor.time, id: cursor.id };
+  for (let size = attestationPageSize; size >= 1; size = Math.floor(size / 2)) {
+    const response = await postWithRetry(easScanUrl, JSON.stringify({ query: attestationPageQuery(size, `${attestationFields} data`), variables }));
+    const body = (await response.json().catch(() => undefined)) as { data: { attestations: Attestation[] } } | undefined;
+    if (body !== undefined) return { attestations: body.data.attestations, size };
+  }
+  const response = await postWithRetry(easScanUrl, JSON.stringify({ query: attestationPageQuery(1, attestationFields), variables }));
+  const body = (await response.json()) as { data: { attestations: Omit<Attestation, 'data'>[] } };
+  return { attestations: body.data.attestations.map((attestation) => ({ ...attestation, data: null })), size: 1 };
 }
 
 /** How many times a request is tried before its chain is given up on for the run. */

@@ -51,6 +51,7 @@ test.each(fixtures)('the engine decodes %s as viem does', async (name) => {
     results: [{ fieldMap }],
   } = await classifySchemas(engineBinary, [{ schema: input.schema, resolver: '0x0000000000000000000000000000000000000000', revocable: true }]);
 
+  if ('error' in result) throw new Error(`the engine faulted on ${name}: ${result.error.message}`);
   if (expected === null) {
     expect(result.issues).toEqual([{ code: 'undecodable_data', field: null, detail: 'LP_INVALID_PAYLOAD' }]);
     return;

@@ -1,6 +1,6 @@
 import type pg from 'pg';
-import { type Attestation, attestationPageSize, type Cursor, fetchAttestationPage } from './eas-scan.ts';
-import { processAttestations } from './engine.ts';
+import { type Attestation, type Cursor, fetchAttestationPage } from './eas-scan.ts';
+import { engineInfo, type InfoResult, type ProcessError, type ProcessResult, processAttestations } from './engine.ts';
 
 /** Which part of the index a sync run covers: every synced chain and stored schema, or only those named. */
 export interface SyncScope {
@@ -18,27 +18,42 @@ export interface SyncScope {
  *
  * A chain that fails, such as one whose EAS Scan endpoint is down, is skipped
  * with its error recorded, and the other chains continue. A chain that finishes
- * records when it last synced and clears its error.
+ * records when it last synced and clears its error. A run whose engine does not
+ * answer `info` syncs no chain, and records the error on each.
  */
 export async function syncAttestations(pool: pg.Pool, enginePath: string, scope: SyncScope): Promise<void> {
   const { rows: chains } = await pool.query<{ chain_id: string; eas_scan_url: string }>(
     'SELECT chain_id, eas_scan_url FROM chains WHERE synced AND ($1::bigint IS NULL OR chain_id = $1) ORDER BY chain_id',
     [scope.chain ?? null],
   );
+  let info: InfoResult;
+  try {
+    info = await engineInfo(enginePath);
+  } catch (error) {
+    // A run whose engine does not answer `info` does not start (ADR 0003), so that
+    // a broken engine cannot fill the index with `engine_error` records.
+    for (const chain of chains) await recordSyncError(pool, chain.chain_id, error);
+    return;
+  }
   for (const chain of chains) {
     try {
-      await syncChain(pool, enginePath, chain, scope.schema ?? null);
+      await syncChain(pool, enginePath, info, chain, scope.schema ?? null);
       await pool.query('UPDATE chains SET last_synced_at = now(), last_sync_error = NULL WHERE chain_id = $1', [chain.chain_id]);
     } catch (error) {
-      await pool.query('UPDATE chains SET last_sync_error = $2 WHERE chain_id = $1', [chain.chain_id, (error as Error).message]);
+      await recordSyncError(pool, chain.chain_id, error);
     }
   }
+}
+
+async function recordSyncError(pool: pg.Pool, chainId: string, error: unknown): Promise<void> {
+  await pool.query('UPDATE chains SET last_sync_error = $2 WHERE chain_id = $1', [chainId, (error as Error).message]);
 }
 
 /** Syncs every stored schema on one chain, or only the given one. */
 async function syncChain(
   pool: pg.Pool,
   enginePath: string,
+  info: InfoResult,
   chain: { chain_id: string; eas_scan_url: string },
   schemaUid: string | null,
 ): Promise<void> {
@@ -61,34 +76,42 @@ async function syncChain(
   for (const schema of schemas) {
     let cursor: Cursor = { time: Number(schema.cursor_time ?? 0), id: schema.cursor_id ?? '' };
     for (;;) {
-      const page = await fetchAttestationPage(chain.eas_scan_url, schema.uid, cursor);
-      if (page.length === 0) break;
-      cursor = await storePage(pool, enginePath, schema, page);
-      if (page.length < attestationPageSize) break;
+      const { attestations, size } = await fetchAttestationPage(chain.eas_scan_url, schema.uid, cursor);
+      if (attestations.length === 0) break;
+      cursor = await storePage(pool, enginePath, info, schema, attestations);
+      if (attestations.length < size) break;
     }
   }
 }
 
-/** Processes one page and stores its records and the cursor after it; returns that cursor. */
+/**
+ * Processes one page and stores its records, under the run's engine and rule-set
+ * versions, and the cursor after it; returns that cursor.
+ */
 async function storePage(
   pool: pg.Pool,
   enginePath: string,
+  info: InfoResult,
   schema: { chain_id: string; uid: string; schema_string: string },
   page: Attestation[],
 ): Promise<Cursor> {
-  const { info, results } = await processAttestations(
+  const { results } = await processAttestations(
     enginePath,
-    page.map((attestation) => ({ schema: schema.schema_string, data: attestation.data, time: attestation.time })),
+    page.flatMap(({ data, time }) => (data === null ? [] : [{ schema: schema.schema_string, data, time }])),
   );
+  const processed = results.values();
   // Node carries the engine's result to the database unchanged. An EAS Scan offchain record takes its endpoint's
-  // chain; Node raises chain_mismatch when its signed domain names another (ADR 0005).
-  const records = page.map((attestation, i) => {
-    const { domainChainId, issues } = results[i];
+  // chain; Node raises chain_mismatch when its signed domain names another (ADR 0005). An attestation EAS Scan
+  // could not return the data of goes to no engine: Node stores it with unfetchable_data (design §9.2).
+  const records = page.map((attestation) => {
+    const result = attestation.data === null ? unfetchable : processed.next().value!;
+    if ('error' in result) return { ...attestation, ...engineErrorRecord(result) };
+    const { domainChainId, issues } = result;
     const mismatch = domainChainId !== undefined && domainChainId !== Number(schema.chain_id);
     return {
       ...attestation,
-      ...results[i].base,
-      ...results[i],
+      ...result.base,
+      ...result,
       issues: mismatch ? [...issues, { code: 'chain_mismatch', field: null, detail: String(domainChainId) }] : issues,
     };
   });
@@ -114,7 +137,9 @@ async function storePage(
          to_timestamp(nullif("revocationTime", 0)), "refUID", revocable, nullif(txid, ''), lp_version, srs,
          location_type, location, "eventTimestamp", to_timestamp("eventTime"), extras,
          ST_SetSRID(ST_GeomFromGeoJSON(geometry), 4326), "sourceSrid",
-         coalesce("dataHex", data), "signedPackage", CASE WHEN txid = '' THEN 'not_verified' END, "locationValid",
+         -- Where the engine gave none back, the raw data is filed by type: onchain in data_hex, offchain in signed_package.
+         coalesce("dataHex", CASE WHEN txid <> '' THEN data END), coalesce("signedPackage", CASE WHEN txid = '' THEN data END),
+         CASE WHEN txid = '' THEN 'not_verified' END, "locationValid",
          compliant, issues, $4, $5
        FROM page
        ON CONFLICT (chain_id, uid) DO NOTHING
@@ -124,4 +149,31 @@ async function storePage(
     [JSON.stringify(records), schema.chain_id, schema.uid, info.engineVersion, info.rulesVersion, last.timeCreated, last.id],
   );
   return { time: last.timeCreated, id: last.id };
+}
+
+/** The result an unfetchable attestation is stored with, the same shape as an undecodable one's (design §9.2). */
+const unfetchable: ProcessResult = {
+  base: { lp_version: null, srs: null, location_type: null, location: null },
+  eventTimestamp: null,
+  eventTime: null,
+  extras: {},
+  geometry: null,
+  sourceSrid: null,
+  locationValid: false,
+  compliant: false,
+  issues: [{ code: 'unfetchable_data', field: null, detail: null }],
+};
+
+/**
+ * What is stored for an attestation the engine faulted on (ADR 0003; design
+ * §7.1): no base fields, extras or geometry, both flags false, and one
+ * `engine_error` issue whose detail is the engine's error code.
+ */
+function engineErrorRecord(fault: ProcessError) {
+  return {
+    extras: {},
+    locationValid: false,
+    compliant: false,
+    issues: [{ code: 'engine_error', field: null, detail: fault.error.code }],
+  };
 }

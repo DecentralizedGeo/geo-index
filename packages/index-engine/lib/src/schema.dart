@@ -60,12 +60,14 @@ ClassifySchemaResult classifySchema(Schema schema) {
           in _namesByField.entries)
         field: ?candidates.where(names.contains).firstOrNull,
     },
-    problems: [
-      if (_mixedNames.any((pair) => pair.every(names.contains)))
-        'mixed_base_field_names',
-    ],
+    problems: [if (mixesBaseFieldNames(names)) 'mixed_base_field_names'],
   );
 }
+
+/// Whether a schema's field names include base-field names from more than one
+/// spec version's naming (ADR 0004).
+bool mixesBaseFieldNames(Set<String> names) =>
+    _mixedNames.any((pair) => pair.every(names.contains));
 
 /// The names a schema can give each base field and the event timestamp, in the
 /// order they are read: a base field's current name before its older one, and
