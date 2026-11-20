@@ -1,11 +1,13 @@
 /// The rule set's version. Bump it whenever a rule changes.
-const rulesVersion = '1';
+const rulesVersion = '2';
 
 /// The spec versions the rule set lists.
 const specVersions = ['0.1', '0.2.0'];
 
-/// Each listed spec version in the written forms the compliance pass accepts.
-const listedVersionForms = {'0.2', '0.2.0'};
+/// The listed spec version a record's version names, or null when the rule
+/// set lists none by that name.
+SpecVersion? listedVersion(Object? version) =>
+    listedVersions.where((spec) => spec.forms.contains(version)).firstOrNull;
 
 /// The location types the location pass reads as GeoJSON.
 const geoJsonLocationTypes = {'geojson', 'geojson-point', 'point'};
@@ -64,8 +66,163 @@ const issueKinds = [
     'The version is not one the rule set lists.',
     Affects.compliant,
   ),
+  IssueKind(
+    'unfetchable_data',
+    'EAS Scan could not return the data.',
+    Affects.locationValid,
+  ),
+  IssueKind(
+    'invalid_location',
+    'The location is not valid for its stated location type.',
+    Affects.locationValid,
+  ),
+  IssueKind(
+    'mixed_base_field_names',
+    'The schema\'s base-field names come from more than one spec version.',
+    Affects.compliant,
+  ),
+  IssueKind(
+    'deprecated_srs',
+    'The srs is an authority:code shorthand that does not resolve to a system '
+        'on the supported SRS list.',
+    Affects.compliant,
+  ),
+  IssueKind(
+    'srs_not_an_identifier',
+    'The srs is not in a form the claimed version accepts.',
+    Affects.compliant,
+  ),
+  IssueKind(
+    'location_type_not_in_registry',
+    'The location type is not in the claimed version\'s location type '
+        'registry.',
+    Affects.compliant,
+  ),
+  IssueKind(
+    'location_not_json_text',
+    'The location is an array or object written in a string field, and is '
+        'not JSON text.',
+    Affects.compliant,
+  ),
+  IssueKind(
+    'location_wrapped_in_feature',
+    'The location is a GeoJSON Feature, which was unwrapped to read its '
+        'geometry; the location type calls for a bare geometry.',
+    Affects.compliant,
+  ),
+  IssueKind(
+    'unsupported_srs',
+    'The srs does not resolve to a system on the supported SRS list.',
+    Affects.none,
+  ),
+  IssueKind(
+    'srs_contradicts_values',
+    'A projected srs (EPSG:3857 or a UTM zone) over degree values.',
+    Affects.none,
+  ),
+  IssueKind(
+    'axis_order_unknown',
+    'The location is a text pair whose axis order its numbers do not prove.',
+    Affects.none,
+  ),
+  IssueKind(
+    'axis_order_differs_from_srs',
+    'The location type fixes an axis order other than the one the srs '
+        'defines; the location type\'s order is used.',
+    Affects.none,
+  ),
+  IssueKind(
+    'event_timestamp_read_as_milliseconds',
+    'The event timestamp was read as milliseconds, by its size.',
+    Affects.none,
+  ),
+  IssueKind(
+    'event_timestamp_read_as_microseconds',
+    'The event timestamp was read as microseconds, by its size.',
+    Affects.none,
+  ),
+  IssueKind(
+    'event_timestamp_read_as_nanoseconds',
+    'The event timestamp was read as nanoseconds, by its size.',
+    Affects.none,
+  ),
+  IssueKind(
+    'event_timestamp_implausible',
+    'The event timestamp gives no plausible time, so the event time is null.',
+    Affects.none,
+  ),
+  IssueKind(
+    'chain_mismatch',
+    'An offchain attestation\'s signed domain names a chain other than its '
+        'EAS Scan endpoint\'s.',
+    Affects.none,
+  ),
 ];
 
 /// The flag an issue code turns false, from the issue lookup table.
 Affects affects(String code) =>
     issueKinds.firstWhere((kind) => kind.code == code).affects;
+
+/// A spec version the rule set lists: what the compliance pass checks a record
+/// that claims it against (ADR 0009).
+class SpecVersion {
+  const SpecVersion({
+    required this.forms,
+    required this.fieldNames,
+    required this.locationTypes,
+    required this.textLocationTypes,
+  });
+
+  /// The ways its version is written: `major.minor` and `major.minor.patch`.
+  final Set<String> forms;
+
+  /// The name it gives the schema field of each base field but the version.
+  final Map<String, String> fieldNames;
+
+  /// Its location type registry.
+  final Set<String> locationTypes;
+
+  /// The location types whose value is plain text. A value of any other type
+  /// is an array or object, which a string field holds as JSON text (D12).
+  final Set<String> textLocationTypes;
+}
+
+/// The rules of each listed spec version.
+const listedVersions = [
+  SpecVersion(
+    forms: {'0.2', '0.2.0'},
+    fieldNames: {
+      'srs': 'srs',
+      'location_type': 'location_type',
+      'location': 'location',
+    },
+    // The 0.2 spec's nine, and the five the user added.
+    locationTypes: {
+      'coordinate-decimal+lon-lat',
+      'geojson-point',
+      'geojson-line',
+      'geojson-polygon',
+      'h3',
+      'geohash',
+      'wkt',
+      'address',
+      'scaledCoordinates',
+      'geojson',
+      'point',
+      'line',
+      'polygon',
+      'coordinate-decimal+lat-lon',
+    },
+    textLocationTypes: {'h3', 'geohash', 'wkt', 'address'},
+  ),
+];
+
+/// Whether an `srs` value is written as an identifier: an HTTP or HTTPS URI, a
+/// URN, or an `authority:code` shorthand such as `EPSG:4326` (D4, D5, V3).
+bool isSrsIdentifier(Object? srs) =>
+    srs is String &&
+    (_srsShorthand.hasMatch(srs) ||
+        const {'http', 'https', 'urn'}.contains(Uri.tryParse(srs)?.scheme));
+
+/// One authority, one colon, one code.
+final _srsShorthand = RegExp(r'^[A-Za-z][A-Za-z0-9.-]*:[A-Za-z0-9.-]+$');

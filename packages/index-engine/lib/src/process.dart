@@ -5,6 +5,7 @@ import 'package:on_chain/on_chain.dart';
 // The decoder's address type is not exported from the main entry point.
 import 'package:on_chain/solidity/address/core.dart';
 
+import 'compliance.dart';
 import 'rule_set.dart';
 import 'schema.dart';
 
@@ -116,13 +117,7 @@ ProcessResult processAttestation(ProcessItem item) {
   }
 
   // The compliance pass.
-  for (final MapEntry(key: field, :value) in base.entries) {
-    if (value == null) issues.add(Issue('missing_base_field', field: field));
-  }
-  final version = base['lp_version'];
-  if (version != null && !listedVersionForms.contains(version)) {
-    issues.add(const Issue('unknown_lp_version', field: 'lp_version'));
-  }
+  issues.addAll(compliancePass(schemaFields(item.schemaString), base));
 
   return ProcessResult(
     base: base,

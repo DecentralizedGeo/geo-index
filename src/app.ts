@@ -109,6 +109,42 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     },
   );
   app.get(
+    '/v1/issue/list',
+    {
+      schema: {
+        response: {
+          200: {
+            type: 'object',
+            required: ['issues'],
+            additionalProperties: false,
+            properties: {
+              issues: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  required: ['code', 'message', 'affects'],
+                  additionalProperties: false,
+                  properties: {
+                    code: { type: 'string' },
+                    message: { type: 'string' },
+                    /** The flag the issue turns false, if any. */
+                    affects: { type: 'string', enum: ['location_valid', 'compliant', 'none'] },
+                  },
+                },
+              },
+            },
+          },
+          500: errorBody,
+        },
+      },
+    },
+    async () => {
+      // The issue lookup table is the engine's: an empty batch asks it for `info` alone.
+      const { info } = await classifySchemas(options.enginePath, []);
+      return { issues: info.issues };
+    },
+  );
+  app.get(
     '/v1/schema/list',
     {
       schema: {

@@ -15,6 +15,38 @@ test('the compiled engine answers info with the spec versions and the issue look
   expect(typeof info.rulesVersion).toBe('string');
 });
 
+test('the compiled engine answers info with the whole issue lookup table: every code once, with its message and the flag it affects', async () => {
+  const { info } = await classifySchemas(engineBinary, []);
+
+  // The table of design §7.3, without the v2 code `signature_failed`.
+  expect(Object.fromEntries(info.issues.map((kind) => [kind.code, kind.affects]))).toEqual({
+    engine_error: 'location_valid',
+    undecodable_data: 'location_valid',
+    unfetchable_data: 'location_valid',
+    unrecognised_location_type: 'location_valid',
+    invalid_location: 'location_valid',
+    missing_base_field: 'compliant',
+    unknown_lp_version: 'compliant',
+    mixed_base_field_names: 'compliant',
+    deprecated_srs: 'compliant',
+    srs_not_an_identifier: 'compliant',
+    location_type_not_in_registry: 'compliant',
+    location_not_json_text: 'compliant',
+    location_wrapped_in_feature: 'compliant',
+    unsupported_srs: 'none',
+    srs_contradicts_values: 'none',
+    axis_order_unknown: 'none',
+    axis_order_differs_from_srs: 'none',
+    event_timestamp_read_as_milliseconds: 'none',
+    event_timestamp_read_as_microseconds: 'none',
+    event_timestamp_read_as_nanoseconds: 'none',
+    event_timestamp_implausible: 'none',
+    chain_mismatch: 'none',
+  });
+  expect(info.issues).toHaveLength(22);
+  for (const kind of info.issues) expect(kind.message).toEqual(expect.stringMatching(/\S/));
+});
+
 test('the compiled engine answers nothing, info included, without libh3.so beside it', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'lp-engine-'));
   try {
