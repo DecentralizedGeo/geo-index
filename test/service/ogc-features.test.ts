@@ -306,3 +306,27 @@ test('behind a TLS proxy the service is told to trust, links take the scheme the
     await proxied.close();
   }
 });
+
+test('the items route defines limit, bbox and datetime as Part 1 Core asks, so the conformance suite can test them', async () => {
+  const { body } = await service.request('GET', '/openapi.json');
+  const document = body as { paths: Record<string, { get: { parameters: { name: string }[] } }> };
+  const parameter = (name: string) =>
+    document.paths['/collections/{collectionId}/items'].get.parameters.find((candidate) => candidate.name === name);
+
+  // /req/core/fc-limit-definition: a maximum the suite reads to choose the limits it sends.
+  expect(parameter('limit')).toMatchObject({
+    in: 'query', required: false, style: 'form', explode: false,
+    schema: { type: 'integer', minimum: 1, maximum: 1000, default: 100 },
+  });
+  // /req/core/fc-bbox-definition and /req/core/fc-time-definition.
+  expect(parameter('bbox')).toMatchObject({ in: 'query', required: false, style: 'form', explode: false });
+  expect(parameter('datetime')).toMatchObject({ in: 'query', required: false, style: 'form', explode: false });
+});
+
+test('a limit over the maximum the document declares is still taken as the maximum, not refused', async () => {
+  const { status } = await service.request('GET', '/collections/{collectionId}/items', {
+    params: { collectionId: 'all' },
+    url: '/collections/all/items?limit=5000',
+  });
+  expect(status).toBe(200);
+});

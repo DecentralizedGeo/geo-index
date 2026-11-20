@@ -65,6 +65,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       // Also the body of a 404 from a path the document does not list.
       components: { schemas: { ErrorBody: errorBody } },
     },
+    transformObject: (document) =>
+      'openapiObject' in document ? withItemsParameterDefinitions(document.openapiObject) : document.swaggerObject,
   });
   // The API definition, as OGC API Features' OpenAPI 3.0 conformance class serves it.
   app.get(
@@ -747,6 +749,20 @@ const itemsQuerystring = {
   // Any other parameter is refused (Part 1 Core, /req/core/query-param-unknown).
   propertyNames: { anyOf: [{ enum: Object.keys(listQuerystring.properties) }, { pattern: '^extras\\.[^\\u0000]*$' }] },
 };
+
+/**
+ * The items route's `limit`, `bbox` and `datetime` as Part 1 Core defines them (/req/core/fc-limit-definition,
+ * fc-bbox-definition, fc-time-definition): form style, not exploded, and `limit` with its maximum. The maximum is
+ * declared in the document only, so that a greater limit is still taken as the maximum rather than refused.
+ */
+function withItemsParameterDefinitions<T extends { paths?: Record<string, any> }>(document: T): T {
+  for (const parameter of document.paths?.['/collections/{collectionId}/items']?.get?.parameters ?? []) {
+    if (!['limit', 'bbox', 'datetime'].includes(parameter.name)) continue;
+    Object.assign(parameter, { style: 'form', explode: false });
+    if (parameter.name === 'limit') parameter.schema = { ...parameter.schema, maximum: listQuerystring.properties.limit.maximum };
+  }
+  return document;
+}
 
 /** A list's next page: the same query from the cursor, its other parameters as the caller sent them. */
 function nextHref(request: FastifyRequest, path: string, cursor: string): string {
