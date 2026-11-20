@@ -24,6 +24,8 @@ export interface ServiceOptions {
   easScanUrl?: (chain: ChainConfig) => string;
   /** The jobs to run on timers; none by default. */
   schedule?: Schedule;
+  /** Whether to trust a proxy's X-Forwarded-* headers; off by default. */
+  trustProxy?: boolean;
 }
 
 export interface Response {
@@ -66,9 +68,10 @@ export async function startService(options: ServiceOptions = {}): Promise<Servic
   const database = `geo_index_test_${randomUUID().replaceAll('-', '')}`;
   await runOnMaintenanceDatabase(`CREATE DATABASE ${database}`);
 
-  const build = ({ adminToken, enginePath = engineBinary, chains = configuredChains, easScanUrl, schedule }: ServiceOptions) =>
+  const build = ({ adminToken, enginePath = engineBinary, chains = configuredChains, easScanUrl, schedule, trustProxy }: ServiceOptions) =>
     buildApp({
       schedule,
+      trustProxy,
       databaseUrl: `${serverUrl}/${database}`,
       enginePath,
       adminToken,

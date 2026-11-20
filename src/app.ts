@@ -19,6 +19,8 @@ export interface AppOptions {
   chains: ChainConfig[];
   /** The jobs to run on timers, and how often; none by default. */
   schedule?: Schedule;
+  /** Whether to trust a proxy's X-Forwarded-* headers, as the scheme and host of the links the service writes; off by default. */
+  trustProxy?: boolean;
   logger?: boolean;
 }
 
@@ -38,6 +40,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
 
   const app = Fastify({
     logger: options.logger ?? false,
+    trustProxy: options.trustProxy ?? false,
     // A URL Fastify cannot route, such as a bad percent-encoding or an over-long parameter.
     frameworkErrors: (error, _request, reply: FastifyReply) => sendError(reply, 400, 'bad_request', error.message),
   });

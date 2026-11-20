@@ -3,6 +3,8 @@
 //   ENGINE_PATH   the compiled lp_engine binary (required)
 //   ADMIN_TOKEN   the bearer secret for the admin routes; unset or empty turns them off
 //   HOST, PORT    where to listen (default 0.0.0.0:3000)
+//   TRUST_PROXY   `true` behind a reverse proxy, such as one that ends TLS: links then take the scheme and host it
+//                 forwards in X-Forwarded-Proto and X-Forwarded-Host (default off)
 import { buildApp } from './app.ts';
 import { readChainConfig } from './chains.ts';
 
@@ -23,6 +25,7 @@ const app = await buildApp({
   enginePath: required('ENGINE_PATH'),
   adminToken: process.env.ADMIN_TOKEN,
   chains: readChainConfig(),
+  trustProxy: process.env.TRUST_PROXY === 'true',
   // The jobs' intervals (design §14). Each job also runs at start. Discovery is daily (design §9.1). Sync, with its
   // revocation sweep, runs every 10 minutes. Reprocess is daily: it brings records stored under an older engine or
   // rule set up to date, and retries records whose data could not be fetched. A run has no time budget: it goes on to

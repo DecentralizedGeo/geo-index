@@ -37,7 +37,7 @@ docker compose up --detach --wait
 DATABASE_URL=postgres://geo_index:geo_index@127.0.0.1:5432/geo_index ENGINE_PATH=packages/index-engine/build/lp_engine ADMIN_TOKEN=change-me mise run start
 ```
 
-It listens on `HOST`:`PORT` (default `0.0.0.0:3000`) and serves its OpenAPI document at `/openapi.json`. `GET /health` answers 200 when the database and the engine are both up, and 503 otherwise.
+It listens on `HOST`:`PORT` (default `0.0.0.0:3000`) and serves its OpenAPI document at `/openapi.json`. Behind a reverse proxy, such as one that ends TLS, set `TRUST_PROXY=true`: the links the service writes, as in its OGC API Features documents, then take the scheme and host the proxy forwards in `X-Forwarded-Proto` and `X-Forwarded-Host`. Leave it off when clients reach the service directly, since they could then set those headers themselves. `GET /health` answers 200 when the database and the engine are both up, and 503 otherwise.
 
 Or build the image and run it with PostGIS, on the host port `SERVICE_PORT` (default 3000):
 
