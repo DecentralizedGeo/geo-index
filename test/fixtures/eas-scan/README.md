@@ -32,3 +32,19 @@ Each is the answer to `<name>.request.json`, which asks one endpoint for one att
 | `sepolia-legacy-wgs84-geojson.json` | `sepolia.easscan.org` | A legacy attestation whose `srs` is `WGS84`, `geojson`. |
 
 A read-only search of the EAS Scan endpoints that answered on 2026-11-20 found no attestation holding true projected values, and none whose `srs` is off the supported SRS list. The engine tests build those cases by ABI-encoding their own values.
+
+## Built, not recorded
+
+One response here is not a recording. No real attestation holds true projected values or an `srs` off the supported SRS list, so the user allowed built fixtures for these two Seam B cases of #10, and for nothing else, on 2026-11-20 (recorded on #10). Every built file's name starts with `built-`.
+
+| File | What it is |
+|---|---|
+| `built-sepolia-base-schema-srs-page.request.json` | The body sync sends for the first attestation page of Sepolia's schema `0x3902cc7b…`, the real schema `string lp_version,string srs,string location_type,string location`. Not built: it is the request as sent. |
+| `built-sepolia-base-schema-srs-page.json` | A built answer to it, holding two attestations. Each takes `attester`, `recipient`, `refUID`, `revocable`, `revocationTime`, `expirationTime`, `time` and `timeCreated` from one of the first two attestations EAS Scan returned for that request on 2026-11-20 (`0x21faed32…` and `0x16275676…`), with the `lp_version` (`1.0.0`) and `location_type` (`geojson-point`) those two attest. Built: the `id`, the `srs` and the `location`, the last two ABI-encoded into `data` with the two kept values. |
+
+| Built `id` | Built `srs` | Built `location` |
+|---|---|---|
+| `0x00…003857` | `EPSG:3857` | `{"type":"Point","coordinates":[1492237.77,6894699.8]}`: Berlin, in Web Mercator metres. |
+| `0x00…002263` | `EPSG:2263` | `{"type":"Point","coordinates":[988000,212000]}`: Manhattan, in that system's US survey feet. |
+
+Neither `id` is an attestation UID: no attestation hashes to it, and neither exists on any chain.
