@@ -15,6 +15,11 @@ const undecodable = '0xcac16c56f5d64bd3e18304b876aeed5421cb557bcbcb2d6388360ecea
 const onTwoChains = '0x7853ce913017f4f4ef66cc2b614d100b210492439ee1711c5345a7c3af153bc7';
 // The first attestation on Sepolia's schema 0x5894dbce…, whose location is a uint40[].
 const integerLocation = '0xd13c90ad41311bc34fbb77fa4395aaae19451850fa3d1b66e6e60e4586fbd8b3';
+// Real Sepolia attestations on schemas the index does not hold, which the fake replays as the first
+// pages of two indexable Sepolia schemas (fixtures README, "Arranged from recordings"): no attestation
+// on an indexable schema has an expiration or revocation time. One expires, one is revoked.
+const expiring = '0xc00fc2fb8e591640d9115a43b1796262cb10183586a8c401f2ecb834f5be13f1';
+const revoked = '0x6d53e4423ec545439bcc7d98fdd0725d526ad624a050b93b6537d26a214d9ab0';
 
 let easScan: FakeEasScan;
 let service: Service;
@@ -23,7 +28,12 @@ beforeAll(async () => {
     { [baseSepolia]: recorded('base-sepolia-schema-page.json'), [sepolia]: recorded('sepolia-schema-page.json') },
     {
       [baseSepolia]: ['base-sepolia-legacy-page-1', 'base-sepolia-legacy-page-2'],
-      [sepolia]: ['base-sepolia-legacy-page-1', 'sepolia-0x5894dbce-page-1'],
+      [sepolia]: [
+        'base-sepolia-legacy-page-1',
+        'sepolia-0x5894dbce-page-1',
+        { request: 'sepolia-0x509c17cf-page-1', response: 'sepolia-0x585218e1-expiring' },
+        { request: 'sepolia-proofmode-page-1', response: 'sepolia-0x85500e80-revoked' },
+      ],
     },
   );
   service = await startService({ adminToken: 'the-admin-secret', easScanUrl: (chain) => easScan.urlFor(chain.chain_id) });
@@ -162,4 +172,20 @@ test('chain selects each record of a UID synced on two chains', async () => {
     expect(response.status).toBe(200);
     expect(response.body).toMatchObject({ uid: onTwoChains, chain_id: chain });
   }
+});
+
+// Each was written for another schema, so its data does not decode against the indexable schema it is
+// replayed as: each is an undecodable_data record, which is not what these cases are about.
+test('an attestation with an expiration time is served with it, in Unix seconds', async () => {
+  const response = await service.request('GET', '/v1/record/{uid}', { params: { uid: expiring } });
+
+  expect(response.status).toBe(200);
+  expect(response.body).toMatchObject({ expiration_time: 1775340000, revocation_time: null });
+});
+
+test('a revoked attestation is served with its revocation time, in Unix seconds', async () => {
+  const response = await service.request('GET', '/v1/record/{uid}', { params: { uid: revoked } });
+
+  expect(response.status).toBe(200);
+  expect(response.body).toMatchObject({ expiration_time: null, revocation_time: 1681428276 });
 });

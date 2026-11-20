@@ -291,10 +291,11 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const [{ rows }, info] = await Promise.all([
         pool.query(
           `SELECT uid, chain_id, schema_uid, type, source, attester, recipient,
-             extract(epoch FROM time)::bigint AS time, extract(epoch FROM expiration_time)::bigint AS expiration_time,
-             extract(epoch FROM revocation_time)::bigint AS revocation_time, ref_uid, revocable, tx_hash,
+             -- The nullable times are float8, as on the chain list: the serializer does not coerce a bigint's string
+             -- to a nullable integer.
+             extract(epoch FROM time)::bigint AS time, extract(epoch FROM expiration_time)::bigint::float8 AS expiration_time,
+             extract(epoch FROM revocation_time)::bigint::float8 AS revocation_time, ref_uid, revocable, tx_hash,
              lp_version, srs, location_type, location, event_timestamp,
-             -- float8, as on the chain list: the serializer does not coerce a bigint's string to a nullable integer.
              extract(epoch FROM event_time)::bigint::float8 AS event_time,
              extras, ST_AsGeoJSON(geom, 15)::json AS geometry, data_hex,
              signed_package, signature_status, location_valid, compliant, issues, source_srid, engine_version, rules_version,

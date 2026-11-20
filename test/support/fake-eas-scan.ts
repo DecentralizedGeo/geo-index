@@ -23,13 +23,15 @@ export interface FakeEasScan {
  * Answers the recorded schema-page request with `schemaPages[chainId]` for that
  * chain, and with Telos's recorded empty page for every other chain. Answers a
  * request recorded as one of `attestationPages[chainId]` (each the name of a
- * `.request.json` and `.json` pair) with its recorded response, and every other
+ * `.request.json` and `.json` pair) with its recorded response, or, for an
+ * arranged `{ request, response }` pair of names, with another request's
+ * recorded response (fixtures README, "Arranged from recordings"), and every other
  * request for a page of 30 attestations with a recorded empty page. Any other
  * request gets a GraphQL error. A chain told to `fail` answers 502 instead.
  */
 export async function startFakeEasScan(
   schemaPages: Record<number, string>,
-  attestationPages: Record<number, string[]> = {},
+  attestationPages: Record<number, (string | { request: string; response: string })[]> = {},
 ): Promise<FakeEasScan> {
   const empty = recorded('telos-schema-page.json');
   const schemaPageRequest = JSON.parse(recorded('schema-page.request.json'));
@@ -74,7 +76,9 @@ export async function startFakeEasScan(
         response.writeHead(200, { 'content-type': 'application/json' }).end(schemaPages[chainId] ?? empty);
         return;
       }
-      const page = attestationPages[chainId]?.find((name) => isDeepStrictEqual(JSON.parse(recorded(`${name}.request.json`)), sent));
+      const page = attestationPages[chainId]
+        ?.map((entry) => (typeof entry === 'string' ? { request: entry, response: entry } : entry))
+        .find(({ request }) => isDeepStrictEqual(JSON.parse(recorded(`${request}.request.json`)), sent))?.response;
       if (page || sent.query === attestationPageQuery) {
         response.writeHead(200, { 'content-type': 'application/json' }).end(page ? cutOffWhereNeeded(recorded(`${page}.json`), sent) : emptyAttestationPage);
         return;
