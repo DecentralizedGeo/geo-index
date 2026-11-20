@@ -149,14 +149,10 @@ ProcessResult processAttestation(ProcessItem item) {
     'location': values['location'],
   };
   // The event timestamp is carried beside the base fields, under one name,
-  // from the first integer field the schema names as one.
-  final integerFields = {
-    for (final field in schemaFields(item.schemaString))
-      if (RegExp(r'^u?int\d*$').hasMatch(field.type)) field.name,
-  };
-  final eventTimestampName = eventTimestampNames
-      .where(integerFields.contains)
-      .firstOrNull;
+  // from the field the schema's field map names as one.
+  final eventTimestampName = eventTimestampField(
+    schemaFields(item.schemaString),
+  );
   final eventTimestamp = values[eventTimestampName] as String?;
   final extras = {
     for (final MapEntry(key: name, :value) in values.entries)

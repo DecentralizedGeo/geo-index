@@ -205,6 +205,21 @@ void main() {
       });
     });
 
+    test('the field map names no event timestamp for a timestamp field '
+        'that is not an integer, as process reads none', () {
+      // Built: a real 0.1 schema (`0xedd6b005…`) with a string timestamp
+      // added. Only an integer field is the event timestamp (design §7.3).
+      final result = classify(
+        'string srs, string locationType, string location, uint8 specVersion, string timestamp',
+      );
+      expect(result['fieldMap'], {
+        'lp_version': 'specVersion',
+        'srs': 'srs',
+        'location_type': 'locationType',
+        'location': 'location',
+      });
+    });
+
     test('a schema with no srs field is not indexable', () {
       final result = classify(
         'string location, string locationType, uint64 timestamp, string notes, string media',
