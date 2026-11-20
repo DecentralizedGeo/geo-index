@@ -31,9 +31,9 @@ Two facts about the sources shape everything below:
 
 ## 1. Base fields, per spec version
 
-### 1.1 Spec 0.2 (generation `0.2`)
+### 1.1 Spec 0.2 (claimed version `0.2` or `0.2.0`)
 
-A record is judged by this table when it claims `0.2.0`. A record whose version the rule set does not list is judged by no table: pass 1 stops at `unknown_lp_version`, or at `missing_base_field` when there is no version field (design 7.3).
+A record is judged by this table when it claims `0.2` or `0.2.0`, whatever its schema's generation. A record whose version the rule set does not list is judged by no table: pass 1 stops at `unknown_lp_version`, or at `missing_base_field` when there is no version field (design 7.3).
 
 | Field | Required | EAS data type | Accepted value | Sources |
 |---|---|---|---|---|
@@ -51,7 +51,7 @@ Rules on the schema itself:
 | Composable fields (`event_timestamp`, `media_data`, …) do not decide `compliant`. | **(inferred, D14.)** The user's definition names "the minimal schema fields" (design 1.2). |
 | No leading or trailing whitespace in string values; nothing is trimmed before comparison. | S02 Encoding, "String and Number Purity". Applying it to compliance is **(inferred)**. |
 
-### 1.2 Spec 0.1 (generation `0.1`)
+### 1.2 Spec 0.1 (claimed version `0.1` or `0.1.0`)
 
 Spec 0.1 contradicts itself on three of the four fields, so this table lists each reading. A record claiming 0.1 is judged by the readings V1 to V8 pick (section 4, "Spec 0.1").
 

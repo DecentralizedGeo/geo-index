@@ -134,7 +134,7 @@ The attested value of a record's `lp_version` base field (a 0.1 schema's `specVe
 _Avoid_: generation (that word is for schemas), invalid version
 
 **Location type registry**:
-The spec's list of location types, which can differ between spec versions. A location type is compliant only if it is in the registry of the record's claimed version; the rule set also counts bare `geojson`, `point`, `line`, `polygon` and `coordinate-decimal+lat-lon` as in it, for 0.1 and 0.2.0. The suffix in `geojson-point`, `geojson-line` and `geojson-polygon` labels the geometry kind, and `point`, `line` and `polygon` hold GeoJSON of that kind; each must hold the kind it names.
+The spec's list of location types, which can differ between spec versions. The rule set fixes which location types are compliant for each version it lists, starting from that version's registry. For 0.1 and 0.2.0 it is the same fourteen: the 0.2 registry's nine, bare `geojson`, `point`, `line`, `polygon` and `coordinate-decimal+lat-lon`. Bare `coordinate-decimal`, though in the 0.1 registry, is not among them. The suffix in `geojson-point`, `geojson-line` and `geojson-polygon` labels the geometry kind, and `point`, `line` and `polygon` hold GeoJSON of that kind; each must hold the kind it names.
 
 **Raw data**:
 A record's attestation data exactly as the index received it, ABI-encoded, before decoding. An offchain record also keeps its signed package. Both are kept so that anyone can re-verify the record.
@@ -230,6 +230,6 @@ A set of records the read API serves as one layer: every record, or every record
 - A **Schema** has one UID on every chain, so its **Collection** spans chains.
 - A **Record** has at most one **Geometry**. A record that is not **location-valid** has none.
 - A **Record** that is not **location-valid** is never **compliant**.
-- Every **Record** goes through two passes. The first runs the spec's validation flow, strictly, for the **Version** the record claims, and decides **compliant**. The second judges, leniently, whether its **Location** is valid for its **Location type**, decides **location-valid**, and derives the **Geometry** where it can. The second always runs, even when the first stops early at a missing base field or an unknown version.
+- Every **Record** whose data decodes goes through two passes. The first runs the spec's validation flow, strictly, for the **Version** the record claims, and records the compliance **Issues**. The second judges, leniently, whether its **Location** is valid for its **Location type**, decides **location-valid**, and derives the **Geometry** where it can. The second always runs, even when the first stops early at a missing base field or an unknown version. A record is **compliant** when the first pass finds no issue that affects compliant and the second finds it location-valid. An **Undecodable** or **Unfetchable** record, or one the engine faulted on, goes through neither pass.
 - A **Schema**'s **Generation** says which field names to read; the **Version** a record claims says which rules judge it.
 - Every false **Flag** is explained by at least one **Issue**: a record that is not location-valid carries one that affects location-valid, and a location-valid record that is not compliant carries one that affects compliant.
