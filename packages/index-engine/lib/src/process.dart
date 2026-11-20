@@ -166,7 +166,9 @@ ProcessResult processAttestation(ProcessItem item) {
   final system = supportedSrs[base['srs']];
   if (system == null) issues.add(const Issue('unsupported_srs', field: 'srs'));
   final locationType = base['location_type'];
-  final type = locationType is String ? locationType.toLowerCase() : null;
+  final locationTypeKey = locationType is String
+      ? locationType.toLowerCase()
+      : null;
   final locationField = schemaFields(
     item.schemaString,
   ).where((field) => field.name == 'location').firstOrNull;
@@ -180,15 +182,15 @@ ProcessResult processAttestation(ProcessItem item) {
     // An EAS `address` cannot hold a location (D11; design §7.3), so it is not
     // read by its location type.
     issues.add(const Issue('invalid_location', field: 'location'));
-  } else if (geoJsonLocationTypes.containsKey(type)) {
-    final read = parseGeoJson(location, geoJsonLocationTypes[type]);
+  } else if (geoJsonLocationTypes.containsKey(locationTypeKey)) {
+    final read = parseGeoJson(location, geoJsonLocationTypes[locationTypeKey]);
     if (read != null && read.wrapped) {
       issues.add(const Issue('location_wrapped_in_feature', field: 'location'));
     }
     // GeoJSON is x then y whatever the `srs` says.
     geometry = _place(read?.shape, base['srs'], system, issues);
     if (read != null) _noteAxisOrder(false, base['srs'], system, issues);
-  } else if (type == wktLocationType) {
+  } else if (locationTypeKey == wktLocationType) {
     // The axis order of WKT is the one its `srs` defines, and latitude first
     // where the `srs` does not resolve.
     final shape = parseWkt(
@@ -196,24 +198,25 @@ ProcessResult processAttestation(ProcessItem item) {
       latitudeFirst: system?.latitudeFirst ?? true,
     );
     geometry = _place(shape, base['srs'], system, issues);
-  } else if (type == h3LocationType || type == geohashLocationType) {
+  } else if (locationTypeKey == h3LocationType ||
+      locationTypeKey == geohashLocationType) {
     // A cell is on the WGS84 globe whatever the `srs` says.
-    final read = type == h3LocationType
+    final read = locationTypeKey == h3LocationType
         ? readH3(location)
         : readGeohash(location);
     if (read == null) {
       issues.add(const Issue('invalid_location', field: 'location'));
     }
     geometry = read?.cell;
-  } else if (pairLocationTypes.containsKey(type)) {
+  } else if (pairLocationTypes.containsKey(locationTypeKey)) {
     geometry = _placePair(
       parsePair(location),
-      pairLocationTypes[type],
+      pairLocationTypes[locationTypeKey],
       base['srs'],
       system,
       issues,
     );
-  } else if (type == pairArrayLocationType) {
+  } else if (locationTypeKey == pairArrayLocationType) {
     geometry = _placePair(
       parsePairArray(location),
       false,
@@ -221,7 +224,7 @@ ProcessResult processAttestation(ProcessItem item) {
       system,
       issues,
     );
-  } else if (type == scaledCoordinatesLocationType) {
+  } else if (locationTypeKey == scaledCoordinatesLocationType) {
     // x is the longitude (D21).
     geometry = _placePair(
       parseScaledCoordinates(location),
@@ -230,7 +233,7 @@ ProcessResult processAttestation(ProcessItem item) {
       system,
       issues,
     );
-  } else if (type == addressLocationType) {
+  } else if (locationTypeKey == addressLocationType) {
     // Location-valid when not blank (D19), with no geometry until geocoding
     // exists.
     if (location is! String || location.trim().isEmpty) {
