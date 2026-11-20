@@ -229,10 +229,23 @@ Map<String, Object?> decode(({String schemaString, String data}) item) {
   );
   final values =
       tuple.decode(BytesUtils.fromHexString(item.data)).result as List;
-  return {
+  final decoded = {
     for (final (i, field) in fields.indexed) field.name: _jsonSafe(values[i]),
   };
+  // A limit on hostile input (design §14): data with U+0000 in a decoded
+  // string does not decode, since Postgres can store it in neither text nor
+  // JSON.
+  if (decoded.values.any(_holdsNul)) {
+    throw const FormatException('U+0000 in a decoded string');
+  }
+  return decoded;
 }
+
+bool _holdsNul(Object? value) => switch (value) {
+  String() => value.contains('\u0000'),
+  List() => value.any(_holdsNul),
+  _ => false,
+};
 
 /// A decoded value in JSON-safe form: integers as decimal strings, bytes and
 /// addresses as lower-case `0x` hex, arrays element by element.

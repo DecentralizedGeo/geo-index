@@ -1394,4 +1394,64 @@ void main() {
       expectInvariants(result);
     });
   });
+  // Postgres cannot store U+0000 in text or JSON, and no real attestation on an
+  // indexable schema is known to hold one, so each input is built here: the
+  // recorded compliant 0.2.0 values ABI-encoded onto a real schema string with
+  // the one change the case names. None is a recorded attestation.
+  group('a built record with U+0000 in a decoded string', () {
+    const undecodable = {
+      'base': {
+        'lp_version': null,
+        'srs': null,
+        'location_type': null,
+        'location': null,
+      },
+      'eventTimestamp': null,
+      'eventTime': null,
+      'extras': <String, Object?>{},
+      'geometry': null,
+      'sourceSrid': null,
+      'locationValid': false,
+      'compliant': false,
+      'issues': [
+        {
+          'code': 'undecodable_data',
+          'field': null,
+          'detail': 'LP_INVALID_PAYLOAD',
+        },
+      ],
+    };
+
+    test('in a base field does not decode, and gives undecodable_data', () {
+      final result = process({
+        'schema': v02Schema,
+        'time': compliantTime,
+        'data': encodeFields(v02Schema, {
+          ...compliantValues,
+          'srs': 'EPSG:4326\u0000',
+        }),
+      });
+
+      expect(result, undecodable);
+      expectInvariants(result);
+    });
+
+    test('in an extra, inside an array, does not decode, and gives '
+        'undecodable_data', () {
+      // The legacy schema, its base fields holding the compliant values.
+      final result = process({
+        'schema': legacySchema,
+        'time': compliantTime,
+        'data': encodeFields(legacySchema, {
+          'srs': compliantValues['srs'],
+          'locationType': compliantValues['location_type'],
+          'location': compliantValues['location'],
+          'recipeType': ['ProofMode', 'Proof\u0000Mode'],
+        }),
+      });
+
+      expect(result, undecodable);
+      expectInvariants(result);
+    });
+  });
 }
