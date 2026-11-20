@@ -25,18 +25,22 @@ export interface FakeEasScan {
  * request recorded as one of `attestationPages[chainId]` (each the name of a
  * `.request.json` and `.json` pair) with its recorded response, or, for an
  * arranged `{ request, response }` pair of names, with another request's
- * recorded response (fixtures README, "Arranged from recordings"), and every other
- * request for a page of 30 attestations with a recorded empty page. Any other
+ * recorded response (fixtures README, "Arranged from recordings"), every other
+ * request for a page of 30 attestations with a recorded empty page, and every
+ * other request for a page of revocations with a recorded empty one. Any other
  * request gets a GraphQL error. A chain told to `fail` answers 502 instead.
  */
 export async function startFakeEasScan(
   schemaPages: Record<number, string>,
+  /** Read at each request, so a test can add a page between runs. */
   attestationPages: Record<number, (string | { request: string; response: string })[]> = {},
 ): Promise<FakeEasScan> {
   const empty = recorded('telos-schema-page.json');
   const schemaPageRequest = JSON.parse(recorded('schema-page.request.json'));
   const emptyAttestationPage = recorded('sepolia-empty-attestation-page.json');
   const attestationPageQuery = JSON.parse(recorded('sepolia-empty-attestation-page.request.json')).query;
+  const noRevocations = recorded('base-sepolia-revocations.json');
+  const revocationPageQuery = JSON.parse(recorded('base-sepolia-revocations.request.json')).query;
   const badGateway = recorded('ink-sepolia-502.html');
   const failures = new Map<number, number>();
   const cutOffs = new Set<string>();
@@ -81,6 +85,10 @@ export async function startFakeEasScan(
         .find(({ request }) => isDeepStrictEqual(JSON.parse(recorded(`${request}.request.json`)), sent))?.response;
       if (page || sent.query === attestationPageQuery) {
         response.writeHead(200, { 'content-type': 'application/json' }).end(page ? cutOffWhereNeeded(recorded(`${page}.json`), sent) : emptyAttestationPage);
+        return;
+      }
+      if (sent.query === revocationPageQuery) {
+        response.writeHead(200, { 'content-type': 'application/json' }).end(noRevocations);
         return;
       }
       response.writeHead(400, { 'content-type': 'application/json' }).end('{"errors":[{"message":"not a recorded request"}]}');

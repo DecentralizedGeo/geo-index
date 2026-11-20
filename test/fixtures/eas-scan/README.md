@@ -29,6 +29,7 @@ Requests and responses recorded from live EAS Scan GraphQL endpoints, replayed b
 | `sepolia-0x5894dbce-after-second.json` | The page of 30 from the cursor at that second attestation, 2026-11-20: the last 22. |
 | `sepolia-0x585218e1-expiring.json` | The page of one sync asks Sepolia for on the schema `0x585218e1…` (`bytes32 investorId, bytes32[] instrumentIds, uint64[] instrumentExpiryTimestamps`), which the index does not hold, from the cursor `(1737992857, '')`, 2026-11-20: the attestation `0xc00fc2fb…`, whose `expirationTime` is 1775340000 and `revocationTime` 0. |
 | `sepolia-0x85500e80-revoked.json` | The page of one sync asks Sepolia for on the schema `0x85500e80…` (`bool gm`), which the index does not hold, from the cursor `(1681428231, '')`, 2026-11-20: the attestation `0x6d53e442…`, whose `revocationTime` is 1681428276 and `expirationTime` 0. |
+| `base-sepolia-revocations.json` | The first revocation page the sweep asks Base Sepolia for, on its 5 stored schemas, from `(1, '')`, 2026-11-20: an empty page, as no attestation on them is revoked. The fake answers every revocation-page request it has no recording for with it. |
 | `ink-sepolia-502.html` | The body `https://ink-sepolia.easscan.org/graphql` answered with HTTP 502, 2026-11-20 (a maintenance page). The fake answers with it, as 502, for a chain a test tells to `fail`. |
 
 Each `<name>.request.json` beside a response is the body that was sent for it. Every response file is the body exactly as received, except the arranged files and the built files below. To re-record, send the request body to the endpoint and save what comes back.
@@ -53,6 +54,17 @@ For an attestation too large for EAS Scan to return, `test/service/sync-oversize
 To serve a record whose `expiration_time` or `revocation_time` is set, `test/service/record.test.ts` has the fake answer Sepolia's first-page requests for two indexable schemas with `sepolia-0x585218e1-expiring.json` (for `0x509c17cf…`, `sepolia-0x509c17cf-page-1.request.json`) and `sepolia-0x85500e80-revoked.json` (for ProofMode `0xde87be8a…`, `sepolia-proofmode-page-1.request.json`), byte for byte. No attestation on an indexable schema has either time set: on 2026-11-20 none was found on the 15 reachable synced chains. Each attestation's data was written for its own schema, so it does not decode against the schema it is replayed as, and each is stored as an `undecodable_data` record; the test asserts only its times. Its content is not altered. A revoked attestation was chosen whose data holds nothing personal (a single `bool`).
 
 To sync a signed package from an endpoint whose chain its signed domain does not name (`chain_mismatch`, ADR 0005), `test/service/offchain.test.ts` has the fake answer Sepolia's requests for the ProofMode schema `0xde87be8a…` with `base-sepolia-proofmode-page-1.json` and `base-sepolia-proofmode-page-2.json`, byte for byte: the requests are the same on both chains, and Sepolia's schema page lists that schema too. No real mismatch is known: all 26 offchain packages on indexable schemas name their endpoint's chain ([offchain-verify](../../../docs/review/offchain-verify/result.ndjson)).
+
+## Built revocations
+
+**BUILT, not recorded** (decided by the user on #15, 2026-11-20, for the revocation sweep's tests only). No attestation on an indexable schema has been revoked: on 2026-11-20 none was found on the 15 reachable synced chains, and the same query form returns real revocations on Sepolia's non-indexable schema `0x3d1a1b62…`. Each of these responses reports revocations of real attestations on Base Sepolia's ProofMode schema `0xde87be8a…` (all revocable), from `base-sepolia-proofmode-page-1.json` and `-page-2.json`, with a `revocationTime` set by hand: every UID is real, every time is invented, after its attestation's `timeCreated` and before 2026-11-20. Each `.request.json` is the body the sweep sends, and was sent to `https://base-sepolia.easscan.org/graphql` on 2026-11-20, which answered each with an empty page.
+
+| File | Request | What it reports |
+|---|---|---|
+| `base-sepolia-revocations-one.json` | `base-sepolia-revocations.request.json`, from `(1, '')` | `0x7557cd0f…` revoked at 1795100000. |
+| `base-sepolia-revocations-overlap.json` | its own, from an hour (the sweep's overlap) before that, `(1795096400, '')` | As if EAS Scan indexed two revocations late: the offchain `0x52950aaf…` at 1795096400, exactly the overlap before the cursor, and `0x0efc0fd6…` at 1795100000, the cursor's own second, before `0x7557cd0f…` again. |
+| `base-sepolia-revocations-page-1.json` | `base-sepolia-revocations.request.json`, from `(1, '')` | All 30 attestations of `base-sepolia-proofmode-page-1.json`, in that order, revoked a minute apart from 1795000000: a full page. |
+| `base-sepolia-revocations-page-2.json` | its own, from the cursor at that page's last revocation, `(1795001740, 0x5a6219bc…)` | `0x91b09258…` revoked in that same second: a revocation across a page boundary. |
 
 ## Single attestations, for the engine tests
 
