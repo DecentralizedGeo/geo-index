@@ -3,6 +3,9 @@ import 'dart:typed_data';
 
 import 'package:blockchain_utils/blockchain_utils.dart';
 
+/// A schema: the three inputs that define it.
+typedef Schema = ({String schema, String resolver, bool revocable});
+
 /// What `classify-schema` returns.
 class ClassifySchemaResult {
   const ClassifySchemaResult({
@@ -25,18 +28,14 @@ class ClassifySchemaResult {
 }
 
 /// Classifies a schema by its field names (ADR 0004) and computes its UID.
-ClassifySchemaResult classifySchema(
-  String schema,
-  String resolver,
-  bool revocable,
-) {
-  final names = fieldNames(schema);
+ClassifySchemaResult classifySchema(Schema schema) {
+  final names = fieldNames(schema.schema);
   final indexable =
       names.contains('srs') &&
       names.contains('location') &&
       (names.contains('location_type') || names.contains('locationType'));
   return ClassifySchemaResult(
-    uid: schemaUid(schema, resolver, revocable),
+    uid: schemaUid(schema),
     indexable: indexable,
     generation: !indexable
         ? null
@@ -55,11 +54,11 @@ Set<String> fieldNames(String schema) => {
 
 /// The schema UID EAS computes:
 /// `keccak256(abi.encodePacked(schema, resolver, revocable))`.
-String schemaUid(String schema, String resolver, bool revocable) {
+String schemaUid(Schema schema) {
   final packed = Uint8List.fromList([
-    ...utf8.encode(schema),
-    ...BytesUtils.fromHexString(resolver.substring(2)),
-    if (revocable) 1 else 0,
+    ...utf8.encode(schema.schema),
+    ...BytesUtils.fromHexString(schema.resolver.substring(2)),
+    if (schema.revocable) 1 else 0,
   ]);
   return '0x${BytesUtils.toHexString(QuickCrypto.keccack256Hash(packed))}';
 }
