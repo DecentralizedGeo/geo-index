@@ -12,6 +12,8 @@ export interface ListQuery {
   datetime?: Interval;
   /** Keeps the records whose event time is within this interval. */
   event_time?: Interval;
+  /** Keeps the one record of this chain and UID, as an OGC feature id names it. */
+  id?: { chain_id: number; uid: string };
   limit: number;
   /** Where the page before ended, from its cursor. */
   after?: OrderKey;
@@ -154,6 +156,7 @@ export async function listRecords(pool: pg.Pool, query: ListQuery): Promise<List
       where.push(`${column} >= to_timestamp(${bind(interval.start)})`, `${column} <= to_timestamp(${bind(interval.end)})`);
     }
   }
+  if (query.id !== undefined) where.push(`r.chain_id = ${bind(query.id.chain_id)}`, `r.uid = ${bind(query.id.uid)}`);
   if (query.after !== undefined) {
     const { time, uid, chain_id } = query.after;
     where.push(`(r.time, r.uid, r.chain_id) < (to_timestamp(${bind(time)}), ${bind(uid)}, ${bind(chain_id)})`);

@@ -88,7 +88,8 @@ export async function startService(options: ServiceOptions = {}): Promise<Servic
       }
       const documented = document.paths?.[template]?.[method.toLowerCase()]?.responses?.[String(response.statusCode)];
       if (!documented) throw new Error(`${method} ${template} answered ${response.statusCode}, which its OpenAPI document does not list`);
-      const schema = documented.content?.['application/json']?.schema;
+      // The schema documented for the media type the response has.
+      const schema = documented.content?.[String(response.headers['content-type']).split(';')[0]]?.schema;
       if (schema && !ajv.validate(schema, body)) {
         throw new Error(`${method} ${template} ${response.statusCode} does not match its OpenAPI document: ${ajv.errorsText()}`);
       }

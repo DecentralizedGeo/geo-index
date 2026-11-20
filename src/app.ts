@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import swagger from '@fastify/swagger';
-import Fastify, { type FastifyError, type FastifyInstance, type FastifyReply } from 'fastify';
+import Fastify, { type FastifyError, type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { type ChainConfig, checkChainConfig, loadChains } from './chains.ts';
 import { createPool, migrate } from './db.ts';
 import { discoverSchemas } from './discovery.ts';
@@ -51,13 +51,19 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   app.setNotFoundHandler((_request, reply) => sendError(reply, 404, 'not_found', 'Not found.'));
   await app.register(swagger, {
     openapi: {
-      openapi: '3.1.0',
+      // 3.0, as OGC API Features' OpenAPI 3.0 conformance class asks.
+      openapi: '3.0.3',
       info: { title: 'geo-index', version: '0.1.0' },
       // Also the body of a 404 from a path the document does not list.
       components: { schemas: { ErrorBody: errorBody } },
     },
   });
-  app.get('/openapi.json', { schema: { hide: true } }, async () => app.swagger());
+  // The API definition, as OGC API Features' OpenAPI 3.0 conformance class serves it.
+  app.get(
+    '/openapi.json',
+    { schema: { response: { 200: { content: { [openApiType]: { schema: { type: 'object', additionalProperties: true } } } } } } },
+    async (_request, reply) => reply.type(`${openApiType};version=3.0`).send(app.swagger()),
+  );
 
   app.get('/health', { schema: { response: { 200: healthBody, 503: healthBody } } }, async (_request, reply) => {
     const [database, engine] = await Promise.all([
@@ -289,77 +295,13 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   // Lists records across every chain (design §10.1): mappable and not revoked by default, newest first.
   app.get(
     '/v1/record/list',
-    {
-      schema: {
-        querystring: {
-          type: 'object',
-          properties: {
-            chain: chainParam,
-            testnet: { type: 'boolean' },
-            schema: { type: 'string' },
-            attester: { type: 'string' },
-            recipient: { type: 'string' },
-            type: { type: 'string', enum: ['onchain', 'offchain'] },
-            source: { type: 'string', enum: ['eas_scan', 'geo_index'] },
-            signature_status: { type: 'string', enum: ['verified', 'failed', 'not_verified'] },
-            location_type: { type: 'string' },
-            /** Matches the version exactly as attested: `0.2` is not `0.2.0`. */
-            lp_version: { type: 'string' },
-            compliant: { type: 'boolean' },
-            /** No default. Lifts the `has_geometry` default when `has_geometry` is not given. */
-            location_valid: { type: 'boolean' },
-            /** An issue code: keeps the records carrying it. Lifts the `has_geometry` default when `has_geometry` is not given. */
-            issue: { type: 'string' },
-            /** `true` by default: `false` keeps the records with no geometry, and `any` lifts the default. */
-            has_geometry: { type: 'string', enum: ['true', 'false', 'any'] },
-            /** `false` by default: `true` keeps the revoked records, and `any` lifts the default. */
-            revoked: { type: 'string', enum: ['true', 'false', 'any'] },
-            /** Matches only records with a geometry. */
-            geometry_type: { type: 'string', enum: ['point', 'line', 'polygon'] },
-            /** `west,south,east,north` in degrees: keeps the records whose geometry intersects the box. */
-            bbox: { type: 'string', pattern: `^${decimal},${decimal},${decimal},${decimal}$` },
-            /** Attestation time: an RFC 3339 instant, or a range `start/end` with both ends included, either end `..` to leave it open. */
-            datetime: { type: 'string' },
-            /** Event time, as `datetime`. */
-            event_time: { type: 'string' },
-            limit: { type: 'integer', minimum: 1, maximum: 1000, default: 100 },
-            /** Opaque: the `next` link of the page before carries it. */
-            cursor: { type: 'string' },
-          },
-          /** `extras.<name>`: keeps the records whose extra field of that name has the value given. */
-          patternProperties: { '^extras\\.': { type: 'string' } },
-        },
-        response: { 200: featureCollectionBody, 400: errorBody, 500: errorBody },
-      },
-    },
+    { schema: { querystring: listQuerystring, response: { 200: featureCollectionBody, 400: errorBody, 500: errorBody } } },
     async (request, reply) => {
-      const { limit, cursor, bbox, datetime, event_time, ...filters } = request.query as {
-        limit: number;
-        cursor?: string;
-        bbox?: string;
-        datetime?: string;
-        event_time?: string;
-      } & ListQuery['filters'];
-      const after = cursor === undefined ? undefined : decodeCursor(cursor);
-      if (cursor !== undefined && after === undefined) return sendError(reply, 400, 'bad_request', 'This cursor is not one a next link gave.');
-      const intervals: Pick<ListQuery, IntervalFilter> = {};
-      for (const [name, value] of Object.entries({ datetime, event_time }) as [IntervalFilter, string | undefined][]) {
-        if (value === undefined) continue;
-        intervals[name] = parseInterval(value);
-        if (intervals[name] === undefined) return sendError(reply, 400, 'bad_request', `${name} is not an RFC 3339 instant or range.`);
-      }
-      const { features, next } = await listRecords(pool, {
-        filters,
-        bbox: bbox?.split(',').map(Number) as Bbox | undefined,
-        ...intervals,
-        limit,
-        after,
-      });
+      const query = readListQuery(request.query as ListParameters);
+      if (typeof query === 'string') return sendError(reply, 400, 'bad_request', query);
+      const { features, next } = await listRecords(pool, query);
       if (next === undefined) return { type: 'FeatureCollection', features, links: [] };
-      // The next page is the same query from the cursor, its other parameters as the caller sent them.
-      const search = new URLSearchParams(request.url.split('?')[1]);
-      search.set('cursor', next);
-      return { type: 'FeatureCollection', features, links: [{ rel: 'next', href: `/v1/record/list?${search}` }] };
+      return { type: 'FeatureCollection', features, links: [{ rel: 'next', href: nextHref(request, '/v1/record/list', next) }] };
     },
   );
   app.get(
@@ -406,6 +348,114 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const record = rows[0];
       const kinds = new Map(info.issues.map((kind) => [kind.code, kind]));
       return { ...record, issues: record.issues.map((issue: Issue) => ({ ...issue, ...kinds.get(issue.code) })) };
+    },
+  );
+
+  // OGC API Features Part 1 Core, with GeoJSON and OpenAPI 3.0 (design §10.1, ADR 0007). Links are absolute,
+  // from the request's own host, so that a GIS client can follow them as given.
+  const base = (request: FastifyRequest) => `${request.protocol}://${request.host}`;
+  app.get('/', { schema: { response: { 200: landingPageBody, 500: errorBody } } }, async (request) => ({
+    title: 'geo-index',
+    description: 'Location attestations from EAS, as OGC API Features.',
+    links: [
+      { rel: 'service-desc', type: `${openApiType};version=3.0`, href: `${base(request)}/openapi.json` },
+      { rel: 'conformance', type: 'application/json', href: `${base(request)}/conformance` },
+      { rel: 'data', type: 'application/json', href: `${base(request)}/collections` },
+    ],
+  }));
+  app.get('/conformance', { schema: { response: { 200: conformanceBody, 500: errorBody } } }, async () => ({
+    conformsTo: ['core', 'geojson', 'oas30'].map((name) => `http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/${name}`),
+  }));
+  /** Whether a collection has this id: `all`, or the UID, as stored, of a schema the index holds a record of. */
+  const isCollection = async (id: string) =>
+    id === 'all' || (await pool.query('SELECT FROM records WHERE schema_uid = $1 LIMIT 1', [id])).rowCount === 1;
+  /** A collection as both collection routes describe it. */
+  const collection = (request: FastifyRequest, id: string) => ({
+    id,
+    links: [
+      { rel: 'self', type: 'application/json', href: `${base(request)}/collections/${id}` },
+      { rel: 'items', type: geoJsonType, href: `${base(request)}/collections/${id}/items` },
+    ],
+  });
+  app.get('/collections', { schema: { response: { 200: collectionsBody, 500: errorBody } } }, async (request) => {
+    // A schema is a collection while the index holds a record of it, on any chain.
+    const { rows } = await pool.query('SELECT DISTINCT schema_uid FROM records ORDER BY schema_uid');
+    return {
+      links: [{ rel: 'self', type: 'application/json', href: `${base(request)}/collections` }],
+      collections: ['all', ...rows.map((row) => row.schema_uid)].map((id) => collection(request, id)),
+    };
+  });
+  app.get(
+    '/collections/:collectionId',
+    {
+      schema: {
+        params: { type: 'object', required: ['collectionId'], properties: { collectionId: { type: 'string' } } },
+        response: { 200: collectionBody, 404: errorBody, 500: errorBody },
+      },
+    },
+    async (request, reply) => {
+      const { collectionId } = request.params as { collectionId: string };
+      if (!(await isCollection(collectionId))) return sendError(reply, 404, 'not_found', 'No collection has this id.');
+      return collection(request, collectionId);
+    },
+  );
+  // The same list query as the REST list route (design §10.2), a schema's collection keeping that schema's records.
+  app.get(
+    '/collections/:collectionId/items',
+    {
+      schema: {
+        params: { type: 'object', required: ['collectionId'], properties: { collectionId: { type: 'string' } } },
+        querystring: itemsQuerystring,
+        response: { 200: { content: { [geoJsonType]: { schema: itemsBody } } }, 400: errorBody, 404: errorBody, 500: errorBody },
+      },
+    },
+    async (request, reply) => {
+      const { collectionId } = request.params as { collectionId: string };
+      if (!(await isCollection(collectionId))) return sendError(reply, 404, 'not_found', 'No collection has this id.');
+      const parameters = request.query as ListParameters;
+      const query = readListQuery({ ...parameters, limit: Math.min(parameters.limit, listQuerystring.properties.limit.maximum) });
+      if (typeof query === 'string') return sendError(reply, 400, 'bad_request', query);
+      if (collectionId !== 'all') query.filters.schema = collectionId;
+      const { features, next } = await listRecords(pool, query);
+      const links = [{ rel: 'self', type: geoJsonType, href: `${base(request)}${request.url}` }];
+      if (next !== undefined) {
+        links.push({ rel: 'next', type: geoJsonType, href: base(request) + nextHref(request, `/collections/${collectionId}/items`, next) });
+      }
+      return reply.type(geoJsonType).send({ type: 'FeatureCollection', features, links });
+    },
+  );
+  // One record by its feature id, `{chainId}:{uid}` (design §10.1), whether or not it is mappable or revoked.
+  app.get(
+    '/collections/:collectionId/items/:featureId',
+    {
+      schema: {
+        params: {
+          type: 'object',
+          required: ['collectionId', 'featureId'],
+          properties: { collectionId: { type: 'string' }, featureId: { type: 'string' } },
+        },
+        response: { 200: { content: { [geoJsonType]: { schema: itemBody } } }, 404: errorBody, 500: errorBody },
+      },
+    },
+    async (request, reply) => {
+      const { collectionId, featureId } = request.params as { collectionId: string; featureId: string };
+      if (!(await isCollection(collectionId))) return sendError(reply, 404, 'not_found', 'No collection has this id.');
+      const id = /^(\d{1,15}):(0x[0-9a-fA-F]{64})$/.exec(featureId);
+      const filters: ListQuery['filters'] = { has_geometry: 'any', revoked: 'any' };
+      if (collectionId !== 'all') filters.schema = collectionId;
+      const [record] = id === null
+        ? []
+        // UIDs are stored as EAS Scan writes them, in lowercase hex.
+        : (await listRecords(pool, { filters, id: { chain_id: Number(id[1]), uid: id[2].toLowerCase() }, limit: 1 })).features;
+      if (record === undefined) return sendError(reply, 404, 'not_found', 'This collection has no record with this feature id.');
+      const collectionHref = `${base(request)}/collections/${collectionId}`;
+      return reply.type(geoJsonType).send({
+        ...record,
+        links: [
+          { rel: 'self', type: geoJsonType, href: `${collectionHref}/items/${featureId}` },
+          { rel: 'collection', type: 'application/json', href: collectionHref },
+        ],
+      });
     },
   );
 
@@ -614,6 +664,88 @@ const recordBody = {
   },
 };
 
+/** The parameters of a list query (design §10.1), as the REST list route and the OGC items route both take them. */
+const listQuerystring = {
+  type: 'object' as const,
+  properties: {
+    chain: chainParam,
+    testnet: { type: 'boolean' },
+    schema: { type: 'string' },
+    attester: { type: 'string' },
+    recipient: { type: 'string' },
+    type: { type: 'string', enum: ['onchain', 'offchain'] },
+    source: { type: 'string', enum: ['eas_scan', 'geo_index'] },
+    signature_status: { type: 'string', enum: ['verified', 'failed', 'not_verified'] },
+    location_type: { type: 'string' },
+    /** Matches the version exactly as attested: `0.2` is not `0.2.0`. */
+    lp_version: { type: 'string' },
+    compliant: { type: 'boolean' },
+    /** No default. Lifts the `has_geometry` default when `has_geometry` is not given. */
+    location_valid: { type: 'boolean' },
+    /** An issue code: keeps the records carrying it. Lifts the `has_geometry` default when `has_geometry` is not given. */
+    issue: { type: 'string' },
+    /** `true` by default: `false` keeps the records with no geometry, and `any` lifts the default. */
+    has_geometry: { type: 'string', enum: ['true', 'false', 'any'] },
+    /** `false` by default: `true` keeps the revoked records, and `any` lifts the default. */
+    revoked: { type: 'string', enum: ['true', 'false', 'any'] },
+    /** Matches only records with a geometry. */
+    geometry_type: { type: 'string', enum: ['point', 'line', 'polygon'] },
+    /** `west,south,east,north` in degrees: keeps the records whose geometry intersects the box. */
+    bbox: { type: 'string', pattern: `^${decimal},${decimal},${decimal},${decimal}$` },
+    /** Attestation time: an RFC 3339 instant, or a range `start/end` with both ends included, either end `..` to leave it open. */
+    datetime: { type: 'string' },
+    /** Event time, as `datetime`. */
+    event_time: { type: 'string' },
+    limit: { type: 'integer', minimum: 1, maximum: 1000, default: 100 },
+    /** Opaque: the `next` link of the page before carries it. */
+    cursor: { type: 'string' },
+  },
+  /** `extras.<name>`: keeps the records whose extra field of that name has the value given. */
+  patternProperties: { '^extras\\.': { type: 'string' } },
+};
+
+/**
+ * The parameters of an OGC items request: a list query's, except that a limit over the maximum is taken as the
+ * maximum, not refused, as Part 1 Core asks.
+ */
+const itemsQuerystring = {
+  ...listQuerystring,
+  properties: {
+    ...listQuerystring.properties,
+    /** As on the REST list, or `west,south,min height,east,north,max height`, whose heights are ignored. */
+    bbox: { type: 'string', pattern: `^${decimal},${decimal},${decimal},${decimal}(?:,${decimal},${decimal})?$` },
+    limit: { type: 'integer', minimum: 1, default: 100, description: 'At most 1000: a greater limit is taken as 1000.' },
+  },
+  // Any other parameter is refused (Part 1 Core, /req/core/query-param-unknown).
+  propertyNames: { anyOf: [{ enum: Object.keys(listQuerystring.properties) }, { pattern: '^extras\\.' }] },
+};
+
+/** A list query's parameters, as the route schema reads them. */
+type ListParameters = { limit: number; cursor?: string; bbox?: string; datetime?: string; event_time?: string } & ListQuery['filters'];
+
+/** Reads a list query's parameters into the query layer's form, or gives the message of the 400 for a value it refuses. */
+function readListQuery({ limit, cursor, bbox, datetime, event_time, ...filters }: ListParameters): ListQuery | string {
+  const after = cursor === undefined ? undefined : decodeCursor(cursor);
+  if (cursor !== undefined && after === undefined) return 'This cursor is not one a next link gave.';
+  const intervals: Pick<ListQuery, IntervalFilter> = {};
+  for (const [name, value] of Object.entries({ datetime, event_time }) as [IntervalFilter, string | undefined][]) {
+    if (value === undefined) continue;
+    intervals[name] = parseInterval(value);
+    if (intervals[name] === undefined) return `${name} is not an RFC 3339 instant or range.`;
+  }
+  const box = bbox?.split(',').map(Number);
+  // A box of six numbers holds heights, which no geometry has: its horizontal box is the first two and the fourth and fifth.
+  const horizontal = box?.length === 6 ? [box[0], box[1], box[3], box[4]] : box;
+  return { filters, bbox: horizontal as Bbox | undefined, ...intervals, limit, after };
+}
+
+/** A list's next page: the same query from the cursor, its other parameters as the caller sent them. */
+function nextHref(request: FastifyRequest, path: string, cursor: string): string {
+  const search = new URLSearchParams(request.url.split('?')[1]);
+  search.set('cursor', cursor);
+  return `${path}?${search}`;
+}
+
 /** A record as a list shows it: a GeoJSON feature whose id is `{chainId}:{uid}` (design §10.1). */
 const featureBody = {
   type: 'object' as const,
@@ -664,6 +796,63 @@ const featureCollectionBody = {
       },
     },
   },
+};
+
+const openApiType = 'application/vnd.oai.openapi+json';
+const geoJsonType = 'application/geo+json';
+
+/** An OGC API link: its relation to the document it is in, its media type and its absolute URL. */
+const linkBody = {
+  type: 'object' as const,
+  required: ['rel', 'type', 'href'],
+  additionalProperties: false,
+  properties: { rel: { type: 'string' as const }, type: { type: 'string' as const }, href: { type: 'string' as const } },
+};
+const linksBody = { type: 'array' as const, items: linkBody };
+
+/** The OGC API landing page. */
+const landingPageBody = {
+  type: 'object' as const,
+  required: ['title', 'description', 'links'],
+  additionalProperties: false,
+  properties: { title: { type: 'string' as const }, description: { type: 'string' as const }, links: linksBody },
+};
+
+/** The OGC API conformance declaration: the URI of each conformance class the service implements. */
+const conformanceBody = {
+  type: 'object' as const,
+  required: ['conformsTo'],
+  additionalProperties: false,
+  properties: { conformsTo: { type: 'array' as const, items: { type: 'string' as const } } },
+};
+
+/** An OGC API collection: `all`, or a schema by its UID (design §10.1). */
+const collectionBody = {
+  type: 'object' as const,
+  required: ['id', 'links'],
+  additionalProperties: false,
+  properties: { id: { type: 'string' as const }, links: linksBody },
+};
+
+/** The OGC API collections. */
+const collectionsBody = {
+  type: 'object' as const,
+  required: ['links', 'collections'],
+  additionalProperties: false,
+  properties: { links: linksBody, collections: { type: 'array' as const, items: collectionBody } },
+};
+
+/** A page of an OGC API collection's items. */
+const itemsBody = {
+  ...featureCollectionBody,
+  properties: { ...featureCollectionBody.properties, links: linksBody },
+};
+
+/** One record of an OGC API collection, linking to itself and its collection. */
+const itemBody = {
+  ...featureBody,
+  required: [...featureBody.required, 'links'],
+  properties: { ...featureBody.properties, links: linksBody },
 };
 
 /** Whether an Authorization header carries the secret, compared in constant time. */
