@@ -1,0 +1,78 @@
+// The seam B harness: the service with a fresh database on the compose PostGIS,
+// the real engine binary, and every response checked against the service's own
+// OpenAPI document.
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { Ajv } from 'ajv';
+import pg from 'pg';
+import { buildApp } from '../../src/app.ts';
+import type { ChainConfig } from '../../src/chains.ts';
+import { engineBinary } from './engine.ts';
+
+const server = `postgres://geo_index:geo_index@127.0.0.1:${process.env.DB_PORT ?? '5432'}`;
+
+/** The real chain config file. */
+export const configuredChains: ChainConfig[] = JSON.parse(readFileSync(new URL('../../config/chains.json', import.meta.url), 'utf8'));
+
+export interface ServiceOptions {
+  adminToken?: string;
+  /** Replaces each synced chain's EAS Scan URL, as a fake EAS Scan server does. */
+  easScanUrl?: (chain: ChainConfig) => string;
+}
+
+export interface Response {
+  status: number;
+  body: unknown;
+}
+
+export interface Service {
+  /** Calls a route by its OpenAPI path template and checks the response against the document. */
+  request(method: 'GET' | 'POST', template: string, options?: { params?: Record<string, string>; headers?: Record<string, string> }): Promise<Response>;
+  close(): Promise<void>;
+}
+
+export async function startService(options: ServiceOptions = {}): Promise<Service> {
+  const database = `geo_index_test_${randomUUID().replaceAll('-', '')}`;
+  await admin(`CREATE DATABASE ${database}`);
+
+  const { easScanUrl } = options;
+  const app = await buildApp({
+    databaseUrl: `${server}/${database}`,
+    enginePath: engineBinary,
+    adminToken: options.adminToken,
+    chains: configuredChains.map((chain) => (easScanUrl && chain.eas_scan_url ? { ...chain, eas_scan_url: easScanUrl(chain) } : chain)),
+  });
+
+  const document = (await app.inject({ method: 'GET', url: '/openapi.json' })).json();
+  const ajv = new Ajv({ strict: false });
+
+  return {
+    async request(method, template, { params = {}, headers = {} } = {}) {
+      const url = template.replace(/\{(\w+)\}/g, (_, name: string) => encodeURIComponent(params[name] ?? ''));
+      const response = await app.inject({ method, url, headers });
+      const body = response.body === '' ? undefined : response.json();
+      const documented = document.paths?.[template]?.[method.toLowerCase()]?.responses?.[String(response.statusCode)];
+      if (!documented) throw new Error(`${method} ${template} answered ${response.statusCode}, which its OpenAPI document does not list`);
+      const schema = documented.content?.['application/json']?.schema;
+      if (schema && !ajv.validate(schema, body)) {
+        throw new Error(`${method} ${template} ${response.statusCode} does not match its OpenAPI document: ${ajv.errorsText()}`);
+      }
+      if (!schema && body !== undefined) throw new Error(`${method} ${template} ${response.statusCode} has a body its OpenAPI document does not describe`);
+      return { status: response.statusCode, body };
+    },
+    async close() {
+      await app.close();
+      await admin(`DROP DATABASE ${database} WITH (FORCE)`);
+    },
+  };
+}
+
+async function admin(sql: string): Promise<void> {
+  const client = new pg.Client({ connectionString: `${server}/geo_index` });
+  await client.connect();
+  try {
+    await client.query(sql);
+  } finally {
+    await client.end();
+  }
+}
