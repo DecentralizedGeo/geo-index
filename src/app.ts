@@ -222,7 +222,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
           `SELECT uid, chain_id, schema_uid, type, source, attester, recipient,
              extract(epoch FROM time)::bigint AS time, extract(epoch FROM expiration_time)::bigint AS expiration_time,
              extract(epoch FROM revocation_time)::bigint AS revocation_time, ref_uid, revocable, tx_hash,
-             lp_version, srs, location_type, location, event_timestamp, extract(epoch FROM event_time)::bigint AS event_time,
+             lp_version, srs, location_type, location, event_timestamp,
+             -- float8, as on the chain list: the serializer does not coerce a bigint's string to a nullable integer.
+             extract(epoch FROM event_time)::bigint::float8 AS event_time,
              extras, ST_AsGeoJSON(geom, 15)::json AS geometry, data_hex,
              signed_package, signature_status, location_valid, compliant, issues, source_srid, engine_version, rules_version
            FROM records WHERE uid = $1 AND ($2::bigint IS NULL OR chain_id = $2) ORDER BY chain_id`,
@@ -242,12 +244,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       }
       const record = rows[0];
       const kinds = new Map(info.issues.map((kind) => [kind.code, kind]));
-      return {
-        ...record,
-        // pg reads a bigint as a string, which the serializer turns to an integer only where null is not allowed.
-        event_time: record.event_time === null ? null : Number(record.event_time),
-        issues: record.issues.map((issue: Issue) => ({ ...issue, ...kinds.get(issue.code) })),
-      };
+      return { ...record, issues: record.issues.map((issue: Issue) => ({ ...issue, ...kinds.get(issue.code) })) };
     },
   );
 
