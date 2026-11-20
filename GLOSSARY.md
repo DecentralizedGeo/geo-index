@@ -99,7 +99,7 @@ The closed list of spatial reference systems the index can derive a geometry fro
 _Avoid_: closed list, supported list (unqualified)
 
 **Resolves**:
-Said of an SRS that the index can map to a system on the supported SRS list. `gps` and `WGS84` resolve, although they are not identifiers.
+Said of an SRS that the index can map to a system on the supported SRS list. `gps` and `WGS84` resolve, although they are not identifiers. Resolving a shorthand code such as `EPSG:4326` is how the index normalizes it internally.
 
 **Unsupported SRS**:
 An SRS that does not resolve. The index derives no geometry from coordinates written under one. It does not affect an `h3` or `geohash` location, which gets its geometry regardless. The record can still be location-valid and compliant.
@@ -110,7 +110,7 @@ An unsupported SRS from which no EPSG code or CRS84 form can be taken, such as f
 _Avoid_: unresolved
 
 **Geometry**:
-The shape the index derives from a record's location, in CRS84 (on the WGS84 globe, longitude first) whatever the SRS. It is the form the index stores and serves. A spatial query works from the geometry, never from the attested location under its SRS; a query that needs metres converts the geometry for that query. A record has one geometry or none.
+The shape the index derives from a record's location, in CRS84 (on the WGS84 globe, longitude first) whatever the SRS. It is the form the index stores and serves. Its kind is a point, a line or a polygon. A spatial query works from the geometry, never from the attested location under its SRS; a query that needs metres converts the geometry for that query. A record has one geometry or none.
 _Avoid_: location (for the derived shape)
 
 **Location-valid**:
@@ -130,11 +130,11 @@ One of the two judgements the index records about a record: location-valid and c
 _Avoid_: flag for other true-or-false facts, such as testnet or revocable
 
 **Version**:
-The attested value of a record's `lp_version` base field (a 0.1 schema's `specVersion`, read under the same name), naming the spec version the attestation claims. A record is judged for compliance against the version it claims. The rule set lists the versions it can judge, 0.1 and 0.2.0 today, each with a reference to the JSON Schema the spec publishes for that version. A version it does not list is unknown. A record claiming one is not compliant until the rule set adds that version and the record is reprocessed.
+The attested value of a record's `lp_version` base field (a 0.1 schema's `specVersion`, read under the same name), naming the spec version the attestation claims. A record is judged for compliance against the version it claims. The rule set lists the versions it can judge, 0.1 and 0.2.0 today, each written as `major.minor` or `major.minor.patch`. A version it does not list is unknown. A record claiming one is not compliant until the rule set adds that version and the record is reprocessed.
 _Avoid_: generation (that word is for schemas), invalid version
 
 **Location type registry**:
-The spec's list of location types, which can differ between spec versions. A location type is compliant only if it is in the registry of the record's claimed version; the rule set counts `coordinate-decimal+lat-lon` as in the 0.2.0 registry ahead of the spec change.
+The spec's list of location types, which can differ between spec versions. A location type is compliant only if it is in the registry of the record's claimed version; the rule set also counts bare `geojson`, `point`, `line`, `polygon` and `coordinate-decimal+lat-lon` as in it, for 0.1 and 0.2.0. The suffix in `geojson-point`, `geojson-line` and `geojson-polygon` labels the geometry kind, and `point`, `line` and `polygon` hold GeoJSON of that kind; each must hold the kind it names.
 
 **Raw data**:
 A record's attestation data exactly as the index received it, ABI-encoded, before decoding. An offchain record also keeps its signed package. Both are kept so that anyone can re-verify the record.
