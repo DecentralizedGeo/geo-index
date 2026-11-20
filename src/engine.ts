@@ -19,16 +19,37 @@ export interface IssueKind {
   affects: 'location_valid' | 'compliant' | 'none';
 }
 
+/** The input of `classify-schema`: a schema's three defining inputs. */
+export interface ClassifySchemaInput {
+  schema: string;
+  resolver: string;
+  revocable: boolean;
+}
+
+/** What `classify-schema` returns. */
+export interface ClassifySchemaResult {
+  uid: string;
+  indexable: boolean;
+  generation: 'legacy' | '0.1' | '0.2' | null;
+}
+
 type Response = { id: string; ok: true; result: unknown } | { id: string; ok: false; error: { code: string; message: string } };
 
 /**
  * Starts a fresh engine for one batch, asks it for `info`, then sends the batch,
  * and matches each response to its request by `id`.
  */
-export async function classifySchemas(binary: string, inputs: unknown[]): Promise<{ info: InfoResult }> {
+export async function classifySchemas(
+  binary: string,
+  inputs: ClassifySchemaInput[],
+): Promise<{ info: InfoResult; results: ClassifySchemaResult[] }> {
   const child = spawn(binary, [], { stdio: ['pipe', 'pipe', 'inherit'] });
   const closed = once(child, 'close');
-  child.stdin.end(`${JSON.stringify({ id: 'info', cmd: 'info', input: {} })}\n`);
+  const requests = [
+    { id: 'info', cmd: 'info', input: {} },
+    ...inputs.map((input, i) => ({ id: String(i), cmd: 'classify-schema', input })),
+  ];
+  child.stdin.end(requests.map((request) => `${JSON.stringify(request)}\n`).join(''));
 
   const responses = new Map<string, Response>();
   for await (const line of createInterface({ input: child.stdout })) {
@@ -39,7 +60,11 @@ export async function classifySchemas(binary: string, inputs: unknown[]): Promis
 
   const result = (id: string): unknown => {
     const response = responses.get(id);
-    return response?.ok ? response.result : undefined;
+    if (response && !response.ok) throw new Error(`engine refused request ${id}: ${response.error.code} ${response.error.message}`);
+    return response?.result;
   };
-  return { info: result('info') as InfoResult };
+  return {
+    info: result('info') as InfoResult,
+    results: inputs.map((_, i) => result(String(i)) as ClassifySchemaResult),
+  };
 }

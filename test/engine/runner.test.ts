@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { classifySchemas } from '../../src/engine.ts';
+import { type ClassifySchemaInput, classifySchemas } from '../../src/engine.ts';
 import { engineBinary } from '../support/engine.ts';
 
 test('the compiled engine answers info with the spec versions and the issue lookup table', async () => {
@@ -9,4 +9,33 @@ test('the compiled engine answers info with the spec versions and the issue look
   expect(info.issues).toContainEqual({ code: 'engine_error', message: 'The engine faulted on the item.', affects: 'location_valid' });
   expect(typeof info.engineVersion).toBe('string');
   expect(typeof info.rulesVersion).toBe('string');
+});
+
+test('the compiled engine classifies each schema of a batch and computes its UID', async () => {
+  // The ProofMode schema and a legacy one, as Sepolia's EAS Scan returns them.
+  const { results } = await classifySchemas(engineBinary, [
+    {
+      schema:
+        'string lp_version,string srs,string location_type,string location,uint256 event_timestamp,string recipe_type,string recipe_payload,string media_type,string media_data,string memo',
+      resolver: '0x0000000000000000000000000000000000000000',
+      revocable: true,
+    },
+    {
+      schema:
+        'uint256 eventTimestamp,string srs,string locationType,string location,string[] recipeType,bytes[] recipePayload,string[] mediaType,string[] mediaData,string memo',
+      resolver: '0x0000000000000000000000000000000000000000',
+      revocable: true,
+    },
+  ]);
+
+  expect(results).toEqual([
+    { uid: '0xde87be8a0b537bf996e1a623a3f98aaa51aad3b3362b56c3fac10fd81582ba81', indexable: true, generation: '0.2' },
+    { uid: '0xba4171c92572b1e4f241d044c32cdf083be9fd946b8766977558ca6378c824e2', indexable: true, generation: 'legacy' },
+  ]);
+});
+
+test('a request the engine refuses rejects the batch with the engine error code', async () => {
+  const unreadable = { resolver: '0x0000000000000000000000000000000000000000', revocable: true } as unknown as ClassifySchemaInput;
+
+  await expect(classifySchemas(engineBinary, [unreadable])).rejects.toThrow('LP_BAD_REQUEST');
 });
