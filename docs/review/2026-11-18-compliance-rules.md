@@ -64,6 +64,8 @@ Spec 0.1 contradicts itself on three of the four fields, so this table lists eac
 
 ### 1.3 Legacy Astral (generation `legacy`)
 
+> **Superseded in part (2026-11-20).** Since [ADR 0010](../adr/0010-both-passes-run-every-check-location-pass-first.md), pass 1 no longer stops at `missing_base_field` or `unknown_lp_version`: every check runs, and a record with no listed version is checked against every listed version (design 7.3). Where this review says pass 1 "stops", read it as of 2026-11-18.
+
 No version field. Never compliant (user decision; design 7.3). No rule table is needed: pass 1 stops at `missing_base_field`, and a legacy record is location-valid whenever its location parses.
 
 ---
