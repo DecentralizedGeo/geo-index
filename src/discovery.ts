@@ -15,12 +15,12 @@ export async function discoverSchemas(pool: pg.Pool, enginePath: string): Promis
     const page = await fetchSchemaPage(chain.eas_scan_url);
     const { results } = await classifySchemas(enginePath, page);
     for (const [i, schema] of page.entries()) {
-      const { uid, indexable, generation } = results[i];
+      const { uid, indexable, generation, problems } = results[i];
       if (!indexable) continue;
       await pool.query(
-        `INSERT INTO schemas (uid, schema_string, resolver, revocable, indexable, generation, origin)
-         VALUES ($1, $2, $3, $4, true, $5, 'eas_scan') ON CONFLICT (uid) DO NOTHING`,
-        [uid, schema.schema, schema.resolver, schema.revocable, generation],
+        `INSERT INTO schemas (uid, schema_string, resolver, revocable, indexable, generation, problems, origin)
+         VALUES ($1, $2, $3, $4, true, $5, $6, 'eas_scan') ON CONFLICT (uid) DO NOTHING`,
+        [uid, schema.schema, schema.resolver, schema.revocable, generation, JSON.stringify(problems)],
       );
       await pool.query('INSERT INTO schema_chains (chain_id, uid) VALUES ($1, $2) ON CONFLICT DO NOTHING', [chain.chain_id, uid]);
     }

@@ -127,6 +127,7 @@ const fixtures = [
   'base-sepolia-v0.2-polygon.json',
   'base-legacy-undecodable-short.json',
   'base-sepolia-legacy-undecodable.json',
+  'sepolia-v0.1-stray-spaces.json',
 ];
 
 void main() {
@@ -322,6 +323,34 @@ void main() {
         });
       });
     }
+
+    test('a schema string with stray spaces after its commas decodes', () {
+      // Expected values decoded independently with viem.
+      final result = process(recordedItem('sepolia-v0.1-stray-spaces.json'));
+
+      expect(
+        result['base'],
+        allOf(
+          containsPair('srs', 'EPSG:4326'),
+          containsPair('location_type', 'decimalDegrees'),
+          containsPair('location', '40.7128,-74.0060'),
+        ),
+      );
+      expect(
+        result['extras'],
+        allOf(
+          containsPair('eventTimestamp', '1692112120'),
+          containsPair('memo', ''),
+          containsPair('recipeType', 'ProofMode'),
+          containsPair('recipePayload', [
+            'ProofMode',
+            'QmExampleCIDOfTheZipFile',
+          ]),
+          containsPair('mediaData', 'QmExampleCIDOfTheZipFile'),
+          containsPair('mediaType', 'application/zip'),
+        ),
+      );
+    });
 
     test('a recorded attestation\'s data cut short, so that a string offset '
         'points past its end, gives undecodable_data', () {

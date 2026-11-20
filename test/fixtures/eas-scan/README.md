@@ -54,3 +54,4 @@ Each is the answer to `<name>.request.json`, which asks one endpoint for one att
 | `base-sepolia-v0.2-polygon.json` | `base-sepolia.easscan.org` | `lp_version` `0.2`, `EPSG:4326`, `polygon`. |
 | `base-legacy-undecodable-short.json` | `base.easscan.org` | A legacy attestation whose data is two bytes, `0x835f`: it does not decode ([rules-vs-data](../../../docs/review/rules-vs-data/undecoded.out)). |
 | `base-sepolia-legacy-undecodable.json` | `base-sepolia.easscan.org` | A legacy attestation whose 384 bytes of data were written for another schema: it does not decode. The same attestation is on `base-sepolia-legacy-page-2.json`. |
+| `sepolia-v0.1-stray-spaces.json` | `sepolia.easscan.org` | An attestation on the 0.1 schema `0xcb0405c0…`, whose string has a space after each comma: `uint8 specVersion` 1, `EPSG:4326`, `decimalDegrees`, a text pair. Recorded 2026-11-20. |

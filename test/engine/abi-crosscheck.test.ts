@@ -16,6 +16,7 @@ const fixtures = [
   'base-sepolia-v0.2-polygon.json',
   'base-legacy-undecodable-short.json',
   'base-sepolia-legacy-undecodable.json',
+  'sepolia-v0.1-stray-spaces.json',
 ];
 
 function item(name: string): { schema: string; data: `0x${string}` } {
@@ -33,8 +34,9 @@ function viemDecode({ schema, data }: { schema: string; data: `0x${string}` }): 
   } catch {
     return null;
   }
+  // viem gives an integer of up to 48 bits as a number and a wider one as a bigint; the engine writes both as decimal strings.
   const jsonSafe = (value: unknown): unknown =>
-    typeof value === 'bigint' ? value.toString() : Array.isArray(value) ? value.map(jsonSafe) : value;
+    typeof value === 'bigint' || typeof value === 'number' ? value.toString() : Array.isArray(value) ? value.map(jsonSafe) : value;
   return Object.fromEntries(parameters.map((parameter, i) => [parameter.name, jsonSafe(values[i])]));
 }
 

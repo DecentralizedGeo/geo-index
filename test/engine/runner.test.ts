@@ -2,7 +2,7 @@ import { copyFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { classifySchemas, processAttestations, type Schema } from '../../src/engine.ts';
+import { type ClassifySchemaResult, classifySchemas, processAttestations, type Schema } from '../../src/engine.ts';
 import { engineBinary } from '../support/engine.ts';
 import { recorded } from '../support/fake-eas-scan.ts';
 
@@ -44,9 +44,21 @@ test('the compiled engine classifies each schema of a batch and computes its UID
     },
   ]);
 
-  expect(results).toEqual([
-    { uid: '0xde87be8a0b537bf996e1a623a3f98aaa51aad3b3362b56c3fac10fd81582ba81', indexable: true, generation: '0.2' },
-    { uid: '0xba4171c92572b1e4f241d044c32cdf083be9fd946b8766977558ca6378c824e2', indexable: true, generation: 'legacy' },
+  expect(results).toEqual<ClassifySchemaResult[]>([
+    {
+      uid: '0xde87be8a0b537bf996e1a623a3f98aaa51aad3b3362b56c3fac10fd81582ba81',
+      indexable: true,
+      generation: '0.2',
+      fieldMap: { lp_version: 'lp_version', srs: 'srs', location_type: 'location_type', location: 'location', event_timestamp: 'event_timestamp' },
+      problems: [],
+    },
+    {
+      uid: '0xba4171c92572b1e4f241d044c32cdf083be9fd946b8766977558ca6378c824e2',
+      indexable: true,
+      generation: 'legacy',
+      fieldMap: { srs: 'srs', location_type: 'locationType', location: 'location', event_timestamp: 'eventTimestamp' },
+      problems: [],
+    },
   ]);
 });
 

@@ -32,6 +32,10 @@ export interface ClassifySchemaResult {
   uid: string;
   indexable: boolean;
   generation: 'legacy' | '0.1' | '0.2' | null;
+  /** From each base field's current name, and `event_timestamp`, to the schema's own name for it, for each one the schema has. */
+  fieldMap: Partial<Record<'lp_version' | 'srs' | 'location_type' | 'location' | 'event_timestamp', string>>;
+  /** The schema's problem codes. */
+  problems: string[];
 }
 
 /** A `process` item: an attestation's data, ABI hex or an offchain attestation's signed package, and its schema string. */
