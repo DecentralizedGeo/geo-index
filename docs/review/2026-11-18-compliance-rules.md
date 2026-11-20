@@ -275,11 +275,11 @@ All 22 attestations on 0.1-generation schemas are on Sepolia, and every one has 
 
 **V4. Which location types are compliant under 0.1?** **Rec.:** the registry's identifiers in S01 Location types, matched exactly (D23): `coordinate-decimal`, `coordinate-decimal+lon-lat`, `geojson`, `geojson-point`, `h3`, `geohash`, `wkt`, `address`, `scaledCoordinates`. Not compliant: the schema enum's dotted names, the proposed `lp.*.v1` names and custom types.
 
-> **Answered:** as recommended. Accepted by the user on 2026-11-19.
+> **Answered:** as recommended, then amended by the user the same day after the 0.1 overview (`docs/location-protocol-spec.md`) was read: `coordinate-decimal+lat-lon`, which the overview names, is compliant; bare `coordinate-decimal` is not, because the two 0.1 pages disagree on its order (V5). The compliant set is `coordinate-decimal+lon-lat`, `coordinate-decimal+lat-lon`, `geojson`, `geojson-point`, `h3`, `geohash`, `wkt`, `address` and `scaledCoordinates`.
 
 **V5. What form must a `coordinate-decimal` location take?** (a) A text pair, as S01 Location types' example writes it. (b) JSON text of a two-number array, as S01 Schemas describes. (c) Either. **Rec.: (c).** Bare `coordinate-decimal` is latitude first and `+lon-lat` is longitude first (S01 Location types); both are range-checked like D16. D12 does not apply to the text pair.
 
-> **Answered:** (c). Accepted by the user on 2026-11-19.
+> **Answered:** (c), for `coordinate-decimal+lon-lat` and `coordinate-decimal+lat-lon`, each read in the order its name gives. Amended by the user on 2026-11-19: S01 Location types says bare `coordinate-decimal` is latitude first, and the overview says its preferred order is longitude first, so bare `coordinate-decimal` is not compliant under 0.1 (`location_type_not_in_registry`). Pass 2 reads it like any text pair, with a geometry only when the numbers prove the order.
 
 **V6. Which GeoJSON geometries are compliant under 0.1?** **Rec.: a Point only**, for both `geojson` and `geojson-point`, by V2: S01 Schemas narrows the text without contradicting a MUST. The value is JSON text in the string field. A bare `geojson` Polygon stays location-valid but is not compliant under 0.1.
 
@@ -287,7 +287,7 @@ All 22 attestations on 0.1-generation schemas are on Sepolia, and every one has 
 
 **V7. What about `h3`, `geohash`, `wkt`, `address` and `scaledCoordinates`?** **Rec.:** `h3` uses the pattern of S01 Schemas, the same as D22. The other four have no 0.1 rule beyond location-valid.
 
-> **Answered:** as recommended. Accepted by the user on 2026-11-19.
+> **Answered:** as recommended, with one addition by the user on 2026-11-19: under 0.1 a `scaledCoordinates` location may be EAS `int40[2]`, `int40[2][]` or `int40[2][][]`, as the 0.1 overview allows. This is an exception to D11 for 0.1 only. Such a record is still not location-valid, because O4 rules an integer-array location not location-valid (its scale and order are not in the record), so it is not compliant either.
 
 **V8. Which issue codes explain a 0.1 compliance failure?** **Rec.:**
 - `srs_not_an_identifier` means "the `srs` is not in a form the claimed version accepts": not `EPSG:<code>` under 0.1. `deprecated_srs` is a 0.2.0 code.
