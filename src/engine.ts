@@ -20,8 +20,8 @@ export interface IssueKind {
   affects: 'location_valid' | 'compliant' | 'none';
 }
 
-/** The input of `classify-schema`: a schema's three defining inputs. */
-export interface ClassifySchemaInput {
+/** A schema: the three inputs that define it, and the input of `classify-schema`. */
+export interface Schema {
   schema: string;
   resolver: string;
   revocable: boolean;
@@ -42,7 +42,7 @@ type Response = { id: string; ok: true; result: unknown } | { id: string; ok: fa
  */
 export async function classifySchemas(
   binary: string,
-  inputs: ClassifySchemaInput[],
+  inputs: Schema[],
 ): Promise<{ info: InfoResult; results: ClassifySchemaResult[] }> {
   const child = spawn(binary, [], { stdio: ['pipe', 'pipe', 'inherit'] });
   const requests = [

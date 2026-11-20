@@ -22,17 +22,17 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const app = Fastify({
     logger: options.logger ?? false,
     // A URL Fastify cannot route, such as a bad percent-encoding or an over-long parameter.
-    frameworkErrors: (error, _request, reply: FastifyReply) => reply.code(400).send({ code: 'bad_request', message: error.message }),
+    frameworkErrors: (error, _request, reply: FastifyReply) => sendError(reply, 400, 'bad_request', error.message),
   });
   app.addHook('onClose', () => pool.end());
   app.setErrorHandler((error: FastifyError, request, reply) => {
     if (error.statusCode !== undefined && error.statusCode < 500) {
-      return reply.code(error.statusCode).send({ code: 'bad_request', message: error.message });
+      return sendError(reply, error.statusCode, 'bad_request', error.message);
     }
     request.log.error(error);
-    return reply.code(500).send({ code: 'internal_error', message: 'Internal error.' });
+    return sendError(reply, 500, 'internal_error', 'Internal error.');
   });
-  app.setNotFoundHandler((_request, reply) => reply.code(404).send({ code: 'not_found', message: 'Not found.' }));
+  app.setNotFoundHandler((_request, reply) => sendError(reply, 404, 'not_found', 'Not found.'));
   await app.register(swagger, {
     openapi: {
       openapi: '3.1.0',
@@ -104,7 +104,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     async (request, reply) => {
       const { uid } = request.params as { uid: string };
       const { rows } = await pool.query('SELECT uid, schema_string, generation FROM schemas WHERE uid = $1', [uid]);
-      if (rows.length === 0) return reply.code(404).send({ code: 'not_found', message: 'No schema has this UID.' });
+      if (rows.length === 0) return sendError(reply, 404, 'not_found', 'No schema has this UID.');
       const chains = await pool.query<{ chain_id: number }>('SELECT chain_id FROM schema_chains WHERE uid = $1 ORDER BY chain_id', [uid]);
       return { ...rows[0], chains: chains.rows.map((row) => row.chain_id) };
     },
@@ -112,9 +112,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
 
   await app.register(async (admin) => {
     admin.addHook('onRequest', async (request, reply) => {
-      if (options.adminToken === undefined) return reply.code(404).send({ code: 'not_found', message: 'Not found.' });
+      if (options.adminToken === undefined) return sendError(reply, 404, 'not_found', 'Not found.');
       if (!isBearer(request.headers.authorization, options.adminToken)) {
-        return reply.code(401).send({ code: 'unauthorized', message: 'An admin route needs the bearer secret.' });
+        return sendError(reply, 401, 'unauthorized', 'An admin route needs the bearer secret.');
       }
     });
     const adminResponses = { 401: errorBody, 404: errorBody, 500: errorBody };
@@ -125,6 +125,11 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     });
   });
   return app;
+}
+
+/** Answers with the body every error response has. */
+function sendError(reply: FastifyReply, status: number, code: string, message: string): FastifyReply {
+  return reply.code(status).send({ code, message });
 }
 
 /** The body of every error response. */

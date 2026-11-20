@@ -2,17 +2,16 @@
 // the real engine binary, and every response checked against the service's own
 // OpenAPI document.
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { Ajv } from 'ajv';
 import pg from 'pg';
 import { buildApp } from '../../src/app.ts';
-import type { ChainConfig } from '../../src/chains.ts';
+import { type ChainConfig, readChainConfig } from '../../src/chains.ts';
 import { engineBinary } from './engine.ts';
 
-const server = `postgres://geo_index:geo_index@127.0.0.1:${process.env.DB_PORT ?? '5432'}`;
+const serverUrl = `postgres://geo_index:geo_index@127.0.0.1:${process.env.DB_PORT ?? '5432'}`;
 
 /** The real chain config file. */
-export const configuredChains: ChainConfig[] = JSON.parse(readFileSync(new URL('../../config/chains.json', import.meta.url), 'utf8'));
+export const configuredChains = readChainConfig();
 
 export interface ServiceOptions {
   adminToken?: string;
@@ -47,11 +46,11 @@ export interface Service {
 
 export async function startService(options: ServiceOptions = {}): Promise<Service> {
   const database = `geo_index_test_${randomUUID().replaceAll('-', '')}`;
-  await admin(`CREATE DATABASE ${database}`);
+  await runOnMaintenanceDatabase(`CREATE DATABASE ${database}`);
 
   const build = ({ adminToken, enginePath = engineBinary, chains = configuredChains, easScanUrl }: ServiceOptions) =>
     buildApp({
-      databaseUrl: `${server}/${database}`,
+      databaseUrl: `${serverUrl}/${database}`,
       enginePath,
       adminToken,
       chains: chains.map((chain) => (easScanUrl && chain.eas_scan_url ? { ...chain, eas_scan_url: easScanUrl(chain) } : chain)),
@@ -90,13 +89,13 @@ export async function startService(options: ServiceOptions = {}): Promise<Servic
     },
     async close() {
       await app.close();
-      await admin(`DROP DATABASE ${database} WITH (FORCE)`);
+      await runOnMaintenanceDatabase(`DROP DATABASE ${database} WITH (FORCE)`);
     },
   };
 }
 
-async function admin(sql: string): Promise<void> {
-  const client = new pg.Client({ connectionString: `${server}/geo_index` });
+async function runOnMaintenanceDatabase(sql: string): Promise<void> {
+  const client = new pg.Client({ connectionString: `${serverUrl}/geo_index` });
   await client.connect();
   try {
     await client.query(sql);

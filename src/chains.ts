@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type pg from 'pg';
 
 /** One entry of config/chains.json, the single source of chain details (design §8, §17 O6). */
@@ -9,6 +10,11 @@ export interface ChainConfig {
   schema_registry_address: string;
   eas_scan_url: string | null;
   synced: boolean;
+}
+
+/** Reads config/chains.json. */
+export function readChainConfig(): ChainConfig[] {
+  return JSON.parse(readFileSync(new URL('../config/chains.json', import.meta.url), 'utf8'));
 }
 
 /** Writes every configured chain into the chains table. */

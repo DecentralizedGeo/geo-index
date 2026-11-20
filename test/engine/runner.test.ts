@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { type ClassifySchemaInput, classifySchemas } from '../../src/engine.ts';
+import { classifySchemas, type Schema } from '../../src/engine.ts';
 import { engineBinary } from '../support/engine.ts';
 import { recorded } from '../support/fake-eas-scan.ts';
 
@@ -36,14 +36,14 @@ test('the compiled engine classifies each schema of a batch and computes its UID
 });
 
 test('a request the engine refuses rejects the batch with the engine error code', async () => {
-  const unreadable = { resolver: '0x0000000000000000000000000000000000000000', revocable: true } as unknown as ClassifySchemaInput;
+  const unreadable = { resolver: '0x0000000000000000000000000000000000000000', revocable: true } as unknown as Schema;
 
   await expect(classifySchemas(engineBinary, [unreadable])).rejects.toThrow('LP_BAD_REQUEST');
 });
 
 test('an engine that exits without reading a large batch rejects the batch', async () => {
   // Sepolia's recorded schema page ten times over: more than a pipe buffer holds.
-  const page: ClassifySchemaInput[] = JSON.parse(recorded('sepolia-schema-page.json')).data.schemata;
+  const page: Schema[] = JSON.parse(recorded('sepolia-schema-page.json')).data.schemata;
   const batch = Array.from({ length: 10 }, () => page).flat();
 
   // `true` exits at once without reading its stdin.

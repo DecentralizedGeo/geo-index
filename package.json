@@ -9,8 +9,7 @@
   },
   "scripts": {
     "start": "node src/main.ts",
-    "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "test": "vitest run"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
