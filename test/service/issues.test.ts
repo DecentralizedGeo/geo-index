@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import { classifySchemas, type IssueKind } from '../../src/engine.ts';
+import { engineInfo, type IssueKind } from '../../src/engine.ts';
 import { engineBinary } from '../support/engine.ts';
 import { type FakeEasScan, recorded, startFakeEasScan } from '../support/fake-eas-scan.ts';
 import { type Service, startService } from '../support/service.ts';
@@ -32,7 +32,7 @@ afterAll(async () => {
 });
 
 test('the issue list gives every issue code with its message and the flag it affects, as the engine\'s info returns them', async () => {
-  const { info } = await classifySchemas(engineBinary, []);
+  const info = await engineInfo(engineBinary);
 
   const response = await service.request('GET', '/v1/issue/list');
 

@@ -63,6 +63,8 @@ test('a synced attestation is served in full: its raw data, tx_hash, lower-cased
     },
     geometry: { type: 'Point', coordinates: [-122.084, 37.421998333333335] },
     data_hex: attestation.data,
+    signed_package: null,
+    signature_status: null,
     location_valid: true,
     compliant: false,
     issues: [{ ...info.issues.find((kind) => kind.code === 'unknown_lp_version'), field: 'lp_version', detail: null }],

@@ -9,8 +9,18 @@ import 'compliance.dart';
 import 'rule_set.dart';
 import 'schema.dart';
 
-/// A `process` item: an attestation's ABI data and its schema string.
+/// A `process` item: an attestation's data and its schema string. The data is
+/// ABI hex, or the signed package of an offchain attestation.
 typedef ProcessItem = ({String schemaString, String data});
+
+/// What `process` returns about a signed package: the package exactly as
+/// received, the ABI data in its `sig.message.data`, and the chain id its
+/// signed domain names.
+typedef SignedPackage = ({
+  String signedPackage,
+  String dataHex,
+  int domainChainId,
+});
 
 /// One finding about a record. Its message and the flag it affects are in the
 /// issue lookup table, by its code.
@@ -42,6 +52,7 @@ class ProcessResult {
     required this.locationValid,
     required this.compliant,
     required this.issues,
+    required this.package,
   });
 
   /// The four base fields, under their current names, as attested.
@@ -59,6 +70,9 @@ class ProcessResult {
   final bool compliant;
   final List<Issue> issues;
 
+  /// Null when the data was ABI hex.
+  final SignedPackage? package;
+
   Map<String, Object?> toJson() => {
     'base': base,
     'extras': extras,
@@ -67,20 +81,29 @@ class ProcessResult {
     'locationValid': locationValid,
     'compliant': compliant,
     'issues': [for (final issue in issues) issue.toJson()],
+    if (package case final package?) ...{
+      'dataHex': package.dataHex,
+      'signedPackage': package.signedPackage,
+      'domainChainId': package.domainChainId,
+    },
   };
 }
 
 /// Decodes an attestation's ABI data against its schema string, then runs the
 /// location pass and the compliance pass over it (ADR 0006, ADR 0010).
 ProcessResult processAttestation(ProcessItem item) {
+  final package = _signedPackage(item.data);
   final Map<String, Object?> values;
   try {
-    values = decode(item);
+    values = decode((
+      schemaString: item.schemaString,
+      data: package?.dataHex ?? item.data,
+    ));
   } catch (_) {
     // The decoder throws `Error`s as well as exceptions on data that does not
     // fit the schema. Neither pass runs on such a record (ADR 0003).
-    return const ProcessResult(
-      base: {
+    return ProcessResult(
+      base: const {
         'lp_version': null,
         'srs': null,
         'location_type': null,
@@ -91,7 +114,9 @@ ProcessResult processAttestation(ProcessItem item) {
       sourceSrid: null,
       locationValid: false,
       compliant: false,
-      issues: [Issue('undecodable_data', detail: 'LP_INVALID_PAYLOAD')],
+      issues: const [Issue('undecodable_data', detail: 'LP_INVALID_PAYLOAD')],
+      // The raw data is kept (ADR 0003): a package comes back as received.
+      package: package,
     );
   }
   // A legacy or 0.1 schema names the location type `locationType`.
@@ -129,6 +154,20 @@ ProcessResult processAttestation(ProcessItem item) {
         locationValid &&
         !issues.any((issue) => affects(issue.code) == Affects.compliant),
     issues: issues,
+    package: package,
+  );
+}
+
+/// Reads data that is a signed package, as EAS Scan returns an offchain
+/// attestation's; null for ABI hex.
+SignedPackage? _signedPackage(String data) {
+  if (!data.startsWith('{')) return null;
+  final sig = (jsonDecode(data) as Map<String, Object?>)['sig'] as Map;
+  return (
+    signedPackage: data,
+    dataHex: (sig['message'] as Map)['data'] as String,
+    // EAS tools write the chain id as a decimal string.
+    domainChainId: int.parse((sig['domain'] as Map)['chainId'] as String),
   );
 }
 

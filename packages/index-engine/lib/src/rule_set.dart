@@ -46,9 +46,22 @@ const issueKinds = [
     'The engine faulted on the item.',
     Affects.locationValid,
   ),
+  // Raised by Node, which alone knows the endpoint a record came from.
+  IssueKind(
+    'chain_mismatch',
+    "An offchain package's signed domain names a chain other than its "
+        "endpoint's.",
+    Affects.none,
+  ),
   IssueKind(
     'undecodable_data',
     'The data does not decode against the schema.',
+    Affects.locationValid,
+  ),
+  // Raised by Node, which alone knows what EAS Scan could not return.
+  IssueKind(
+    'unfetchable_data',
+    "EAS Scan could not return the item's data.",
     Affects.locationValid,
   ),
   IssueKind(
@@ -65,11 +78,6 @@ const issueKinds = [
     'unknown_lp_version',
     'The version is not one the rule set lists.',
     Affects.compliant,
-  ),
-  IssueKind(
-    'unfetchable_data',
-    'EAS Scan could not return the data.',
-    Affects.locationValid,
   ),
   IssueKind(
     'invalid_location',
@@ -149,12 +157,6 @@ const issueKinds = [
   IssueKind(
     'event_timestamp_implausible',
     'The event timestamp gives no plausible time, so the event time is null.',
-    Affects.none,
-  ),
-  IssueKind(
-    'chain_mismatch',
-    'An offchain attestation\'s signed domain names a chain other than its '
-        'EAS Scan endpoint\'s.',
     Affects.none,
   ),
 ];

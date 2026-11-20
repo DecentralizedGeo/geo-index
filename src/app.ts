@@ -4,7 +4,7 @@ import Fastify, { type FastifyError, type FastifyInstance, type FastifyReply } f
 import { type ChainConfig, checkChainConfig, loadChains } from './chains.ts';
 import { createPool, migrate } from './db.ts';
 import { discoverSchemas } from './discovery.ts';
-import { classifySchemas, type Issue } from './engine.ts';
+import { engineInfo, type Issue } from './engine.ts';
 import { syncAttestations } from './sync.ts';
 
 export interface AppOptions {
@@ -50,8 +50,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   app.get('/health', { schema: { response: { 200: healthBody, 503: healthBody } } }, async (_request, reply) => {
     const [database, engine] = await Promise.all([
       pool.query('SELECT 1').then(up, down),
-      // An empty batch asks the engine for `info` alone.
-      classifySchemas(options.enginePath, []).then(up, down),
+      engineInfo(options.enginePath).then(up, down),
     ]);
     const ok = database === 'up' && engine === 'up';
     return reply.code(ok ? 200 : 503).send({ status: ok ? 'ok' : 'degraded', database, engine });
@@ -139,9 +138,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       },
     },
     async () => {
-      // The issue lookup table is the engine's: an empty batch asks it for `info` alone.
-      const { info } = await classifySchemas(options.enginePath, []);
-      return { issues: info.issues };
+      // The issue lookup table is the engine's; Node keeps no copy.
+      return { issues: (await engineInfo(options.enginePath)).issues };
     },
   );
   app.get(
@@ -219,18 +217,18 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       // UIDs are stored as EAS Scan writes them, in lowercase hex.
       const uid = (request.params as { uid: string }).uid.toLowerCase();
       const { chain } = request.query as { chain?: number };
-      const [{ rows }, { info }] = await Promise.all([
+      const [{ rows }, info] = await Promise.all([
         pool.query(
           `SELECT uid, chain_id, schema_uid, type, source, attester, recipient,
              extract(epoch FROM time)::bigint AS time, extract(epoch FROM expiration_time)::bigint AS expiration_time,
              extract(epoch FROM revocation_time)::bigint AS revocation_time, ref_uid, revocable, tx_hash,
              lp_version, srs, location_type, location, extras, ST_AsGeoJSON(geom, 15)::json AS geometry, data_hex,
-             location_valid, compliant, issues, source_srid, engine_version, rules_version
+             signed_package, signature_status, location_valid, compliant, issues, source_srid, engine_version, rules_version
            FROM records WHERE uid = $1 AND ($2::bigint IS NULL OR chain_id = $2) ORDER BY chain_id`,
           [uid, chain ?? null],
         ),
-        // An empty batch asks the engine for `info` alone; its issue lookup table gives each issue's message and flag.
-        classifySchemas(options.enginePath, []),
+        // Its issue lookup table gives each issue's message and flag.
+        engineInfo(options.enginePath),
       ]);
       if (rows.length === 0) return sendError(reply, 404, 'not_found', 'No record has this UID.');
       // A UID can exist on more than one chain (ADR 0005): the caller chooses one.
@@ -346,7 +344,7 @@ const recordBody = {
   required: [
     'uid', 'chain_id', 'schema_uid', 'type', 'source', 'attester', 'recipient', 'time', 'expiration_time', 'revocation_time',
     'ref_uid', 'revocable', 'tx_hash', 'lp_version', 'srs', 'location_type', 'location', 'extras', 'geometry', 'data_hex',
-    'location_valid', 'compliant', 'issues', 'source_srid', 'engine_version', 'rules_version',
+    'signed_package', 'signature_status', 'location_valid', 'compliant', 'issues', 'source_srid', 'engine_version', 'rules_version',
   ],
   additionalProperties: false,
   properties: {
@@ -378,8 +376,12 @@ const recordBody = {
       additionalProperties: false,
       properties: { type: { type: 'string' }, coordinates: { type: 'array' } },
     },
-    /** The attestation data exactly as received, ABI-encoded, so a caller can decode it and compare. */
+    /** The attestation's ABI data exactly as received (an offchain record's from its signed package), so a caller can decode it and compare. */
     data_hex: nullable('string'),
+    /** An offchain record's signed package, exactly as received, so a caller can verify its signature; null onchain. */
+    signed_package: nullable('string'),
+    /** Whether the index has verified an offchain record's signature itself; null onchain. */
+    signature_status: { type: ['string', 'null'], enum: ['not_verified', null] },
     location_valid: { type: 'boolean' },
     compliant: { type: 'boolean' },
     /** Every issue in full: the issue lookup table gives its message and the flag it affects. */

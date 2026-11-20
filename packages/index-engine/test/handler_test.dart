@@ -72,6 +72,22 @@ void main() {
         expect((kind as Map)['message'], isNotEmpty, reason: '$kind');
       }
     });
+
+    test('lists unfetchable_data, which Node raises', () {
+      final response = handle({'id': 'a3', 'cmd': 'info', 'input': {}});
+
+      final result = response['result'] as Map<String, Object?>;
+      expect(
+        result['issues'],
+        anyElement(
+          equals({
+            'code': 'unfetchable_data',
+            'message': "EAS Scan could not return the item's data.",
+            'affects': 'location_valid',
+          }),
+        ),
+      );
+    });
   });
 
   test('an unknown command is refused', () {

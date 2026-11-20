@@ -14,15 +14,17 @@ export interface FakeEasScan {
   urlFor(chainId: number): string;
   /** Answers the chain's next `times` requests (all of them by default) with HTTP 502, as a testnet endpoint does at times. */
   fail(chainId: number, times?: number): void;
+  /** Answers every recorded response that carries the attestation's `data` cut off mid-JSON, inside that `data`. */
+  cutOff(uid: string): void;
   close(): Promise<void>;
 }
 
 /**
  * Answers the recorded schema-page request with `schemaPages[chainId]` for that
- * chain, and with Telos's recorded empty page for every other chain. Answers an
- * attestation-page request recorded as one of `attestationPages[chainId]` (each
- * the name of a `.request.json` and `.json` pair) with its recorded response, and
- * every other attestation-page request with a recorded empty page. Any other
+ * chain, and with Telos's recorded empty page for every other chain. Answers a
+ * request recorded as one of `attestationPages[chainId]` (each the name of a
+ * `.request.json` and `.json` pair) with its recorded response, and every other
+ * request for a page of 30 attestations with a recorded empty page. Any other
  * request gets a GraphQL error. A chain told to `fail` answers 502 instead.
  */
 export async function startFakeEasScan(
@@ -35,6 +37,15 @@ export async function startFakeEasScan(
   const attestationPageQuery = JSON.parse(recorded('sepolia-empty-attestation-page.request.json')).query;
   const badGateway = recorded('ink-sepolia-502.html');
   const failures = new Map<number, number>();
+  const cutOffs = new Set<string>();
+  // EAS Scan has answered oversized responses cut off as invalid JSON (design §4). A recorded response
+  // is read only when an attestation is to be cut off, since an arranged one may itself be cut off.
+  const cutOffWhereNeeded = (body: string) => {
+    if (cutOffs.size === 0) return body;
+    const { attestations } = JSON.parse(body).data as { attestations: { id: string; data?: string }[] };
+    const cut = attestations.find((attestation) => cutOffs.has(attestation.id) && attestation.data !== undefined);
+    return cut?.data === undefined ? body : body.slice(0, body.indexOf(cut.data) + cut.data.length / 2);
+  };
   const server = createServer((request, response) => {
     const match = /^\/(\d+)\/graphql$/.exec(request.url ?? '');
     if (request.method !== 'POST' || !match) {
@@ -57,9 +68,9 @@ export async function startFakeEasScan(
         response.writeHead(200, { 'content-type': 'application/json' }).end(schemaPages[chainId] ?? empty);
         return;
       }
-      if (sent.query === attestationPageQuery) {
-        const page = attestationPages[chainId]?.find((name) => isDeepStrictEqual(JSON.parse(recorded(`${name}.request.json`)), sent));
-        response.writeHead(200, { 'content-type': 'application/json' }).end(page ? recorded(`${page}.json`) : emptyAttestationPage);
+      const page = attestationPages[chainId]?.find((name) => isDeepStrictEqual(JSON.parse(recorded(`${name}.request.json`)), sent));
+      if (page || sent.query === attestationPageQuery) {
+        response.writeHead(200, { 'content-type': 'application/json' }).end(page ? cutOffWhereNeeded(recorded(`${page}.json`)) : emptyAttestationPage);
         return;
       }
       response.writeHead(400, { 'content-type': 'application/json' }).end('{"errors":[{"message":"not a recorded request"}]}');
@@ -70,6 +81,7 @@ export async function startFakeEasScan(
   return {
     urlFor: (chainId) => `http://127.0.0.1:${port}/${chainId}`,
     fail: (chainId, times = Infinity) => failures.set(chainId, times),
+    cutOff: (uid) => cutOffs.add(uid),
     close: () => new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve()))),
   };
 }
