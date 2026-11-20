@@ -457,14 +457,18 @@ const healthBody = {
 /** A schema in full, as both schema routes show it. */
 const schemaBody = {
   type: 'object' as const,
-  required: ['uid', 'schema_string', 'generation', 'problems', 'record_count', 'chains'],
+  required: ['uid', 'schema_string', 'indexable', 'generation', 'problems', 'rules_version', 'record_count', 'chains'],
   additionalProperties: false,
   properties: {
     uid: { type: 'string' as const },
     schema_string: { type: 'string' as const },
+    /** False only for a stored schema a later rule set no longer finds indexable: its records are kept and served, and no new ones are synced (ADR 0004). */
+    indexable: { type: 'boolean' as const },
     generation: { type: ['string', 'null'], enum: ['legacy', '0.1', '0.2', null] },
     /** The schema's problem codes. */
     problems: { type: 'array' as const, items: { type: 'string' as const } },
+    /** The rule set the schema was last classified under. */
+    rules_version: { type: 'string' as const },
     /** How many records the index holds of the schema, on every chain. */
     record_count: { type: 'integer' as const },
     /** The chains the schema is registered on. */
@@ -472,7 +476,7 @@ const schemaBody = {
   },
 };
 /** The columns of `schemas s` that give a schema in full. */
-const schemaColumns = `s.uid, s.schema_string, s.generation, s.problems,
+const schemaColumns = `s.uid, s.schema_string, s.indexable, s.generation, s.problems, s.rules_version,
   (SELECT count(*) FROM records r WHERE r.schema_uid = s.uid) AS record_count,
   ARRAY(SELECT sc.chain_id FROM schema_chains sc WHERE sc.uid = s.uid ORDER BY sc.chain_id) AS chains`;
 

@@ -1,5 +1,5 @@
 /// The rule set's version. Bump it whenever a rule changes.
-const rulesVersion = '5';
+const rulesVersion = '6';
 
 /// The spec versions the rule set lists.
 const specVersions = ['0.1', '0.2.0'];
@@ -10,8 +10,24 @@ SpecVersion? listedVersion(Object? version) =>
     listedVersions.where((spec) => spec.forms.contains(version)).firstOrNull;
 
 /// The location types the location pass reads as GeoJSON, whatever their
-/// letter case (O4).
-const geoJsonLocationTypes = {'geojson', 'geojson-point', 'point'};
+/// letter case (O4), each with the GeoJSON type its name says it holds, or
+/// null where it names none.
+const geoJsonLocationTypes = <String, String?>{
+  'geojson': null,
+  'geojson-point': 'Point',
+  'point': 'Point',
+  'geojson-line': 'LineString',
+  'geojson-polygon': 'Polygon',
+  'polygon': 'Polygon',
+  'line': 'LineString',
+  'linestring': 'LineString',
+  'geojson:point': 'Point',
+  'geojson-feature': null,
+};
+
+/// The location type the location pass reads as WKT, whatever its letter case
+/// (O4).
+const wktLocationType = 'wkt';
 
 /// A range of x and y values, ends included.
 typedef Bounds = ({double minX, double maxX, double minY, double maxY});

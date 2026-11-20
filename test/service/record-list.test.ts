@@ -61,9 +61,9 @@ async function list(query = ''): Promise<FeatureCollection> {
 test('a query with no filters returns mappable, non-revoked records from every chain, newest first', async () => {
   const { features } = await list('limit=1000');
 
-  // On Base Sepolia, 40 ProofMode records with a geometry less the revoked one, the 2 points of
-  // 0x3902cc7b…, 1 of 0x7e142d0c… and 39 legacy; on Sepolia, the 30 legacy records of the replayed page.
-  expect(features).toHaveLength(111);
+  // On Base Sepolia, 40 ProofMode records with a geometry less the revoked one, the 2 points and 2 polygons
+  // of 0x3902cc7b…, 1 of 0x7e142d0c… and 39 legacy; on Sepolia, the 30 legacy records of the replayed page.
+  expect(features).toHaveLength(113);
   expect(new Set(features.map((feature) => feature.properties.chain_id))).toEqual(new Set([baseSepolia, sepolia]));
   expect(features.every((feature) => feature.geometry !== null && feature.properties.revocation_time === null)).toBe(true);
   expect(features.map((feature) => feature.properties.uid)).not.toContain(revoked);
@@ -84,7 +84,7 @@ test('limit caps the page at the newest records, and a page holds 100 when it is
   expect((await list('limit=3')).features).toEqual(all.features.slice(0, 3));
   expect((await list()).features).toEqual(all.features.slice(0, 100));
   // A page that ends with the last record has no next link.
-  expect((await list('limit=111')).links).toEqual([]);
+  expect((await list('limit=113')).links).toEqual([]);
 });
 
 test('next links walk a result larger than limit without skipping or repeating a record, across equal times', async () => {
@@ -102,7 +102,7 @@ test('next links walk a result larger than limit without skipping or repeating a
 
   expect(pages.flat()).toEqual(all);
   // Each next link keeps the query's limit.
-  expect(pages.map((features) => features.length)).toEqual([...Array(15).fill(7), 6]);
+  expect(pages.map((features) => features.length)).toEqual([...Array(16).fill(7), 1]);
   // A page ends between two records of the same time, and of the same UID on two chains.
   expect(pages.some((features, index) => features.at(-1)?.properties.time === pages[index + 1]?.[0].properties.time)).toBe(true);
 });
@@ -127,16 +127,18 @@ test('chain keeps the records on that chain', async () => {
 
 test('testnet keeps the records on test networks, or those on main networks', async () => {
   // Both chains are test networks.
-  expect((await list('testnet=true&limit=1000')).features).toHaveLength(111);
+  expect((await list('testnet=true&limit=1000')).features).toHaveLength(113);
   expect((await list('testnet=false&limit=1000')).features).toEqual([]);
 });
 
 test('schema keeps the records of that schema, its UID in any letter case', async () => {
   const collection = await list('schema=0x3902CC7B8E415EB1ED9AC496431C31C88023CDBDE0821CBB81195A8BCF74FFFD');
 
-  // Its two point locations; its polygons have no geometry.
+  // Its two polygon and two point locations, newest first.
   expect(ids(collection)).toEqual([
+    `${baseSepolia}:0x4f86cffc4b01c07c9b60c98975facd60936342a5c58e60d1f702f84fcfa9759c`,
     `${baseSepolia}:0x4d534f514cb661a03a60febbbd5ea824fab751dd0892df1b1403d2cb712b837d`,
+    `${baseSepolia}:0x0d3370a4a473dc3f872188f278df7dd1e56ee251c202d28722e01b986ec48be5`,
     `${baseSepolia}:0x6501e02b9f0c1f146f2f31a20c0d2a97c79cb15007dbdcee8e8679c403f0d9a3`,
   ]);
 });
@@ -176,12 +178,12 @@ const offchain = `${baseSepolia}:0x212ce11fee13f3c504d6bf625839bc567d1b641d16d59
 test('type keeps the onchain or the offchain records', async () => {
   expect(ids(await list('type=offchain'))).toEqual([offchain]);
   const onchain = await list('type=onchain&limit=1000');
-  expect(onchain.features).toHaveLength(110);
+  expect(onchain.features).toHaveLength(112);
   expect(ids(onchain)).not.toContain(offchain);
 });
 
 test('source keeps the records from one source: every record in v1 is from EAS Scan', async () => {
-  expect((await list('source=eas_scan&limit=1000')).features).toHaveLength(111);
+  expect((await list('source=eas_scan&limit=1000')).features).toHaveLength(113);
   expect((await list('source=geo_index')).features).toEqual([]);
 });
 
@@ -199,7 +201,9 @@ test('location_type keeps the records of that location type, as attested', async
 
 test('lp_version matches the version exactly as attested: 0.2 is not 0.2.0', async () => {
   expect(ids(await list('lp_version=0.2'))).toEqual([
+    `${baseSepolia}:0x4f86cffc4b01c07c9b60c98975facd60936342a5c58e60d1f702f84fcfa9759c`,
     `${baseSepolia}:0x4d534f514cb661a03a60febbbd5ea824fab751dd0892df1b1403d2cb712b837d`,
+    `${baseSepolia}:0x0d3370a4a473dc3f872188f278df7dd1e56ee251c202d28722e01b986ec48be5`,
     `${baseSepolia}:0x6501e02b9f0c1f146f2f31a20c0d2a97c79cb15007dbdcee8e8679c403f0d9a3`,
   ]);
   expect(ids(await list('lp_version=0.2.0'))).toEqual([`${baseSepolia}:0x9fbc0e8f0949491fe4c814060f5476328b318f50df85eb36a6dd5bd47c770e96`]);

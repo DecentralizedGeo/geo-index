@@ -8,6 +8,7 @@ import 'package:on_chain/solidity/address/core.dart';
 
 import 'compliance.dart';
 import 'event_time.dart';
+import 'location.dart';
 import 'rule_set.dart';
 import 'schema.dart';
 import 'srs.dart';
@@ -167,19 +168,28 @@ ProcessResult processAttestation(ProcessItem item) {
   final system = supportedSrs[base['srs']];
   if (system == null) issues.add(const Issue('unsupported_srs', field: 'srs'));
   final locationType = base['location_type'];
+  final type = locationType is String ? locationType.toLowerCase() : null;
+  // The location is parsed whether or not its `srs` resolves.
   Geometry? geometry;
-  if (locationType is! String ||
-      !geoJsonLocationTypes.contains(locationType.toLowerCase())) {
+  if (geoJsonLocationTypes.containsKey(type)) {
+    final read = parseGeoJson(base['location'], geoJsonLocationTypes[type]);
+    if (read != null && read.wrapped) {
+      issues.add(const Issue('location_wrapped_in_feature', field: 'location'));
+    }
+    // GeoJSON is x then y whatever the `srs` says.
+    geometry = _place(read?.shape, base['srs'], system, issues);
+  } else if (type == wktLocationType) {
+    // The axis order of WKT is the one its `srs` defines, and latitude first
+    // where the `srs` does not resolve.
+    final shape = parseWkt(
+      base['location'],
+      latitudeFirst: system?.latitudeFirst ?? true,
+    );
+    geometry = _place(shape, base['srs'], system, issues);
+  } else {
     issues.add(
       const Issue('unrecognised_location_type', field: 'location_type'),
     );
-  } else if (system != null) {
-    // GeoJSON is x then y whatever the `srs` says.
-    final shape = GeometryBuilder.parse(
-      base['location'] as String,
-      format: GeoJSON.geometry,
-    );
-    geometry = _toCrs84(shape, system, issues);
   }
   final locationValid = !issues.any(
     (issue) => affects(issue.code) == Affects.locationValid,
@@ -212,11 +222,41 @@ ProcessResult processAttestation(ProcessItem item) {
   );
 }
 
-/// Places [shape], whose positions are x then y in [system], in CRS84. Where
-/// it cannot, it records the issue that says why and gives no geometry.
-Geometry? _toCrs84(Geometry shape, SrsSystem system, List<Issue> issues) {
-  final projected = system.projected;
-  if (projected == null) return shape;
+/// Judges a parsed location, x then y, under its `srs`, and places it in
+/// CRS84 where the `srs` resolved to [system]. A location that did not parse,
+/// or whose values are out of range, gets `invalid_location` and no geometry.
+Geometry? _place(
+  Geometry? shape,
+  Object? srs,
+  SrsSystem? system,
+  List<Issue> issues,
+) {
+  if (shape == null) {
+    issues.add(const Issue('invalid_location', field: 'location'));
+    return null;
+  }
+  final projected = system?.projected;
+  if (projected != null) return _toCrs84(shape, projected, issues);
+  // Values under an EPSG code off the supported SRS list are not checked: the
+  // engine does not know its units.
+  if (system == null && givesEpsgCode(srs)) return null;
+  // The range check: degrees are within ±180 and ±90. Values under an `srs`
+  // that cannot be read are read as degrees, to check their range only.
+  if (!_within(shape.calculateBounds()!, degreeRange)) {
+    issues.add(const Issue('invalid_location', field: 'location'));
+    return null;
+  }
+  return system == null ? null : shape;
+}
+
+/// Places [shape], whose positions are x then y in the [projected] system, in
+/// CRS84. Where it cannot, it records the issue that says why and gives no
+/// geometry.
+Geometry? _toCrs84(
+  Geometry shape,
+  ({Bounds bounds, Projection toCrs84}) projected,
+  List<Issue> issues,
+) {
   final box = shape.calculateBounds()!;
   // Degrees transform without error to a point near 0°N 0°E, so they are
   // caught first (O3).

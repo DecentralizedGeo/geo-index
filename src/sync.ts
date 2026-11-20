@@ -65,7 +65,12 @@ export async function recordSyncError(pool: pg.Pool, chainId: string, error: unk
   await pool.query('UPDATE chains SET last_sync_error = $2 WHERE chain_id = $1', [chainId, (error as Error).message]);
 }
 
-/** Syncs every stored schema on one chain, or only the given one; returns whether the chain had any to sync. */
+/**
+ * Syncs every stored indexable schema on one chain, or only the given one;
+ * returns whether the chain had any stored schema in scope, indexable or not,
+ * since the revocation sweep still covers a schema a later rule set no longer
+ * finds indexable (ADR 0004).
+ */
 async function syncChain(
   pool: pg.Pool,
   enginePath: string,
@@ -77,10 +82,11 @@ async function syncChain(
     chain_id: string;
     uid: string;
     schema_string: string;
+    indexable: boolean;
     cursor_time: string | null;
     cursor_id: string | null;
   }>(
-    `SELECT sc.chain_id, s.uid, s.schema_string,
+    `SELECT sc.chain_id, s.uid, s.schema_string, s.indexable,
        extract(epoch FROM st.cursor_time)::bigint AS cursor_time, st.cursor_id
      FROM schema_chains sc
      JOIN schemas s ON s.uid = sc.uid
@@ -90,6 +96,7 @@ async function syncChain(
     [chain.chain_id, schemaUid],
   );
   for (const schema of schemas) {
+    if (!schema.indexable) continue;
     let cursor: Cursor = { time: Number(schema.cursor_time ?? 0), id: schema.cursor_id ?? '' };
     for (;;) {
       const { attestations, size } = await fetchAttestationPage(chain.eas_scan_url, schema.uid, cursor);

@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
+import { engineInfo } from '../../src/engine.ts';
+import { engineBinary } from '../support/engine.ts';
 import { type FakeEasScan, recorded, startFakeEasScan } from '../support/fake-eas-scan.ts';
 import { type Service, startService } from '../support/service.ts';
 
@@ -39,6 +41,7 @@ async function list(query = ''): Promise<ListedSchema[]> {
 }
 
 test('the schema list shows every discovered schema, each in the full form', async () => {
+  const { rulesVersion } = await engineInfo(engineBinary);
   const schemas = await list();
 
   expect(schemas).toHaveLength(31);
@@ -46,8 +49,10 @@ test('the schema list shows every discovered schema, each in the full form', asy
     uid: proofMode,
     schema_string:
       'string lp_version,string srs,string location_type,string location,uint256 event_timestamp,string recipe_type,string recipe_payload,string media_type,string media_data,string memo',
+    indexable: true,
     generation: '0.2',
     problems: [],
+    rules_version: rulesVersion,
     record_count: 30,
     chains: [optimism, sepolia],
   });

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { engineInfo } from '../../src/engine.ts';
-import { engineBinary, markedAttestations, stubEngines } from '../support/engine.ts';
+import { engineBinary, markedAttestations, setApartAttestation, stubEngines } from '../support/engine.ts';
 import { type FakeEasScan, recorded, startFakeEasScan } from '../support/fake-eas-scan.ts';
 import { type Service, startService } from '../support/service.ts';
 
@@ -160,20 +160,20 @@ describe('an engine whose info reports another rule-set version', () => {
 });
 
 describe('an attestation the engine fails a whole batch on', () => {
-  // The built page (fixtures README, "Built, not recorded"): Base Sepolia's ProofMode page 1, whose 2nd attestation's
-  // location is a GeometryCollection nested 2,500 deep, which the engine reads but then cannot write back.
-  const builtPage = 'built-base-sepolia-proofmode-page-1-deep';
-  const crashing = '0xb36b521323939c8b9b713a3795b0c857856fd5d727963ca51cbf20ada1333fe9';
+  // The second attestation on Base Sepolia's recorded ProofMode page 1: the stub engine exits without answering a
+  // batch that holds it. No location is known that the compiled engine fails a whole batch on.
+  const crashing = setApartAttestation.uid;
   const first = '0x5159fd2069e38ccd90030130bd63d31fb7b2899444fb099ed4b4fa637c73cbb1';
   const third = '0xf566a32ae62d4ff7a8c63624e8c27102bdf248b75964f6f0c4b9cc50214477f1';
   let easScan: FakeEasScan;
   let service: Service;
   beforeAll(async () => {
-    easScan = await startFakeEasScan(
-      { [baseSepolia]: recorded('base-sepolia-schema-page.json') },
-      { [baseSepolia]: [{ request: 'base-sepolia-proofmode-page-1', response: builtPage }] },
-    );
-    service = await startService({ adminToken: 'the-admin-secret', easScanUrl: (chain) => easScan.urlFor(chain.chain_id) });
+    easScan = await startFakeEasScan({ [baseSepolia]: recorded('base-sepolia-schema-page.json') }, { [baseSepolia]: [setApartAttestation.page] });
+    service = await startService({
+      adminToken: 'the-admin-secret',
+      enginePath: stubEngines.failingBatch,
+      easScanUrl: (chain) => easScan.urlFor(chain.chain_id),
+    });
     expect((await service.request('POST', '/admin/schema/discover', { headers: bearer })).status).toBe(204);
     expect((await service.request('POST', '/admin/sync', { headers: bearer })).status).toBe(204);
   });
@@ -184,7 +184,7 @@ describe('an attestation the engine fails a whole batch on', () => {
   const record = (uid: string) => service.request('GET', '/v1/record/{uid}', { params: { uid } });
 
   test('is stored, after the batch is tried again and then sent item by item, as an engine_error record with no detail', async () => {
-    const builtData = JSON.parse(recorded(`${builtPage}.json`)).data.attestations.find(
+    const recordedData = JSON.parse(recorded(`${setApartAttestation.page}.json`)).data.attestations.find(
       (attestation: { id: string }) => attestation.id === crashing,
     ).data;
 
@@ -197,7 +197,7 @@ describe('an attestation the engine fails a whole batch on', () => {
       location_valid: false,
       compliant: false,
       issues: [{ code: 'engine_error', field: null, detail: null }],
-      data_hex: builtData,
+      data_hex: recordedData,
     });
   });
 

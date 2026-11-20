@@ -264,8 +264,8 @@ void main() {
       expectInvariants(result);
     });
 
-    test('each position of a line is transformed and wrapped alike, and its '
-        'altitude kept', () {
+    test('each position of a line is transformed and wrapped alike, without '
+        'its altitude', () {
       final result = process(
         constructedItem(
           'EPSG:32660',
@@ -277,11 +277,10 @@ void main() {
       expect(result['geometry'], {
         'type': 'LineString',
         'coordinates': [
-          [closeTo(177, 1e-9), closeTo(9.046562463768952, 1e-9), 250],
+          [closeTo(177, 1e-9), closeTo(9.046562463768952, 1e-9)],
           [
             closeTo(-179.36284552195994, 1e-9),
             closeTo(9.028523410452053, 1e-9),
-            250,
           ],
         ],
       });
@@ -380,13 +379,13 @@ void main() {
       });
     }
 
-    // A readable EPSG code off the supported SRS list (the design's example),
-    // and free text no EPSG code or CRS84 form can be taken from.
+    // A readable EPSG code off the supported SRS list (the design's example).
     // The codes either side of each hemisphere's sixty UTM zones, and a
-    // regional UTM zone (NAD83 zone 18N), are off the list too.
+    // regional UTM zone (NAD83 zone 18N), are off the list too. Values under
+    // such a code are not range-checked: the engine does not know its units.
+    // An `srs` that cannot be read is in location_test.dart.
     for (final srs in [
       'EPSG:2263',
-      'NAD83 / New York Long Island (ftUS)',
       'EPSG:32600',
       'EPSG:32661',
       'EPSG:32700',

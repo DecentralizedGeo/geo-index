@@ -13,16 +13,15 @@ const integerLocation = '0x5894dbce58b99f80288b8a9e06bc4763d2df445b4c9e9f6ff302a
 // Recorded attestation pages on four schemas, two chains. Each count below is
 // derived from these pages, as its comment says: from each attestation's txid,
 // and its base fields decoded against its schema string, judged by the rule set
-// (the location pass reads `geojson`, `geojson-point` and `point` locations).
+// (the location pass reads GeoJSON and `wkt` locations).
 //  - Base Sepolia, ProofMode (pages 1 and 2): 41 attestations, the 7th and 8th
 //    on page 2 offchain (empty txid). Each claims lp_version 1.0.0, which the
 //    rule set does not list, so none is compliant. 40 hold a GeoJSON point under
 //    `geojson` or `geojson-point`: location-valid, with a point. The 7th on
 //    page 2 has its GeoJSON in location_type: not location-valid, no geometry.
 //  - Base Sepolia, the 0.2 schema 0x3902cc7b… (page 1): all 4, onchain, claiming
-//    0.2 under EPSG:4326. 2 are `point` locations: compliant, with a point. 2 are
-//    `polygon` locations, which the location pass does not read yet: not
-//    location-valid, no geometry.
+//    0.2 under EPSG:4326. 2 are `point` locations and 2 are `polygon` locations:
+//    compliant, with that geometry.
 //  - Base Sepolia, the legacy schema 0xba4171c9… (pages 1 and 2): 41, onchain,
 //    with no version field, so none is compliant. 39 hold GeoJSON under
 //    `geojson`, 29 points and 10 polygons: location-valid, with that geometry.
@@ -95,23 +94,23 @@ test('stats count the records from each source', async () => {
 });
 
 test('stats count the records that are location-valid and those that are not', async () => {
-  // Location-valid: 40 Base Sepolia ProofMode, 2 0.2 points, 39 legacy GeoJSON and 30 Sepolia ProofMode.
-  // Not: the shifted ProofMode, 2 0.2 polygons, 2 undecodable and 24 scaledCoordinates.
-  expect((await stats()).location_valid).toEqual({ true: 111, false: 29 });
+  // Location-valid: 40 Base Sepolia ProofMode, the 4 on the 0.2 schema, 39 legacy GeoJSON and 30 Sepolia ProofMode.
+  // Not: the shifted ProofMode, 2 undecodable and 24 scaledCoordinates.
+  expect((await stats()).location_valid).toEqual({ true: 113, false: 27 });
 });
 
 test('stats count the records that are compliant and those that are not', async () => {
-  // Compliant: the 2 0.2 points on Base Sepolia.
-  expect((await stats()).compliant).toEqual({ true: 2, false: 138 });
+  // Compliant: the 2 points and 2 polygons on Base Sepolia's 0.2 schema.
+  expect((await stats()).compliant).toEqual({ true: 4, false: 136 });
 });
 
 test('stats count the records with a geometry and those without', async () => {
   // Every location-valid record here has a geometry: none is an address or a text pair.
-  expect((await stats()).has_geometry).toEqual({ true: 111, false: 29 });
+  expect((await stats()).has_geometry).toEqual({ true: 113, false: 27 });
 });
 
 test('stats count the records with a geometry by its kind', async () => {
   // Points: 40 Base Sepolia ProofMode, 2 0.2 points, 29 legacy and 30 Sepolia ProofMode. Polygons:
-  // the 10 legacy GeoJSON polygons. No recorded attestation here holds a line the location pass reads.
-  expect((await stats()).geometry_type).toEqual({ point: 101, line: 0, polygon: 10 });
+  // the 10 legacy GeoJSON polygons and the 2 0.2 polygons. No recorded attestation here holds a line.
+  expect((await stats()).geometry_type).toEqual({ point: 101, line: 0, polygon: 12 });
 });

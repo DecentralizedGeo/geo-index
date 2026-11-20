@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
+import { engineInfo } from '../../src/engine.ts';
+import { engineBinary } from '../support/engine.ts';
 import { type FakeEasScan, recorded, startFakeEasScan } from '../support/fake-eas-scan.ts';
 import { type Service, startService } from '../support/service.ts';
 
@@ -22,7 +24,8 @@ afterAll(async () => {
   await easScan.close();
 });
 
-test('discovery stores an indexable 0.2 schema once, with every chain it is found on', async () => {
+test('discovery stores an indexable 0.2 schema once, under the current rule-set version, with every chain it is found on', async () => {
+  const { rulesVersion } = await engineInfo(engineBinary);
   // The ProofMode schema; its UID is the one Sepolia's EAS Scan gives.
   const response = await service.request('GET', '/v1/schema/{uid}', {
     params: { uid: '0xde87be8a0b537bf996e1a623a3f98aaa51aad3b3362b56c3fac10fd81582ba81' },
@@ -33,8 +36,10 @@ test('discovery stores an indexable 0.2 schema once, with every chain it is foun
     uid: '0xde87be8a0b537bf996e1a623a3f98aaa51aad3b3362b56c3fac10fd81582ba81',
     schema_string:
       'string lp_version,string srs,string location_type,string location,uint256 event_timestamp,string recipe_type,string recipe_payload,string media_type,string media_data,string memo',
+    indexable: true,
     generation: '0.2',
     problems: [],
+    rules_version: rulesVersion,
     record_count: 0,
     chains: [optimism, sepolia],
   });

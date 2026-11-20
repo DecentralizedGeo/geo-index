@@ -154,16 +154,13 @@ describe('a scheduled run that fails', () => {
   });
 
   test('leaves the service up, and the job free for its next run', async () => {
-    // Discovery under an engine that does not answer fails once EAS Scan has answered.
-    const hold = easScan.hold();
+    // Discovery under an engine that does not answer `info` fails.
     await service.restart({
       adminToken: 'the-admin-secret',
       easScanUrl: (chain) => easScan.urlFor(chain.chain_id),
       enginePath: stubEngines.failingInfo,
       schedule: { discover: hour },
     });
-    await hold.reached;
-    hold.release();
 
     await vi.waitFor(
       async () => expect((await service.request('POST', '/admin/schema/discover', { headers: bearer })).status).toBe(500),
