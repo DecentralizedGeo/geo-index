@@ -1,6 +1,7 @@
 import type pg from 'pg';
 import { type Attestation, type Cursor, fetchAttestationPage } from './eas-scan.ts';
 import { engineInfo, type InfoResult, type ProcessError, type ProcessResult, processAttestations } from './engine.ts';
+import { sweepRevocations } from './revocations.ts';
 
 /** Which part of the index a sync run covers: every synced chain and stored schema, or only those named. */
 export interface SyncScope {
@@ -32,6 +33,7 @@ export async function syncAttestations(pool: pg.Pool, enginePath: string, scope:
   for (const chain of chains) {
     try {
       if (!(await syncChain(pool, enginePath, info, chain, scope.schema ?? null))) continue;
+      await sweepRevocations(pool, chain);
       await pool.query('UPDATE chains SET last_synced_at = now(), last_sync_error = NULL WHERE chain_id = $1', [chain.chain_id]);
     } catch (error) {
       await recordSyncError(pool, chain.chain_id, error);
