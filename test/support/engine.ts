@@ -14,7 +14,12 @@ export const stubEngines = {
   errorEntry: fileURLToPath(new URL('./stub-engines/error-entry.ts', import.meta.url)),
   /** The compiled engine, except that `info` reports another rule-set version. */
   otherRulesVersion: fileURLToPath(new URL('./stub-engines/other-rules-version.ts', import.meta.url)),
+  /** The compiled engine under a later rule set: `info` reports another rule-set version, and one schema is no longer indexable. */
+  laterRuleSet: fileURLToPath(new URL('./stub-engines/later-rule-set.ts', import.meta.url)),
 };
+
+/** The schema the later-rule-set stub finds not indexable: ProofMode, `0xde87be8a…`. */
+export const unindexableUnderLaterRuleSet = '0xde87be8a0b537bf996e1a623a3f98aaa51aad3b3362b56c3fac10fd81582ba81';
 
 /** The attestations the error-entry stub marks, each with the recorded page it is on: one onchain, one offchain. */
 export const markedAttestations = {
