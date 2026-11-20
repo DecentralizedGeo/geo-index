@@ -3,14 +3,21 @@
 import { setTimeout } from 'node:timers/promises';
 import type { Schema } from './engine.ts';
 
-/** Schemas whose string contains both `srs` and `location`, one page of 300. */
-const schemaPageQuery =
-  'query { schemata(where: { AND: [{ schema: { contains: "srs" } }, { schema: { contains: "location" } }] }, take: 300) { schema resolver revocable } }';
+/** How many schemas a page holds; a shorter page is the last. */
+const schemaPageSize = 300;
 
-export async function fetchSchemaPage(easScanUrl: string): Promise<Schema[]> {
-  const response = await postWithRetry(easScanUrl, JSON.stringify({ query: schemaPageQuery }));
-  const body = (await response.json()) as { data: { schemata: Schema[] } };
-  return body.data.schemata;
+/** A page of schemas whose string contains both `srs` and `location`, in UID order, after the first `$skip`. */
+const schemaPageQuery = `query($skip: Int!) { schemata(where: { AND: [{ schema: { contains: "srs" } }, { schema: { contains: "location" } }] }, orderBy: [{ id: asc }], skip: $skip, take: ${schemaPageSize}) { schema resolver revocable } }`;
+
+/** Every candidate schema on a chain (design §9.1), read page by page until a page is short. */
+export async function fetchSchemas(easScanUrl: string): Promise<Schema[]> {
+  const schemas: Schema[] = [];
+  for (;;) {
+    const response = await postWithRetry(easScanUrl, JSON.stringify({ query: schemaPageQuery, variables: { skip: schemas.length } }));
+    const page = ((await response.json()) as { data: { schemata: Schema[] } }).data.schemata;
+    schemas.push(...page);
+    if (page.length < schemaPageSize) return schemas;
+  }
 }
 
 /** An attestation as EAS Scan returns it. Times are Unix seconds; EAS writes 0 for unset. */

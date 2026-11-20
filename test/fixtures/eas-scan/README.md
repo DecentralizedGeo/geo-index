@@ -4,7 +4,7 @@ Requests and responses recorded from live EAS Scan GraphQL endpoints, replayed b
 
 | File | What it is |
 |---|---|
-| `schema-page.request.json` | The body discovery sends for a schema page (`src/eas-scan.ts`). |
+| `schema-page.request.json` | The body discovery sends for the first schema page (`src/eas-scan.ts`); a later page differs only in its `skip`. The recorded schema pages below were answered to the earlier single-page body, without `orderBy` and `skip`: each holds fewer than 300 schemas, so it is the whole set either way. |
 | `sepolia-schema-page.json` | The response from `https://sepolia.easscan.org/graphql`, 2026-11-20: 30 schemas, all indexable. |
 | `optimism-schema-page.json` | The response from `https://optimism.easscan.org/graphql`, 2026-11-20: 4 schemas, 3 of them also on Sepolia. |
 | `telos-schema-page.json` | The response from `https://telos.easscan.org/graphql`, 2026-11-20: an empty page, as on a chain with no location schemas. |
@@ -121,3 +121,5 @@ Neither built `id` is an attestation UID: no attestation hashes to it and neithe
 As above, no built `id` is an attestation UID, and each `txid` is the recorded attestation's.
 
 The two BUILT pages of #8 (`built-base-sepolia-proofmode-page-1-refused.json` and `built-base-sepolia-proofmode-page-1-deep.json`) were removed with #17. They held locations that Postgres refused or that made the engine fail a whole `process` batch: a point with a third coordinate, a GeoJSON `Feature`, a `Point` without coordinates, and a `GeometryCollection` nested 2,500 deep. The engine's strict parsers now judge each of them itself (`packages/index-engine/test/location_test.dart`, `test/engine/location.test.ts`), and no location is known that does either. `test/service/sync-refused-row.test.ts` and `test/service/sync-engine-faults.test.ts` now run the recorded `base-sepolia-proofmode-page-1.json` through a stub engine (`test/support/stub-engines/refused-geometry.ts`, `failing-batch.ts`) that sets apart its second attestation, `0xb36b5213…`. `test/service/updated-since.test.ts` reprocesses it under a third such stub, `lost-geometry.ts`, which returns no geometry for that attestation, so that a reprocess removes a record's geometry: no rule change is known that does.
+
+**BUILT, not recorded:** `test/service/discovery-pages.test.ts` builds a full first schema page in code: 300 schemas, each the real 0.2 schema string `0x3902cc7b…` with a `string note<n>` field added, no resolver, revocable. No chain holds 300 location schemas. Sepolia's recorded page is served as the second page.

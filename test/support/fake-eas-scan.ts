@@ -30,7 +30,9 @@ export type ServedAttestation = Attestation & { schemaId: string };
 
 /**
  * Answers the recorded schema-page request with `schemaPages[chainId]` for that
- * chain, and with Telos's recorded empty page for every other chain. Answers a
+ * chain, or, given a list of pages, the request that skips `n` pages' worth
+ * with the list's page `n` and any page past the list with an empty page;
+ * and with Telos's recorded empty page for every other chain. Answers a
  * request recorded as one of `attestationPages[chainId]` (each the name of a
  * `.request.json` and `.json` pair) with its recorded response, or, for an
  * arranged `{ request, response }` pair of names, with another request's
@@ -43,7 +45,7 @@ export type ServedAttestation = Attestation & { schemaId: string };
  * request gets a GraphQL error. A chain told to `fail` answers 502 instead.
  */
 export async function startFakeEasScan(
-  schemaPages: Record<number, string>,
+  schemaPages: Record<number, string | string[]>,
   /** Read at each request, so a test can add a page between runs. */
   attestationPages: Record<number, (string | { request: string; response: string })[]> = {},
   served: Record<number, ServedAttestation[]> = {},
@@ -97,8 +99,10 @@ export async function startFakeEasScan(
         response.writeHead(502, { 'content-type': 'text/html' }).end(badGateway);
         return;
       }
-      if (isDeepStrictEqual(sent, schemaPageRequest)) {
-        response.writeHead(200, { 'content-type': 'application/json' }).end(schemaPages[chainId] ?? empty);
+      if (sent.query === schemaPageRequest.query) {
+        const pages = [schemaPages[chainId] ?? empty].flat();
+        const take = Number(/take: (\d+)/.exec(sent.query)![1]);
+        response.writeHead(200, { 'content-type': 'application/json' }).end(pages[(sent.variables?.skip ?? 0) / take] ?? empty);
         return;
       }
       const page = attestationPages[chainId]
