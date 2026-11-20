@@ -65,12 +65,10 @@ test('an engine that exits without reading a large batch rejects the batch', asy
   await expect(classifySchemas('true', batch)).rejects.toThrow('engine gave no response');
 });
 
-test('the compiled engine processes the ProofMode reference fixture into a CRS84 point with its extras and both flags', async () => {
-  // An offchain attestation: its ABI data is in its signed package's sig.message.data.
+test('the compiled engine processes the ProofMode reference fixture, an offchain attestation whose data is its signed package, into a CRS84 point with its extras, both flags, and the package unchanged with its ABI data and the chain id its domain names', async () => {
   const { attestation } = JSON.parse(recorded('base-sepolia-proofmode-offchain.json')).data;
-  const data: string = JSON.parse(attestation.data).sig.message.data;
 
-  const { results } = await processAttestations(engineBinary, [{ schema: attestation.schema.schema, data }]);
+  const { results } = await processAttestations(engineBinary, [{ schema: attestation.schema.schema, data: attestation.data }]);
 
   expect(results).toEqual([
     {
@@ -93,6 +91,9 @@ test('the compiled engine processes the ProofMode reference fixture into a CRS84
       locationValid: true,
       compliant: false,
       issues: [{ code: 'unknown_lp_version', field: 'lp_version', detail: null }],
+      dataHex: JSON.parse(attestation.data).sig.message.data,
+      signedPackage: attestation.data,
+      domainChainId: 84532,
     },
   ]);
 });

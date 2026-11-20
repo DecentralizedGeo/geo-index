@@ -160,7 +160,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
              extract(epoch FROM time)::bigint AS time, extract(epoch FROM expiration_time)::bigint AS expiration_time,
              extract(epoch FROM revocation_time)::bigint AS revocation_time, ref_uid, revocable, tx_hash,
              lp_version, srs, location_type, location, extras, ST_AsGeoJSON(geom, 15)::json AS geometry, data_hex,
-             location_valid, compliant, issues, source_srid, engine_version, rules_version
+             signed_package, signature_status, location_valid, compliant, issues, source_srid, engine_version, rules_version
            FROM records WHERE uid = $1 AND ($2::bigint IS NULL OR chain_id = $2) ORDER BY chain_id`,
           [uid, chain ?? null],
         ),
@@ -259,7 +259,7 @@ const recordBody = {
   required: [
     'uid', 'chain_id', 'schema_uid', 'type', 'source', 'attester', 'recipient', 'time', 'expiration_time', 'revocation_time',
     'ref_uid', 'revocable', 'tx_hash', 'lp_version', 'srs', 'location_type', 'location', 'extras', 'geometry', 'data_hex',
-    'location_valid', 'compliant', 'issues', 'source_srid', 'engine_version', 'rules_version',
+    'signed_package', 'signature_status', 'location_valid', 'compliant', 'issues', 'source_srid', 'engine_version', 'rules_version',
   ],
   additionalProperties: false,
   properties: {
@@ -291,8 +291,12 @@ const recordBody = {
       additionalProperties: false,
       properties: { type: { type: 'string' }, coordinates: { type: 'array' } },
     },
-    /** The attestation data exactly as received, ABI-encoded, so a caller can decode it and compare. */
+    /** The attestation's ABI data exactly as received (an offchain record's from its signed package), so a caller can decode it and compare. */
     data_hex: nullable('string'),
+    /** An offchain record's signed package, exactly as received, so a caller can verify its signature; null onchain. */
+    signed_package: nullable('string'),
+    /** Whether the index has verified an offchain record's signature itself; null onchain. */
+    signature_status: { type: ['string', 'null'], enum: ['not_verified', null] },
     location_valid: { type: 'boolean' },
     compliant: { type: 'boolean' },
     /** Every issue in full: the issue lookup table gives its message and the flag it affects. */

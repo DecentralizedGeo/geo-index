@@ -80,8 +80,18 @@ async function storePage(
     enginePath,
     page.map((attestation) => ({ schema: schema.schema_string, data: attestation.data })),
   );
-  // Node carries the engine's result to the database unchanged.
-  const records = page.map((attestation, i) => ({ ...attestation, ...results[i].base, ...results[i] }));
+  // Node carries the engine's result to the database unchanged. An EAS Scan offchain record takes its endpoint's
+  // chain; Node raises chain_mismatch when its signed domain names another (ADR 0005).
+  const records = page.map((attestation, i) => {
+    const { domainChainId, issues } = results[i];
+    const mismatch = domainChainId !== undefined && domainChainId !== Number(schema.chain_id);
+    return {
+      ...attestation,
+      ...results[i].base,
+      ...results[i],
+      issues: mismatch ? [...issues, { code: 'chain_mismatch', field: null, detail: String(domainChainId) }] : issues,
+    };
+  });
   const last = page[page.length - 1];
   await pool.query(
     `WITH page AS (
@@ -89,16 +99,21 @@ async function storePage(
          id text, attester text, recipient text, "refUID" text, revocable boolean,
          "revocationTime" bigint, "expirationTime" bigint, time bigint, txid text, data text,
          lp_version text, srs text, location_type text, location jsonb, extras jsonb,
-         geometry jsonb, "sourceSrid" integer, "locationValid" boolean, compliant boolean, issues jsonb)
+         geometry jsonb, "sourceSrid" integer, "locationValid" boolean, compliant boolean, issues jsonb,
+         "dataHex" text, "signedPackage" text)
      ),
      stored AS (
        INSERT INTO records (chain_id, uid, schema_uid, type, source, attester, recipient, time, expiration_time,
          revocation_time, ref_uid, revocable, tx_hash, lp_version, srs, location_type, location, extras, geom,
-         source_srid, data_hex, location_valid, compliant, issues, engine_version, rules_version)
-       SELECT $2, id, $3, 'onchain', 'eas_scan', lower(attester), lower(recipient), to_timestamp(time),
-         to_timestamp(nullif("expirationTime", 0)), to_timestamp(nullif("revocationTime", 0)), "refUID", revocable,
-         txid, lp_version, srs, location_type, location, extras, ST_SetSRID(ST_GeomFromGeoJSON(geometry), 4326),
-         "sourceSrid", data, "locationValid", compliant, issues, $4, $5
+         source_srid, data_hex, signed_package, signature_status, location_valid, compliant, issues, engine_version,
+         rules_version)
+       -- EAS Scan gives an offchain attestation an empty txid (design §4). Its signature is not verified in v1.
+       SELECT $2, id, $3, CASE WHEN txid = '' THEN 'offchain' ELSE 'onchain' END, 'eas_scan', lower(attester),
+         lower(recipient), to_timestamp(time), to_timestamp(nullif("expirationTime", 0)),
+         to_timestamp(nullif("revocationTime", 0)), "refUID", revocable, nullif(txid, ''), lp_version, srs,
+         location_type, location, extras, ST_SetSRID(ST_GeomFromGeoJSON(geometry), 4326), "sourceSrid",
+         coalesce("dataHex", data), "signedPackage", CASE WHEN txid = '' THEN 'not_verified' END, "locationValid",
+         compliant, issues, $4, $5
        FROM page
        ON CONFLICT (chain_id, uid) DO NOTHING
      )

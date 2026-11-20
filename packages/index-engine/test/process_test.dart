@@ -7,21 +7,25 @@ import 'package:location_protocol/location_protocol.dart';
 import 'package:test/test.dart';
 
 /// A `process` item from an attestation recorded from EAS Scan in the repo's
-/// shared fixtures: its schema string and its ABI data. An offchain
-/// attestation's data is its signed package, whose ABI data is in
-/// `sig.message.data`.
+/// shared fixtures: its schema string and its data as received. An offchain
+/// attestation's data is its signed package.
 Map<String, Object?> recordedItem(String name) {
   final body = jsonDecode(
     File('../../test/fixtures/eas-scan/$name').readAsStringSync(),
   );
   final attestation = body['data']['attestation'] as Map<String, Object?>;
-  final data = attestation['data'] as String;
   return {
     'schema': (attestation['schema'] as Map<String, Object?>)['schema'],
-    'data': data.startsWith('{')
-        ? jsonDecode(data)['sig']['message']['data']
-        : data,
+    'data': attestation['data'],
   };
+}
+
+/// An item's ABI data: its data, or a signed package's `sig.message.data`.
+String abiData(Map<String, Object?> item) {
+  final data = item['data'] as String;
+  return data.startsWith('{')
+      ? jsonDecode(data)['sig']['message']['data']
+      : data;
 }
 
 /// Sends one item to `process` and returns its result.
@@ -115,6 +119,7 @@ Object? encoderValue(String type, Object? value) => switch (value) {
 const fixtures = [
   'base-sepolia-proofmode-offchain.json',
   'base-sepolia-proofmode-offchain-shifted.json',
+  'sepolia-legacy-offchain-v1.json',
   'sepolia-v0.2.0-geojson-point.json',
   'base-sepolia-v0.2-point.json',
   'sepolia-legacy-geojson.json',
@@ -135,9 +140,9 @@ void main() {
     test('the ProofMode reference fixture decodes to a CRS84 point with its other '
         'fields as extras, location-valid but not compliant under its unlisted '
         'version', () {
-      final result = process(
-        recordedItem('base-sepolia-proofmode-offchain.json'),
-      );
+      final item = recordedItem('base-sepolia-proofmode-offchain.json');
+
+      final result = process(item);
 
       expect(result, {
         'base': {
@@ -169,6 +174,47 @@ void main() {
         'issues': [
           {'code': 'unknown_lp_version', 'field': 'lp_version', 'detail': null},
         ],
+        'dataHex': abiData(item),
+        'signedPackage': item['data'],
+        'domainChainId': 84532,
+      });
+    });
+
+    test('a signed package of EAS offchain version 1 is decoded from its '
+        'sig.message.data, and returned unchanged with its ABI data and the '
+        'chain id its signed domain names', () {
+      final item = recordedItem('sepolia-legacy-offchain-v1.json');
+
+      final result = process(item);
+
+      expect(result, {
+        'base': {
+          'lp_version': null,
+          'srs': 'EPSG:4326',
+          'location_type': 'geojson-point',
+          'location': '{"type":"Point","coordinates":[-122.4194,37.7749]}',
+        },
+        'extras': {
+          'eventTimestamp': '1773168751',
+          'recipeType': <Object?>[],
+          'recipePayload': <Object?>[],
+          'mediaType': <Object?>[],
+          'mediaData': <Object?>[],
+          'memo': 'Hello World!',
+        },
+        'geometry': {
+          'type': 'Point',
+          'coordinates': [-122.4194, 37.7749],
+        },
+        'sourceSrid': 4326,
+        'locationValid': true,
+        'compliant': false,
+        'issues': [
+          {'code': 'missing_base_field', 'field': 'lp_version', 'detail': null},
+        ],
+        'dataHex': abiData(item),
+        'signedPackage': item['data'],
+        'domainChainId': 11155111,
       });
     });
 
@@ -281,7 +327,7 @@ void main() {
         'points past its end, gives undecodable_data', () {
       // The decoder throws an Error here, not an exception.
       final item = recordedItem('sepolia-v0.2.0-geojson-point.json');
-      final data = item['data'] as String;
+      final data = abiData(item);
 
       final result = process({...item, 'data': data.substring(0, 2 + 3 * 64)});
 
@@ -313,7 +359,7 @@ void main() {
             result['base'] as Map<String, Object?>,
             result['extras'] as Map,
           ),
-          item['data'],
+          abiData(item),
         );
       });
     }

@@ -34,7 +34,7 @@ export interface ClassifySchemaResult {
   generation: 'legacy' | '0.1' | '0.2' | null;
 }
 
-/** A `process` item: an attestation's ABI data and its schema string. */
+/** A `process` item: an attestation's data, ABI hex or an offchain attestation's signed package, and its schema string. */
 export interface ProcessItem {
   schema: string;
   data: string;
@@ -59,6 +59,12 @@ export interface ProcessResult {
   locationValid: boolean;
   compliant: boolean;
   issues: Issue[];
+  /** When the data was a signed package: the ABI data in its `sig.message.data`. */
+  dataHex?: string;
+  /** When the data was a signed package: the package exactly as received. */
+  signedPackage?: string;
+  /** When the data was a signed package: the chain id its signed domain names. */
+  domainChainId?: number;
 }
 
 type Request = { id: string; cmd: string; input: unknown };

@@ -64,6 +64,8 @@ test('an attestation whose data does not decode is stored and served with its ra
     extras: {},
     geometry: null,
     data_hex: attestation.data,
+    signed_package: null,
+    signature_status: null,
     location_valid: false,
     compliant: false,
     issues: [{ ...info.issues.find((kind) => kind.code === 'undecodable_data'), field: null, detail: 'LP_INVALID_PAYLOAD' }],
@@ -125,6 +127,8 @@ test('an attestation whose location is not a string is served in full, its locat
     },
     geometry: null,
     data_hex: attestation.data,
+    signed_package: null,
+    signature_status: null,
     location_valid: false,
     compliant: false,
     issues: [
