@@ -1,6 +1,6 @@
 import type pg from 'pg';
 import { type Attestation, type Cursor, fetchAttestationPage } from './eas-scan.ts';
-import { engineInfo, type InfoResult, type ProcessError, type ProcessResult, processAttestations } from './engine.ts';
+import { engineInfo, type InfoResult, type ProcessResult, processAttestations } from './engine.ts';
 
 /** Which part of the index a sync run covers: every synced chain and stored schema, or only those named. */
 export interface SyncScope {
@@ -101,7 +101,10 @@ async function syncChain(
 
 /**
  * Processes one page and stores its records, under the run's engine and rule-set
- * versions, and the cursor after it; returns that cursor.
+ * versions, and the cursor after it; returns that cursor. When Postgres refuses
+ * the page, each record is stored alone with the cursor at it, and one it
+ * refuses is stored as an `engine_error` record in its place, so that one
+ * attestation cannot block its schema.
  */
 async function storePage(
   pool: pg.Pool,
@@ -120,10 +123,32 @@ async function storePage(
   // could not return the data of goes to no engine: Node stores it with unfetchable_data (design §9.2).
   const records = page.map((attestation) => {
     const result = attestation.data === null ? unfetchable : processed.next().value!;
-    if ('error' in result) return { ...attestation, ...engineErrorRecord(result) };
+    if ('error' in result) return { ...attestation, ...engineErrorRecord(result.error.code) };
     return { ...attestation, ...result.base, ...withChainCheck(result, schema.chain_id) };
   });
   const last = page[page.length - 1];
+  try {
+    await storeRecords(pool, info, schema, records, last);
+  } catch {
+    for (const [i, record] of records.entries()) {
+      try {
+        await storeRecords(pool, info, schema, [record], page[i]);
+      } catch {
+        await storeRecords(pool, info, schema, [{ ...page[i], ...engineErrorRecord(null) }], page[i]);
+      }
+    }
+  }
+  return { time: last.timeCreated, id: last.id };
+}
+
+/** Stores records, and the cursor at the given attestation, in one statement. */
+async function storeRecords(
+  pool: pg.Pool,
+  info: InfoResult,
+  schema: { chain_id: string; uid: string },
+  records: object[],
+  cursorAt: Attestation,
+): Promise<void> {
   await pool.query(
     `WITH page AS (
        SELECT * FROM jsonb_to_recordset($1::jsonb) AS p(
@@ -154,9 +179,8 @@ async function storePage(
      )
      INSERT INTO sync_state (chain_id, schema_uid, cursor_time, cursor_id) VALUES ($2, $3, to_timestamp($6), $7)
      ON CONFLICT (chain_id, schema_uid) DO UPDATE SET cursor_time = excluded.cursor_time, cursor_id = excluded.cursor_id`,
-    [JSON.stringify(records), schema.chain_id, schema.uid, info.engineVersion, info.rulesVersion, last.timeCreated, last.id],
+    [JSON.stringify(records), schema.chain_id, schema.uid, info.engineVersion, info.rulesVersion, cursorAt.timeCreated, cursorAt.id],
   );
-  return { time: last.timeCreated, id: last.id };
 }
 
 /**
@@ -184,14 +208,15 @@ const unfetchable: ProcessResult = {
 
 /**
  * What is stored for an attestation the engine faulted on (ADR 0003; design
- * §7.1): no base fields, extras or geometry, both flags false, and one
- * `engine_error` issue whose detail is the engine's error code.
+ * §7.1), or whose record Postgres refused: no base fields, extras or geometry,
+ * both flags false, and one `engine_error` issue whose detail is the engine's
+ * error code, null when there is none.
  */
-function engineErrorRecord(fault: ProcessError) {
+function engineErrorRecord(code: string | null) {
   return {
     extras: {},
     locationValid: false,
     compliant: false,
-    issues: [{ code: 'engine_error', field: null, detail: fault.error.code }],
+    issues: [{ code: 'engine_error', field: null, detail: code }],
   };
 }

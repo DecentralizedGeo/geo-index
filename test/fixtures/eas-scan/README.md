@@ -53,6 +53,14 @@ To serve a record whose `expiration_time` or `revocation_time` is set, `test/ser
 
 To sync a signed package from an endpoint whose chain its signed domain does not name (`chain_mismatch`, ADR 0005), `test/service/offchain.test.ts` has the fake answer Sepolia's requests for the ProofMode schema `0xde87be8a…` with `base-sepolia-proofmode-page-1.json` and `base-sepolia-proofmode-page-2.json`, byte for byte: the requests are the same on both chains, and Sepolia's schema page lists that schema too. No real mismatch is known: all 26 offchain packages on indexable schemas name their endpoint's chain ([offchain-verify](../../../docs/review/offchain-verify/result.ndjson)).
 
+## BUILT
+
+Each of these is a recorded response with attestation data **built** for a case no recorded attestation gives: unlike the arranged files, it holds data no one attested. Every other field, and every other attestation, is as received. Each built row's `data` is the recorded row's ABI data decoded against the ProofMode schema string, with its `location_type` and `location` replaced, and encoded again (viem `decodeAbiParameters` / `encodeAbiParameters`). QA on 2026-11-20 found none of the 1,742 attestations in [`samples.ndjson`](../../../docs/review/rules-vs-data/samples.ndjson) (every attestation on an indexable schema) whose record Postgres refuses.
+
+| File | What it is |
+|---|---|
+| `base-sepolia-proofmode-page-1-built-refused.json` | `base-sepolia-proofmode-page-1.json` (its request is the same), with a location Postgres refuses in its 2nd to 4th attestations: `0xb36b5213…` a point with a third coordinate under `geojson-point` (`{"type":"Point","coordinates":[-74.006,40.7128,10]}`), `0xf566a32a…` a GeoJSON `Feature` under `geojson` (`{"type":"Feature","geometry":{"type":"Point","coordinates":[-74.006,40.7128]},"properties":{}}`), and `0x71049081…` a point without coordinates under `geojson` (`{"type":"Point"}`). |
+
 ## Single attestations, for the engine tests
 
 Each is the answer to `<name>.request.json`, which asks one endpoint for one attestation's `data`, `time` and schema string. The engine's Dart tests and the Node-side binary suite send its schema string, `data` and `time`, as received, to `process`. An offchain attestation's `data` is its signed package, whose ABI data is in `sig.message.data`. Each was re-recorded on 2026-11-20 when `process` began taking the attestation's `time`; apart from `time`, each response is the same as the first recording.
