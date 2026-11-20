@@ -56,6 +56,12 @@ const issueKinds = [
     'The data does not decode against the schema.',
     Affects.locationValid,
   ),
+  // Raised by Node, which alone knows what EAS Scan could not return.
+  IssueKind(
+    'unfetchable_data',
+    "EAS Scan could not return the item's data.",
+    Affects.locationValid,
+  ),
   IssueKind(
     'unrecognised_location_type',
     'The location type is not one the engine reads.',

@@ -1,6 +1,6 @@
 import type pg from 'pg';
-import { type Attestation, attestationPageSize, type Cursor, fetchAttestationPage } from './eas-scan.ts';
-import { processAttestations } from './engine.ts';
+import { type Attestation, type Cursor, fetchAttestationPage } from './eas-scan.ts';
+import { type ProcessResult, processAttestations } from './engine.ts';
 
 /** Which part of the index a sync run covers: every synced chain and stored schema, or only those named. */
 export interface SyncScope {
@@ -61,10 +61,10 @@ async function syncChain(
   for (const schema of schemas) {
     let cursor: Cursor = { time: Number(schema.cursor_time ?? 0), id: schema.cursor_id ?? '' };
     for (;;) {
-      const page = await fetchAttestationPage(chain.eas_scan_url, schema.uid, cursor);
-      if (page.length === 0) break;
-      cursor = await storePage(pool, enginePath, schema, page);
-      if (page.length < attestationPageSize) break;
+      const { attestations, size } = await fetchAttestationPage(chain.eas_scan_url, schema.uid, cursor);
+      if (attestations.length === 0) break;
+      cursor = await storePage(pool, enginePath, schema, attestations);
+      if (attestations.length < size) break;
     }
   }
 }
@@ -78,17 +78,20 @@ async function storePage(
 ): Promise<Cursor> {
   const { info, results } = await processAttestations(
     enginePath,
-    page.map((attestation) => ({ schema: schema.schema_string, data: attestation.data })),
+    page.flatMap(({ data }) => (data === null ? [] : [{ schema: schema.schema_string, data }])),
   );
+  const processed = results.values();
   // Node carries the engine's result to the database unchanged. An EAS Scan offchain record takes its endpoint's
-  // chain; Node raises chain_mismatch when its signed domain names another (ADR 0005).
-  const records = page.map((attestation, i) => {
-    const { domainChainId, issues } = results[i];
+  // chain; Node raises chain_mismatch when its signed domain names another (ADR 0005). An attestation EAS Scan
+  // could not return the data of goes to no engine: Node stores it with unfetchable_data (design §9.2).
+  const records = page.map((attestation) => {
+    const result = attestation.data === null ? unfetchable : processed.next().value!;
+    const { domainChainId, issues } = result;
     const mismatch = domainChainId !== undefined && domainChainId !== Number(schema.chain_id);
     return {
       ...attestation,
-      ...results[i].base,
-      ...results[i],
+      ...result.base,
+      ...result,
       issues: mismatch ? [...issues, { code: 'chain_mismatch', field: null, detail: String(domainChainId) }] : issues,
     };
   });
@@ -123,3 +126,14 @@ async function storePage(
   );
   return { time: last.timeCreated, id: last.id };
 }
+
+/** The result an unfetchable attestation is stored with, the same shape as an undecodable one's (design §9.2). */
+const unfetchable: ProcessResult = {
+  base: { lp_version: null, srs: null, location_type: null, location: null },
+  extras: {},
+  geometry: null,
+  sourceSrid: null,
+  locationValid: false,
+  compliant: false,
+  issues: [{ code: 'unfetchable_data', field: null, detail: null }],
+};
