@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { engineInfo } from '../../src/engine.ts';
-import { engineBinary, markedAttestation, stubEngines } from '../support/engine.ts';
+import { engineBinary, markedAttestations, stubEngines } from '../support/engine.ts';
 import { type FakeEasScan, recorded, startFakeEasScan } from '../support/fake-eas-scan.ts';
 import { type Service, startService } from '../support/service.ts';
 
 const sepolia = 11155111;
+const baseSepolia = 84532;
 const bearer = { authorization: 'Bearer the-admin-secret' };
 // The first attestations on Sepolia's recorded ProofMode pages 1 and 2.
 const firstOnPage1 = '0xf7ea88c44519ae9f9b1a458104de8bf6a639f4c2cba46accddeba4bbadb38a01';
@@ -12,11 +13,17 @@ const firstOnPage2 = '0x3948e22fb477491b578bda4f92e32db4eac06db29bd522d93b775f72
 
 describe('an attestation the engine faults on', () => {
   // The fake answers only the pages recorded here, so a test can add one.
-  const attestationPages = { [sepolia]: ['sepolia-proofmode-page-1'] };
+  const attestationPages = {
+    [sepolia]: ['sepolia-proofmode-page-1'],
+    [baseSepolia]: ['base-sepolia-proofmode-page-1', 'base-sepolia-proofmode-page-2'],
+  };
   let easScan: FakeEasScan;
   let service: Service;
   beforeAll(async () => {
-    easScan = await startFakeEasScan({ [sepolia]: recorded('sepolia-schema-page.json') }, attestationPages);
+    easScan = await startFakeEasScan(
+      { [sepolia]: recorded('sepolia-schema-page.json'), [baseSepolia]: recorded('base-sepolia-schema-page.json') },
+      attestationPages,
+    );
     service = await startService({
       adminToken: 'the-admin-secret',
       enginePath: stubEngines.errorEntry,
@@ -30,25 +37,56 @@ describe('an attestation the engine faults on', () => {
     await easScan.close();
   });
   const record = (uid: string) => service.request('GET', '/v1/record/{uid}', { params: { uid } });
+  const recordedData = ({ uid, page }: { uid: string; page: string }): string =>
+    JSON.parse(recorded(`${page}.json`)).data.attestations.find((attestation: { id: string }) => attestation.id === uid).data;
+  const engineError = {
+    code: 'engine_error',
+    field: null,
+    detail: 'LP_ENGINE_FAULT',
+    message: 'The engine faulted on the item.',
+    affects: 'location_valid',
+  };
+  const noResult = {
+    lp_version: null,
+    srs: null,
+    location_type: null,
+    location: null,
+    extras: {},
+    geometry: null,
+    source_srid: null,
+    location_valid: false,
+    compliant: false,
+    issues: [engineError],
+  };
 
-  test('is stored as an engine_error record, and the rest of its page normally', async () => {
-    const faulted = await record(markedAttestation);
+  test('is stored as an engine_error record with its raw data, and the rest of its page normally', async () => {
+    const faulted = await record(markedAttestations.onchain.uid);
     expect(faulted.status).toBe(200);
     expect(faulted.body).toMatchObject({
-      uid: markedAttestation,
+      uid: markedAttestations.onchain.uid,
       chain_id: sepolia,
-      lp_version: null,
-      srs: null,
-      location_type: null,
-      location: null,
-      geometry: null,
-      source_srid: null,
-      location_valid: false,
-      compliant: false,
-      issues: ['engine_error'],
+      type: 'onchain',
+      ...noResult,
+      data_hex: recordedData(markedAttestations.onchain),
+      signed_package: null,
+      signature_status: null,
     });
 
-    expect((await record(firstOnPage1)).body).toMatchObject({ location_type: 'geojson', location_valid: true, issues: ['unknown_lp_version'] });
+    expect((await record(firstOnPage1)).body).toMatchObject({ location_type: 'geojson', location_valid: true });
+  });
+
+  test('offchain, is stored as an engine_error record with its signed package as received, and no ABI data', async () => {
+    const faulted = await record(markedAttestations.offchain.uid);
+    expect(faulted.status).toBe(200);
+    expect(faulted.body).toMatchObject({
+      uid: markedAttestations.offchain.uid,
+      chain_id: baseSepolia,
+      type: 'offchain',
+      ...noResult,
+      data_hex: null,
+      signed_package: recordedData(markedAttestations.offchain),
+      signature_status: 'not_verified',
+    });
   });
 
   test('does not stop the next sync from continuing past it', async () => {
@@ -63,9 +101,9 @@ describe('an attestation the engine faults on', () => {
 describe('an engine that does not answer info', () => {
   let easScan: FakeEasScan;
   let service: Service;
+  const options = { adminToken: 'the-admin-secret', easScanUrl: (chain: { chain_id: number }) => easScan.urlFor(chain.chain_id) };
   beforeAll(async () => {
     easScan = await startFakeEasScan({ [sepolia]: recorded('sepolia-schema-page.json') }, { [sepolia]: ['sepolia-proofmode-page-1'] });
-    const options = { adminToken: 'the-admin-secret', easScanUrl: (chain: { chain_id: number }) => easScan.urlFor(chain.chain_id) };
     service = await startService(options);
     expect((await service.request('POST', '/admin/schema/discover', { headers: bearer })).status).toBe(204);
     await service.restart({ ...options, enginePath: stubEngines.failingInfo });
@@ -78,13 +116,15 @@ describe('an engine that does not answer info', () => {
   test('starts no sync run: nothing is stored, and each chain shows the error', async () => {
     expect((await service.request('POST', '/admin/sync', { headers: bearer })).status).toBe(204);
 
-    expect((await service.request('GET', '/v1/record/{uid}', { params: { uid: firstOnPage1 } })).status).toBe(404);
     const { chains } = (await service.request('GET', '/v1/chain/list')).body as {
       chains: { chain_id: number; synced: boolean; last_synced_at: number | null; last_sync_error: string | null }[];
     };
     for (const chain of chains.filter((listed) => listed.synced)) {
       expect(chain).toMatchObject({ last_synced_at: null, last_sync_error: expect.stringContaining('info') });
     }
+    // The record route asks the engine for `info` too, so it is read with the compiled engine.
+    await service.restart(options);
+    expect((await service.request('GET', '/v1/record/{uid}', { params: { uid: firstOnPage1 } })).status).toBe(404);
   });
 });
 

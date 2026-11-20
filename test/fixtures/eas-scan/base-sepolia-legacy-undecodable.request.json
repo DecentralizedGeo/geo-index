@@ -1,0 +1,1 @@
+{"query": "query($id: String!) { attestation(where: { id: $id }) { id data schema { schema } } }", "variables": {"id": "0xcac16c56f5d64bd3e18304b876aeed5421cb557bcbcb2d6388360eceac6f5b3b"}}

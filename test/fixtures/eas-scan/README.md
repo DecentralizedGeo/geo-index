@@ -8,35 +8,50 @@ Requests and responses recorded from live EAS Scan GraphQL endpoints, replayed b
 | `sepolia-schema-page.json` | The response from `https://sepolia.easscan.org/graphql`, 2026-11-20: 30 schemas, all indexable. |
 | `optimism-schema-page.json` | The response from `https://optimism.easscan.org/graphql`, 2026-11-20: 4 schemas, 3 of them also on Sepolia. |
 | `telos-schema-page.json` | The response from `https://telos.easscan.org/graphql`, 2026-11-20: an empty page, as on a chain with no location schemas. |
+| `base-sepolia-schema-page.json` | The response from `https://base-sepolia.easscan.org/graphql`, 2026-11-20: 5 schemas, all indexable, the legacy schema `0xba4171c9…` among them. |
 | `sepolia-proofmode-page-1.json` | The first attestation page sync asks Sepolia for on the ProofMode schema `0xde87be8a…`, from the cursor `(0, '')`, 2026-11-20: 30 onchain attestations. |
 | `sepolia-proofmode-page-2.json` | The next page, from the cursor at page 1's last attestation, 2026-11-20: 30 more. |
 | `sepolia-proofmode-page-3.json` | The next page, from the cursor at page 2's last attestation, 2026-11-20: 30 more. |
 | `sepolia-empty-attestation-page.json` | An attestation page for a Sepolia schema with no attestations (`0x1ca39632…`), 2026-11-20. The fake answers every attestation-page request it has no recording for with it. |
-| `base-sepolia-schema-page.json` | The response from `https://base-sepolia.easscan.org/graphql`, 2026-11-20: 5 schemas. |
+| `base-sepolia-legacy-page-1.json` | The first attestation page sync asks Base Sepolia for on the legacy schema `0xba4171c9…`, from the cursor `(0, '')`, 2026-11-20: 30 onchain attestations. |
+| `base-sepolia-legacy-page-2.json` | The next page, from the cursor at page 1's last attestation, 2026-11-20: the last 11. Its sixth and seventh (`0xcac16c56…`, `0xc0dbe93e…`) hold 384 bytes written for another schema, which do not decode. |
+| `sepolia-0x5894dbce-page-1.json` | The first attestation page sync asks Sepolia for on the legacy schema `0x5894dbce…`, whose `location` is a `uint40[]`, from the cursor `(0, '')`, 2026-11-20: all 24 of its attestations, onchain. |
 | `sepolia-0x509c17cf-page-1.json` | The first attestation page sync asks Sepolia for on the legacy schema `0x509c17cf…`, from the cursor `(0, '')`, 2026-11-20: all 15 of its attestations, onchain. |
+| `base-sepolia-proofmode-page-1.json` | The first attestation page sync asks Base Sepolia for on the ProofMode schema `0xde87be8a…`, from the cursor `(0, '')`, 2026-11-20: 30 onchain attestations. Its first 15 are `base-sepolia-proofmode-page-1-cut.json`. |
+| `base-sepolia-proofmode-page-2.json` | The next page, from the cursor at page 1's last attestation, 2026-11-20: the last 11, of which the seventh and eighth (`0x52950aaf…`, `0x212ce11f…`) are offchain, each with an empty `txid` and its signed package, naming Base Sepolia, as its `data`. |
 | `ink-sepolia-502.html` | The body `https://ink-sepolia.easscan.org/graphql` answered with HTTP 502, 2026-11-20 (a maintenance page). The fake answers with it, as 502, for a chain a test tells to `fail`. |
 
 Each `<name>.request.json` beside a response is the body that was sent for it. Every response file is the body exactly as received, except the arranged files below. To re-record, send the request body to the endpoint and save what comes back.
+
+The attestation pages, arranged ones included, were re-recorded on 2026-11-20 when sync began asking for `txid`, and each arrangement below was applied again with the same cut; apart from `txid`, each response is the same as the first recording.
 
 ## Arranged from recordings
 
 Each of these is a recorded response with entries removed, to set up a case the live data does not give directly. Nothing in them is invented: every entry left is as received.
 
+One arrangement is not a file. To put one UID on two chains (ADR 0005), `test/service/record.test.ts` has the fake answer Sepolia's request for the legacy schema `0xba4171c9…` from the cursor `(0, '')` with `base-sepolia-legacy-page-1.json`, byte for byte: the request is the same on both chains, and Sepolia's schema page lists that schema too. No real UID was found on two chains: on 2026-11-20 each of the 1,742 attestation UIDs in [`samples.ndjson`](../../../docs/review/rules-vs-data/samples.ndjson) (every attestation on an indexable schema, fetched 2026-11-18) was looked up on all 17 synced chains' endpoints, read-only, and none was on a second chain. Polygon Amoy, Scroll Sepolia and Ink Sepolia answered every lookup with an error page, and 8 of the 9 lookups on Sepolia failed, so those four chains were only partly checked.
+
 | File | What it is |
 |---|---|
 | `sepolia-schema-page-without-proofmode.json` | `sepolia-schema-page.json` without the ProofMode schema `0xde87be8a…`, so that a first discovery finds every other Sepolia schema and a later one finds ProofMode as new. |
 | `base-sepolia-proofmode-page-1-cut.json` | The response to its request (Base Sepolia, ProofMode `0xde87be8a…`, cursor `(0, '')`), 2026-11-20, cut to its first 15 attestations. The 14th to 17th were created in the same second (`timeCreated` 1794413203), so the cut falls inside that run, as a page boundary can. Live, the first page holds 30 and no page boundary from `(0, '')` falls inside a same-second run. |
-| `base-sepolia-proofmode-after-cut.json` | The response to its request, the page after the cut (cursor at the 15th attestation, `0x7557cd0f…`), 2026-11-20, without its last 5 rows: the 2 offchain attestations (`0x52950aaf…`, `0x212ce11f…`) and the 3 onchain ones created after them. It is the page as EAS Scan would have answered before 2026-11-17, when the first of those 5 was created. It starts with the other 2 attestations of the same second. The offchain rows are left out because the engine refuses a whole `process` batch that holds one (`LP_BAD_REQUEST`, invalid hex), and offchain rows are ticket #12's. |
+| `base-sepolia-proofmode-after-cut.json` | The response to its request, the page after the cut (cursor at the 15th attestation, `0x7557cd0f…`), 2026-11-20, without its last 5 rows: the 2 offchain attestations (`0x52950aaf…`, `0x212ce11f…`) and the 3 onchain ones created after them. It is the page as EAS Scan would have answered before 2026-11-17, when the first of those 5 was created. It starts with the other 2 attestations of the same second. The offchain rows were left out because the engine then refused a whole `process` batch that held one (`LP_BAD_REQUEST`, invalid hex); `base-sepolia-proofmode-page-2.json` holds them. |
+
+To sync a signed package from an endpoint whose chain its signed domain does not name (`chain_mismatch`, ADR 0005), `test/service/offchain.test.ts` has the fake answer Sepolia's requests for the ProofMode schema `0xde87be8a…` with `base-sepolia-proofmode-page-1.json` and `base-sepolia-proofmode-page-2.json`, byte for byte: the requests are the same on both chains, and Sepolia's schema page lists that schema too. No real mismatch is known: all 26 offchain packages on indexable schemas name their endpoint's chain ([offchain-verify](../../../docs/review/offchain-verify/result.ndjson)).
 
 ## Single attestations, for the engine tests
 
-Each is the answer to `<name>.request.json`, which asks one endpoint for one attestation's `data` and schema string. The engine's Dart tests and the Node-side binary suite send its schema string and ABI data to `process`. An offchain attestation's `data` is its signed package; the tests take its ABI data from `sig.message.data`.
+Each is the answer to `<name>.request.json`, which asks one endpoint for one attestation's `data` and schema string. The engine's Dart tests and the Node-side binary suite send its schema string and `data`, as received, to `process`. An offchain attestation's `data` is its signed package, whose ABI data is in `sig.message.data`.
 
 | File | Endpoint, 2026-11-20 | What it is |
 |---|---|---|
 | `base-sepolia-proofmode-offchain.json` | `base-sepolia.easscan.org` | The stand-in for the ProofMode reference fixture (design §4), accepted by the user on 2026-11-20 (#4): the attestation the user supplied is signed for Sepolia and is not in the repo, and this one is signed for Base Sepolia. Offchain, `lp_version` `1.0.0`, `urn:ogc:def:crs:EPSG::4326`, bare `geojson`, a point in longitude-latitude order, an event timestamp in milliseconds. |
+| `sepolia-legacy-offchain-v1.json` | `sepolia.easscan.org` | A legacy offchain attestation (`0x08e2cd16…`) whose signed package is of EAS offchain version 1, the only one of that version in the [offchain-verify](../../../docs/review/offchain-verify/result.ndjson) sample. |
 | `base-sepolia-proofmode-offchain-shifted.json` | `base-sepolia.easscan.org` | A ProofMode offchain attestation with its fields shifted: the GeoJSON is in `location_type` and the event timestamp in `location`. |
 | `sepolia-v0.2.0-geojson-point.json` | `sepolia.easscan.org` | `lp_version` `0.2.0`, CRS84, `geojson-point`. |
 | `base-sepolia-v0.2-point.json` | `base-sepolia.easscan.org` | `lp_version` `0.2`, `EPSG:4326`, `point`. |
 | `sepolia-legacy-geojson.json` | `sepolia.easscan.org` | A legacy attestation (no version field, `locationType`), `EPSG:4326`, `geojson`. |
 | `base-sepolia-v0.2-polygon.json` | `base-sepolia.easscan.org` | `lp_version` `0.2`, `EPSG:4326`, `polygon`. |
+| `base-legacy-undecodable-short.json` | `base.easscan.org` | A legacy attestation whose data is two bytes, `0x835f`: it does not decode ([rules-vs-data](../../../docs/review/rules-vs-data/undecoded.out)). |
+| `base-sepolia-legacy-undecodable.json` | `base-sepolia.easscan.org` | A legacy attestation whose 384 bytes of data were written for another schema: it does not decode. The same attestation is on `base-sepolia-legacy-page-2.json`. |
+| `sepolia-v0.1-stray-spaces.json` | `sepolia.easscan.org` | An attestation on the 0.1 schema `0xcb0405c0…`, whose string has a space after each comma: `uint8 specVersion` 1, `EPSG:4326`, `decimalDegrees`, a text pair. Recorded 2026-11-20. |

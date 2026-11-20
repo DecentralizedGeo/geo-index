@@ -99,28 +99,44 @@ async function storePage(
     enginePath,
     page.map((attestation) => ({ schema: schema.schema_string, data: attestation.data })),
   );
-  // Node carries the engine's result to the database unchanged.
+  // Node carries the engine's result to the database unchanged. An EAS Scan offchain record takes its endpoint's
+  // chain; Node raises chain_mismatch when its signed domain names another (ADR 0005).
   const records = page.map((attestation, i) => {
     const result = results[i];
-    return 'error' in result ? { ...attestation, ...engineErrorRecord(attestation, result) } : { ...attestation, ...result.base, ...result };
+    if ('error' in result) return { ...attestation, ...engineErrorRecord(result) };
+    const { domainChainId, issues } = result;
+    const mismatch = domainChainId !== undefined && domainChainId !== Number(schema.chain_id);
+    return {
+      ...attestation,
+      ...result.base,
+      ...result,
+      issues: mismatch ? [...issues, { code: 'chain_mismatch', field: null, detail: String(domainChainId) }] : issues,
+    };
   });
   const last = page[page.length - 1];
   await pool.query(
     `WITH page AS (
        SELECT * FROM jsonb_to_recordset($1::jsonb) AS p(
          id text, attester text, recipient text, "refUID" text, revocable boolean,
-         "revocationTime" bigint, "expirationTime" bigint, time bigint,
-         lp_version text, srs text, location_type text, location jsonb,
-         geometry jsonb, "sourceSrid" integer, "locationValid" boolean, compliant boolean, issues jsonb, data_hex text)
+         "revocationTime" bigint, "expirationTime" bigint, time bigint, txid text, data text,
+         lp_version text, srs text, location_type text, location jsonb, extras jsonb,
+         geometry jsonb, "sourceSrid" integer, "locationValid" boolean, compliant boolean, issues jsonb,
+         "dataHex" text, "signedPackage" text)
      ),
      stored AS (
        INSERT INTO records (chain_id, uid, schema_uid, type, source, attester, recipient, time, expiration_time,
-         revocation_time, ref_uid, revocable, lp_version, srs, location_type, location, geom, source_srid,
-         location_valid, compliant, issues, data_hex, engine_version, rules_version)
-       SELECT $2, id, $3, 'onchain', 'eas_scan', attester, recipient, to_timestamp(time),
-         to_timestamp(nullif("expirationTime", 0)), to_timestamp(nullif("revocationTime", 0)), "refUID", revocable,
-         lp_version, srs, location_type, location, ST_SetSRID(ST_GeomFromGeoJSON(geometry), 4326), "sourceSrid",
-         "locationValid", compliant, issues, data_hex, $4, $5
+         revocation_time, ref_uid, revocable, tx_hash, lp_version, srs, location_type, location, extras, geom,
+         source_srid, data_hex, signed_package, signature_status, location_valid, compliant, issues, engine_version,
+         rules_version)
+       -- EAS Scan gives an offchain attestation an empty txid (design §4). Its signature is not verified in v1.
+       SELECT $2, id, $3, CASE WHEN txid = '' THEN 'offchain' ELSE 'onchain' END, 'eas_scan', lower(attester),
+         lower(recipient), to_timestamp(time), to_timestamp(nullif("expirationTime", 0)),
+         to_timestamp(nullif("revocationTime", 0)), "refUID", revocable, nullif(txid, ''), lp_version, srs,
+         location_type, location, extras, ST_SetSRID(ST_GeomFromGeoJSON(geometry), 4326), "sourceSrid",
+         -- Where the engine gave none back, the raw data is filed by type: onchain in data_hex, offchain in signed_package.
+         coalesce("dataHex", CASE WHEN txid <> '' THEN data END), coalesce("signedPackage", CASE WHEN txid = '' THEN data END),
+         CASE WHEN txid = '' THEN 'not_verified' END, "locationValid",
+         compliant, issues, $4, $5
        FROM page
        ON CONFLICT (chain_id, uid) DO NOTHING
      )
@@ -133,15 +149,14 @@ async function storePage(
 
 /**
  * What is stored for an attestation the engine faulted on (ADR 0003; design
- * §7.1): no base fields or geometry, both flags false, and one `engine_error`
- * issue whose detail is the engine's error code. Its raw data is filed by its
- * type; every attestation sync stores is onchain, so into `data_hex`.
+ * §7.1): no base fields, extras or geometry, both flags false, and one
+ * `engine_error` issue whose detail is the engine's error code.
  */
-function engineErrorRecord(attestation: Attestation, fault: ProcessError) {
+function engineErrorRecord(fault: ProcessError) {
   return {
+    extras: {},
     locationValid: false,
     compliant: false,
     issues: [{ code: 'engine_error', field: null, detail: fault.error.code }],
-    data_hex: attestation.data,
   };
 }

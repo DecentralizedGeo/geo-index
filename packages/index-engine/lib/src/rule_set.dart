@@ -44,6 +44,18 @@ const issueKinds = [
     'The engine faulted on the item.',
     Affects.locationValid,
   ),
+  // Raised by Node, which alone knows the endpoint a record came from.
+  IssueKind(
+    'chain_mismatch',
+    "An offchain package's signed domain names a chain other than its "
+        "endpoint's.",
+    Affects.none,
+  ),
+  IssueKind(
+    'undecodable_data',
+    'The data does not decode against the schema.',
+    Affects.locationValid,
+  ),
   IssueKind(
     'unrecognised_location_type',
     'The location type is not one the engine reads.',

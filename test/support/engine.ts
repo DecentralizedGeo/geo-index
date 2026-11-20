@@ -10,11 +10,16 @@ export const engineBinary = fileURLToPath(new URL('../../packages/index-engine/b
 export const stubEngines = {
   /** Fails `info`: it exits without answering. */
   failingInfo: fileURLToPath(new URL('./stub-engines/failing-info.sh', import.meta.url)),
-  /** The compiled engine, except that `process` returns an error entry for the marked attestation. */
+  /** The compiled engine, except that `process` returns an error entry for each marked attestation. */
   errorEntry: fileURLToPath(new URL('./stub-engines/error-entry.ts', import.meta.url)),
   /** The compiled engine, except that `info` reports another rule-set version. */
   otherRulesVersion: fileURLToPath(new URL('./stub-engines/other-rules-version.ts', import.meta.url)),
 };
 
-/** The attestation the error-entry stub marks: the second on Sepolia's recorded ProofMode page 1. */
-export const markedAttestation = '0x311c1843e27c3b5d8c0ad2bfd3d3877585b6d08bd5bf08f630799802bc235ded';
+/** The attestations the error-entry stub marks, each with the recorded page it is on: one onchain, one offchain. */
+export const markedAttestations = {
+  /** The second on Sepolia's ProofMode page 1. */
+  onchain: { uid: '0x311c1843e27c3b5d8c0ad2bfd3d3877585b6d08bd5bf08f630799802bc235ded', page: 'sepolia-proofmode-page-1' },
+  /** The seventh on Base Sepolia's ProofMode page 2, whose data is its signed package. */
+  offchain: { uid: '0x52950aaf43a908fbe4d71a26f535e8e1a53b8db3542eeca5dff64ff47c8de7fb', page: 'base-sepolia-proofmode-page-2' },
+};

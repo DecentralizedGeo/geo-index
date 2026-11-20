@@ -28,6 +28,8 @@ export interface Attestation {
   expirationTime: number;
   time: number;
   timeCreated: number;
+  /** The transaction hash; empty on an offchain attestation. */
+  txid: string;
   data: string;
 }
 
@@ -40,7 +42,7 @@ export interface Cursor {
 /** How many attestations a page holds (design §4); a shorter page is the last. */
 export const attestationPageSize = 30;
 
-const attestationPageQuery = `query($schemaId: String!, $time: Int!, $id: String!) { attestations(where: { schemaId: { equals: $schemaId }, OR: [{ timeCreated: { gt: $time } }, { timeCreated: { equals: $time }, id: { gt: $id } }] }, orderBy: [{ timeCreated: asc }, { id: asc }], take: ${attestationPageSize}) { id attester recipient refUID revocable revocationTime expirationTime time timeCreated data } }`;
+const attestationPageQuery = `query($schemaId: String!, $time: Int!, $id: String!) { attestations(where: { schemaId: { equals: $schemaId }, OR: [{ timeCreated: { gt: $time } }, { timeCreated: { equals: $time }, id: { gt: $id } }] }, orderBy: [{ timeCreated: asc }, { id: asc }], take: ${attestationPageSize}) { id attester recipient refUID revocable revocationTime expirationTime time timeCreated txid data } }`;
 
 /**
  * One schema's attestations whose `(timeCreated, id)` pair is strictly after the
