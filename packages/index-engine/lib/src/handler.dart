@@ -16,8 +16,9 @@ class InfoResult {
   };
 }
 
-/// Answers one NDJSON request object with one response object. A request the
-/// engine cannot read gets an `LP_BAD_REQUEST` error response.
+/// Answers one NDJSON request object with one response object. A request
+/// whose command or input the engine cannot act on gets an `LP_BAD_REQUEST`
+/// error response.
 Map<String, Object?> handle(Map<String, Object?> request) {
   final id = request['id'];
   try {

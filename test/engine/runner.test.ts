@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { type ClassifySchemaInput, classifySchemas } from '../../src/engine.ts';
 import { engineBinary } from '../support/engine.ts';
+import { recorded } from '../support/fake-eas-scan.ts';
 
 test('the compiled engine answers info with the spec versions and the issue lookup table', async () => {
   const { info } = await classifySchemas(engineBinary, []);
@@ -38,4 +39,13 @@ test('a request the engine refuses rejects the batch with the engine error code'
   const unreadable = { resolver: '0x0000000000000000000000000000000000000000', revocable: true } as unknown as ClassifySchemaInput;
 
   await expect(classifySchemas(engineBinary, [unreadable])).rejects.toThrow('LP_BAD_REQUEST');
+});
+
+test('an engine that exits without reading a large batch rejects the batch', async () => {
+  // Sepolia's recorded schema page ten times over: more than a pipe buffer holds.
+  const page: ClassifySchemaInput[] = JSON.parse(recorded('sepolia-schema-page.json')).data.schemata;
+  const batch = Array.from({ length: 10 }, () => page).flat();
+
+  // `true` exits at once without reading its stdin.
+  await expect(classifySchemas('true', batch)).rejects.toThrow('engine gave no response');
 });

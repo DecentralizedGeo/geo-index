@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import swagger from '@fastify/swagger';
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
 import { type ChainConfig, loadChains } from './chains.ts';
 import { createPool, migrate } from './db.ts';
 import { discoverSchemas } from './discovery.ts';
@@ -21,6 +21,13 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
 
   const app = Fastify({ logger: options.logger ?? false });
   app.addHook('onClose', () => pool.end());
+  app.setErrorHandler((error: FastifyError, request, reply) => {
+    if (error.statusCode !== undefined && error.statusCode < 500) {
+      return reply.code(error.statusCode).send({ code: 'bad_request', message: error.message });
+    }
+    request.log.error(error);
+    return reply.code(500).send({ code: 'internal_error', message: 'Internal error.' });
+  });
   await app.register(swagger, { openapi: { openapi: '3.1.0', info: { title: 'geo-index', version: '0.1.0' } } });
   app.get('/openapi.json', { schema: { hide: true } }, async () => app.swagger());
 
@@ -50,6 +57,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
               },
             },
           },
+          500: errorBody,
         },
       },
     },
@@ -62,7 +70,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     '/v1/schema/:uid',
     {
       schema: {
-        params: { type: 'object', required: ['uid'], properties: { uid: { type: 'string' } } },
+        params: { type: 'object', required: ['uid'], properties: { uid: { type: 'string', pattern: '^0x[0-9a-fA-F]{64}$' } } },
         response: {
           200: {
             type: 'object',
@@ -75,7 +83,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
               chains: { type: 'array', items: { type: 'integer' } },
             },
           },
+          400: errorBody,
           404: errorBody,
+          500: errorBody,
         },
       },
     },
@@ -95,7 +105,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         return reply.code(401).send({ code: 'unauthorized', message: 'An admin route needs the bearer secret.' });
       }
     });
-    const adminResponses = { 401: errorBody, 404: errorBody };
+    const adminResponses = { 401: errorBody, 404: errorBody, 500: errorBody };
 
     admin.post('/admin/schema/discover', { schema: { response: { 204: { type: 'null' }, ...adminResponses } } }, async (_request, reply) => {
       await discoverSchemas(pool, options.enginePath);

@@ -16,6 +16,8 @@ export const configuredChains: ChainConfig[] = JSON.parse(readFileSync(new URL('
 
 export interface ServiceOptions {
   adminToken?: string;
+  /** The engine binary; the compiled engine by default. */
+  enginePath?: string;
   /** The chain config to start with; the real config file by default. */
   chains?: ChainConfig[];
   /** Replaces each synced chain's EAS Scan URL, as a fake EAS Scan server does. */
@@ -39,10 +41,10 @@ export async function startService(options: ServiceOptions = {}): Promise<Servic
   const database = `geo_index_test_${randomUUID().replaceAll('-', '')}`;
   await admin(`CREATE DATABASE ${database}`);
 
-  const build = ({ adminToken, chains = configuredChains, easScanUrl }: ServiceOptions) =>
+  const build = ({ adminToken, enginePath = engineBinary, chains = configuredChains, easScanUrl }: ServiceOptions) =>
     buildApp({
       databaseUrl: `${server}/${database}`,
-      enginePath: engineBinary,
+      enginePath,
       adminToken,
       chains: chains.map((chain) => (easScanUrl && chain.eas_scan_url ? { ...chain, eas_scan_url: easScanUrl(chain) } : chain)),
     });

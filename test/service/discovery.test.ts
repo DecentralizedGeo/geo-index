@@ -52,3 +52,10 @@ test('a schema the index does not hold is not found', async () => {
   expect(response.status).toBe(404);
   expect(response.body).toMatchObject({ code: 'not_found' });
 });
+
+test('a UID that is not 32 bytes of hex is refused with the error body', async () => {
+  const response = await service.request('GET', '/v1/schema/{uid}', { params: { uid: '\u0000' } });
+
+  expect(response.status).toBe(400);
+  expect(response.body).toMatchObject({ code: 'bad_request' });
+});
