@@ -33,7 +33,7 @@ Requests and responses recorded from live EAS Scan GraphQL endpoints, replayed b
 | `base-sepolia-revocations.json` | The first revocation page the sweep asks Base Sepolia for, on its 5 stored schemas, from `(1, '')`, 2026-11-20: an empty page, as no attestation on them is revoked. The fake answers every revocation-page request it has no recording for with it. |
 | `ink-sepolia-502.html` | The body `https://ink-sepolia.easscan.org/graphql` answered with HTTP 502, 2026-11-20 (a maintenance page). The fake answers with it, as 502, for a chain a test tells to `fail`. |
 
-Each `<name>.request.json` beside a response is the body that was sent for it. Every response file is the body exactly as received, except the arranged files and the one built file below. To re-record, send the request body to the endpoint and save what comes back.
+Each `<name>.request.json` beside a response is the body that was sent for it. Every response file is the body exactly as received, except the arranged files and the built files below. To re-record, send the request body to the endpoint and save what comes back.
 
 The attestation pages, arranged ones included, were re-recorded on 2026-11-20 when sync began asking for `txid`, and each arrangement below was applied again with the same cut; apart from `txid`, each response is the same as the first recording.
 
@@ -90,7 +90,7 @@ A read-only search of the EAS Scan endpoints that answered on 2026-11-20 found n
 
 ## Built, not recorded
 
-One response here is not a recording and holds invented values. No real attestation holds true projected values or an `srs` off the supported SRS list, so the user allowed a built fixture for these two Seam B cases of #10, and for nothing else, on 2026-11-20 (recorded on #10). A built file's name starts with `built-`.
+These responses are not recordings and hold invented values, each labelled BUILT. No real attestation holds true projected values or an `srs` off the supported SRS list, so the user allowed a built fixture for these two Seam B cases of #10 on 2026-11-20 (recorded on #10); and for the two cases of #8 below, also on 2026-11-20 (recorded on #8). A built file's name starts with `built-`.
 
 `built-base-sepolia-0x3902cc7b-srs-page.json` is built from `base-sepolia-0x3902cc7b-page-1.json`, the recorded first page of the real 0.2 schema `string lp_version,string srs,string location_type,string location` on Base Sepolia. `test/service/srs.test.ts` has the fake answer that page's recorded request with it. It holds the page's two `point` attestations, each as recorded (`attester`, `recipient`, `refUID`, `revocable`, the times, `txid`, and in `data` the `lp_version` `0.2` and the location type `point`) except for what this table lists, which was ABI-encoded back into `data`:
 
@@ -100,3 +100,10 @@ One response here is not a recording and holds invented values. No real attestat
 | `0x4d534f51…` | `0x00…002263` | `EPSG:2263` | As recorded. |
 
 Neither built `id` is an attestation UID: no attestation hashes to it and neither is on any chain. The `txid` each keeps is the transaction of the recorded attestation it was built from, not of the built one.
+
+The two BUILT pages of #8 are `base-sepolia-proofmode-page-1.json` (its request is the same) with one or more attestations' `data` built: the recorded ABI data decoded against the ProofMode schema string, its `location_type` and `location` replaced, and encoded again (viem `decodeAbiParameters` / `encodeAbiParameters`). Every other field, and every other attestation, is as recorded, `id` included.
+
+| File | What it is |
+|---|---|
+| `built-base-sepolia-proofmode-page-1-refused.json` | BUILT. A location Postgres refused, as #4's location pass handed it on, in the 2nd to 4th attestations: `0xb36b5213…` a point with a third coordinate under `geojson-point` (`{"type":"Point","coordinates":[-74.006,40.7128,10]}`), `0xf566a32a…` a GeoJSON `Feature` under `geojson` (`{"type":"Feature","geometry":{"type":"Point","coordinates":[-74.006,40.7128]},"properties":{}}`), and `0x71049081…` a point without coordinates under `geojson` (`{"type":"Point"}`). Since #10 the engine faults on the Feature and the Point without coordinates itself; Postgres still refuses the point with a Z coordinate. QA on 2026-11-20 found none of the 1,742 attestations in [`samples.ndjson`](../../../docs/review/rules-vs-data/samples.ndjson) whose record Postgres refuses. Used by `test/service/sync-refused-row.test.ts`. |
+| `built-base-sepolia-proofmode-page-1-deep.json` | BUILT. A location the engine fails a whole `process` batch on, in the 2nd attestation `0xb36b5213…`: under `geojson`, a `GeometryCollection` nested 2,500 deep around the point `[-74.006,40.7128]`. The engine reads it, then overflows its stack writing the result back as JSON, outside its per-item guard, so its process exits. QA's inputs (a coordinate of `1e400`; nesting 20,000 deep) did that before #10; since #10 the engine faults on each alone. On the engine at #10 the window is narrow: 1,500 deep is read and written back, 4,000 deep faults alone. A later engine that stops failing the batch on it turns `test/service/sync-engine-faults.test.ts` red, and the input needs replacing. |

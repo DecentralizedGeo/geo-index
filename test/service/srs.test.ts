@@ -45,6 +45,8 @@ test('a record with degree values under EPSG:3857 is location-valid, with srs_co
     issues: [
       expect.objectContaining({ code: 'srs_contradicts_values', field: 'srs', affects: 'none' }),
       expect.objectContaining({ code: 'missing_base_field', field: 'lp_version', affects: 'compliant' }),
+      // `Point` is in no listed version's registry.
+      expect.objectContaining({ code: 'location_type_not_in_registry', field: 'location_type', affects: 'compliant' }),
     ],
   });
 });

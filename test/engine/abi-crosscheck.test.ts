@@ -58,15 +58,17 @@ test.each(fixtures)('the engine decodes %s as viem does', async (name) => {
     expect(result.issues).toEqual([{ code: 'undecodable_data', field: null, detail: 'LP_INVALID_PAYLOAD' }]);
     return;
   }
-  // The engine reads a legacy schema's `locationType` as the base field `location_type`, and carries the field the
-  // field map names as the event timestamp beside the base fields.
+  // The engine reads each field the field map names under its current name, as the base field of that name (a 0.1
+  // schema's `specVersion` as `lp_version`, a legacy or 0.1 schema's `locationType` as `location_type`), and carries the
+  // event timestamp beside the base fields.
+  const currentName = Object.fromEntries(Object.entries(fieldMap).map(([current, own]) => [own, current]));
   const byName: Record<string, unknown> = { ...result.extras };
   for (const field of Object.keys(expected)) {
     if (field in byName) continue;
     byName[field] =
       field === fieldMap.event_timestamp
         ? result.eventTimestamp
-        : result.base[(field === 'locationType' ? 'location_type' : field) as keyof typeof result.base];
+        : result.base[(currentName[field] ?? field) as keyof typeof result.base];
   }
   expect(byName).toEqual(expected);
 });
