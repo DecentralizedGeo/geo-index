@@ -90,11 +90,7 @@ void main() {
 /// refuses a version that is not `major.minor.patch`, so it is used as a check:
 /// where it takes a record, its bytes must be the same.
 String _encode(String schema, Map<String, Object?> values) {
-  final fields = [
-    for (final words
-        in schema.split(',').map((field) => field.trim().split(RegExp(r'\s+'))))
-      (type: words.first, name: words.last),
-  ];
+  final fields = schemaFields(schema);
   Object? value(({String type, String name}) field) =>
       _encoderValue(field.type, values[field.name]);
   final bytes = AbiParameter(
