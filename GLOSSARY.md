@@ -200,7 +200,7 @@ Which era of Location Protocol field names a schema uses: legacy (before the spe
 _Avoid_: tier, version (that word is for the attested `lp_version`)
 
 **Problem**:
-One way a schema departs from the spec, such as a base field other than `location` that is not a `string`. A problem never blocks indexing. Only mixed-generation names stop a schema's records from being compliant; every other departure shows up in each record's own checks.
+One way a schema departs from the spec, such as a base field other than `location` that is not a `string`. A problem never blocks indexing. Only base-field names drawn from more than one spec version stop a schema's records from being compliant; every other departure shows up in each record's own checks.
 
 **Origin**:
 How the index first learned of a schema: found on EAS Scan, or registered with the index. It never changes.
@@ -230,6 +230,6 @@ A set of records the read API serves as one layer: every record, or every record
 - A **Schema** has one UID on every chain, so its **Collection** spans chains.
 - A **Record** has at most one **Geometry**. A record that is not **location-valid** has none.
 - A **Record** that is not **location-valid** is never **compliant**.
-- Every **Record** whose data decodes goes through two passes. The first runs the spec's validation flow, strictly, for the **Version** the record claims, and records the compliance **Issues**. The second judges, leniently, whether its **Location** is valid for its **Location type**, decides **location-valid**, and derives the **Geometry** where it can. The second always runs, even when the first stops early at a missing base field or an unknown version. A record is **compliant** when the first pass finds no issue that affects compliant and the second finds it location-valid. An **Undecodable** or **Unfetchable** record, or one the engine faulted on, goes through neither pass.
+- Every **Record** whose data decodes goes through two passes. The first, the location pass, judges leniently whether its **Location** is valid for its **Location type**, decides **location-valid**, and derives the **Geometry** where it can. The second, the compliance pass, runs the spec's validation flow strictly for the **Version** the record claims, and records the compliance **Issues**. Neither pass stops early: every check runs, and every issue found is recorded. A record with no version, or an unknown one, has its other base-field values checked against every version the rule set lists, with an issue only where all of them reject the value. A record is **compliant** when the compliance pass finds no issue that affects compliant and the location pass finds it location-valid. An **Undecodable** or **Unfetchable** record, or one the engine faulted on, goes through neither pass.
 - A **Schema**'s **Generation** says which field names to read; the **Version** a record claims says which rules judge it.
 - Every false **Flag** is explained by at least one **Issue**: a record that is not location-valid carries one that affects location-valid, and a location-valid record that is not compliant carries one that affects compliant.

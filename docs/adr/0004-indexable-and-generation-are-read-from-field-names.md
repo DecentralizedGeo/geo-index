@@ -1,7 +1,7 @@
 ---
 status: accepted
 date_accepted: 2026-11-19
-last_updated: 2026-11-19
+last_updated: 2026-11-20
 ---
 
 # Indexable and generation are read from field names alone
@@ -12,7 +12,7 @@ A schema is indexable when its string has fields named exactly `srs`, `location`
 - otherwise, `locationType` together with `specVersion` makes it `0.1`;
 - otherwise, it is `legacy`.
 
-A schema whose names mix generations still gets the generation this rule gives. It also gets the problem `mixed_generation_names`, and its records are never compliant. This is the only gate on what gets indexed. Generation and problems are recorded about a schema and never block indexing. Legacy data is in scope, which is why the version field is optional. Data types and other ways a schema departs from the spec are recorded as problems and issues, not used to keep the schema out.
+A schema whose base-field names come from more than one spec version (both `location_type` and `locationType`, `locationType` with `lp_version`, or `location_type` with `specVersion`) still gets the generation this rule gives. It also gets the problem `mixed_base_field_names`, and each of its records gets the issue of the same name, so none is ever compliant. (Until 2026-11-20 the problem was `mixed_generation_names` and the record issue `schema_problem`; the user renamed both, since "generation" did not describe the fault.) This is the only gate on what gets indexed. Generation and problems are recorded about a schema and never block indexing. Legacy data is in scope, which is why the version field is optional. Data types and other ways a schema departs from the spec are recorded as problems and issues, not used to keep the schema out.
 
 ## Considered options
 
