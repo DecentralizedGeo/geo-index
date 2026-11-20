@@ -5,7 +5,7 @@ import { type ChainConfig, checkChainConfig, loadChains } from './chains.ts';
 import { createPool, migrate } from './db.ts';
 import { discoverSchemas } from './discovery.ts';
 import { engineInfo, type Issue } from './engine.ts';
-import { decodeCursor, type ListQuery, listRecords } from './record-list.ts';
+import { type Bbox, decodeCursor, type IntervalFilter, type ListQuery, listRecords, parseInterval } from './record-list.ts';
 import { reprocessRecords } from './reprocess.ts';
 import { syncAttestations } from './sync.ts';
 
@@ -295,19 +295,56 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
             location_type: { type: 'string' },
             /** Matches the version exactly as attested: `0.2` is not `0.2.0`. */
             lp_version: { type: 'string' },
+            compliant: { type: 'boolean' },
+            /** No default. Lifts the `has_geometry` default when `has_geometry` is not given. */
+            location_valid: { type: 'boolean' },
+            /** An issue code: keeps the records carrying it. Lifts the `has_geometry` default when `has_geometry` is not given. */
+            issue: { type: 'string' },
+            /** `true` by default: `false` keeps the records with no geometry, and `any` lifts the default. */
+            has_geometry: { type: 'string', enum: ['true', 'false', 'any'] },
+            /** `false` by default: `true` keeps the revoked records, and `any` lifts the default. */
+            revoked: { type: 'string', enum: ['true', 'false', 'any'] },
+            /** Matches only records with a geometry. */
+            geometry_type: { type: 'string', enum: ['point', 'line', 'polygon'] },
+            /** `west,south,east,north` in degrees: keeps the records whose geometry intersects the box. */
+            bbox: { type: 'string', pattern: `^${decimal},${decimal},${decimal},${decimal}$` },
+            /** Attestation time: an RFC 3339 instant, or a range `start/end` with both ends included, either end `..` to leave it open. */
+            datetime: { type: 'string' },
+            /** Event time, as `datetime`. */
+            event_time: { type: 'string' },
             limit: { type: 'integer', minimum: 1, maximum: 1000, default: 100 },
             /** Opaque: the `next` link of the page before carries it. */
             cursor: { type: 'string' },
           },
+          /** `extras.<name>`: keeps the records whose extra field of that name has the value given. */
+          patternProperties: { '^extras\\.': { type: 'string' } },
         },
         response: { 200: featureCollectionBody, 400: errorBody, 500: errorBody },
       },
     },
     async (request, reply) => {
-      const { limit, cursor, ...filters } = request.query as { limit: number; cursor?: string } & ListQuery['filters'];
+      const { limit, cursor, bbox, datetime, event_time, ...filters } = request.query as {
+        limit: number;
+        cursor?: string;
+        bbox?: string;
+        datetime?: string;
+        event_time?: string;
+      } & ListQuery['filters'];
       const after = cursor === undefined ? undefined : decodeCursor(cursor);
       if (cursor !== undefined && after === undefined) return sendError(reply, 400, 'bad_request', 'This cursor is not one a next link gave.');
-      const { features, next } = await listRecords(pool, { filters, limit, after });
+      const intervals: Pick<ListQuery, IntervalFilter> = {};
+      for (const [name, value] of Object.entries({ datetime, event_time }) as [IntervalFilter, string | undefined][]) {
+        if (value === undefined) continue;
+        intervals[name] = parseInterval(value);
+        if (intervals[name] === undefined) return sendError(reply, 400, 'bad_request', `${name} is not an RFC 3339 instant or range.`);
+      }
+      const { features, next } = await listRecords(pool, {
+        filters,
+        bbox: bbox?.split(',').map(Number) as Bbox | undefined,
+        ...intervals,
+        limit,
+        after,
+      });
       if (next === undefined) return { type: 'FeatureCollection', features, links: [] };
       // The next page is the same query from the cursor, its other parameters as the caller sent them.
       const search = new URLSearchParams(request.url.split('?')[1]);
@@ -466,6 +503,9 @@ const schemaColumns = `s.uid, s.schema_string, s.indexable, s.generation, s.prob
  * that the value queried is the value sent and Postgres can take it as a bigint.
  */
 const chainParam = { type: 'integer' as const, minimum: -Number.MAX_SAFE_INTEGER, maximum: Number.MAX_SAFE_INTEGER };
+
+/** A decimal number in a query string pattern, such as a `bbox` coordinate. */
+const decimal = String.raw`-?\d+(?:\.\d+)?`;
 
 const nullable = (type: string) => ({ type: [type, 'null'] });
 

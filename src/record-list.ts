@@ -2,8 +2,16 @@ import type pg from 'pg';
 
 /** A list query (design §10.1): its filters and page. */
 export interface ListQuery {
-  /** Each attribute filter given, by name. */
-  filters: Partial<Record<AttributeFilter, string | number | boolean>>;
+  /** Each attribute, presence and extra-field filter given, by name. */
+  filters: Partial<
+    Record<AttributeFilter, string | number | boolean> & Record<PresenceFilter, Presence> & Record<ExtraFilter, string>
+  >;
+  /** Keeps the records whose geometry intersects this box: west, south, east, north, in degrees. */
+  bbox?: Bbox;
+  /** Keeps the records attested within this interval. */
+  datetime?: Interval;
+  /** Keeps the records whose event time is within this interval. */
+  event_time?: Interval;
   limit: number;
   /** Where the page before ended, from its cursor. */
   after?: OrderKey;
@@ -25,8 +33,66 @@ const attributeFilters = {
   signature_status: (param: string) => `r.signature_status = ${param}`,
   location_type: (param: string) => `r.location_type = ${param}`,
   lp_version: (param: string) => `r.lp_version = ${param}`,
+  location_valid: (param: string) => `r.location_valid = ${param}`,
+  issue: (param: string) => `r.issues @> jsonb_build_array(jsonb_build_object('code', ${param}::text))`,
+  compliant: (param: string) => `r.compliant = ${param}`,
+  geometry_type: (param: string) =>
+    `GeometryType(r.geom) = CASE ${param}::text WHEN 'point' THEN 'POINT' WHEN 'line' THEN 'LINESTRING' WHEN 'polygon' THEN 'POLYGON' END`,
 };
 export type AttributeFilter = keyof typeof attributeFilters;
+
+export type Bbox = [west: number, south: number, east: number, north: number];
+
+/** Each time filter, by its query parameter, as the time column it keeps within an interval. */
+const intervalFilters = { datetime: 'r.time', event_time: 'r.event_time' };
+export type IntervalFilter = keyof typeof intervalFilters;
+
+/** A closed interval of instants, in Unix seconds: an open end is infinite. */
+export interface Interval {
+  start: number;
+  end: number;
+}
+
+/** An RFC 3339 instant in Unix seconds, or NaN for a value that is not one. */
+const parseInstant = (value: string) =>
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i.test(value) ? Date.parse(value) / 1000 : NaN;
+
+/**
+ * The interval a time filter stands for, as OGC API Features writes it: an
+ * RFC 3339 instant, or a range `start/end` that holds both ends, either end
+ * `..` to leave it open. Undefined for a value that is neither.
+ */
+export function parseInterval(value: string): Interval | undefined {
+  const parts = value.split('/');
+  if (parts.length > 2) return undefined;
+  const [startText, endText = startText] = parts;
+  const start = startText === '..' ? -Infinity : parseInstant(startText);
+  const end = endText === '..' ? Infinity : parseInstant(endText);
+  return Number.isNaN(start) || Number.isNaN(end) ? undefined : { start, end };
+}
+
+/** A filter on an extra field, `extras.<name>`: it keeps the records whose extra field of that name has the value given. */
+type ExtraFilter = `extras.${string}`;
+
+/**
+ * Each filter on whether a record has something, by its query parameter, as
+ * the condition that it has it. `true` keeps the records that have it,
+ * `false` those that do not, and `any` both.
+ */
+const presenceFilters = { has_geometry: 'r.geom IS NOT NULL', revoked: 'r.revocation_time IS NOT NULL' };
+type PresenceFilter = keyof typeof presenceFilters;
+type Presence = 'true' | 'false' | 'any';
+
+/**
+ * The defaults the presence filters lift (ADR 0006): a list holds records that
+ * are mappable and not revoked. Asking for an issue or for location-validity
+ * lifts the geometry default too, so that it never returns nothing merely
+ * because those records have no geometry (design §10.1).
+ */
+const presenceDefaults = (filters: ListQuery['filters']): Record<PresenceFilter, Presence> => ({
+  has_geometry: filters.issue === undefined && filters.location_valid === undefined ? 'true' : 'any',
+  revoked: 'false',
+});
 
 /** A record's place in the list order. */
 interface OrderKey {
@@ -58,12 +124,35 @@ export function decodeCursor(cursor: string): OrderKey | undefined {
  * mappable and not revoked by default, newest first by time, then UID, then chain.
  */
 export async function listRecords(pool: pg.Pool, query: ListQuery): Promise<ListPage> {
-  const where = ['r.geom IS NOT NULL', 'r.revocation_time IS NULL'];
+  const where: string[] = [];
   const params: unknown[] = [];
   const bind = (value: unknown) => `$${params.push(value)}`;
+  for (const [name, condition] of Object.entries(presenceFilters)) {
+    const value = query.filters[name as PresenceFilter] ?? presenceDefaults(query.filters)[name as PresenceFilter];
+    if (value !== 'any') where.push(value === 'true' ? condition : `NOT (${condition})`);
+  }
   for (const [name, condition] of Object.entries(attributeFilters)) {
     const value = query.filters[name as AttributeFilter];
     if (value !== undefined) where.push(condition(bind(value)));
+  }
+  for (const [name, value] of Object.entries(query.filters)) {
+    if (!name.startsWith('extras.')) continue;
+    const field = `r.extras -> ${bind(name.slice('extras.'.length))}`;
+    // Scalar values only (design §10.1): the engine writes an extra field as a string, a boolean or an array.
+    where.push(`jsonb_typeof(${field}) <> 'array' AND ${field} #>> '{}' = ${bind(value)}`);
+  }
+  if (query.bbox !== undefined) {
+    const [west, south, east, north] = query.bbox;
+    const intersects = (from: number, to: number) =>
+      `ST_Intersects(r.geom, ST_MakeEnvelope(${bind(from)}, ${bind(south)}, ${bind(to)}, ${bind(north)}, 4326))`;
+    // As in OGC API Features, a west edge east of the east edge is a box across the antimeridian.
+    where.push(west <= east ? intersects(west, east) : `(${intersects(west, 180)} OR ${intersects(-180, east)})`);
+  }
+  for (const [name, column] of Object.entries(intervalFilters)) {
+    const interval = query[name as IntervalFilter];
+    if (interval !== undefined) {
+      where.push(`${column} >= to_timestamp(${bind(interval.start)})`, `${column} <= to_timestamp(${bind(interval.end)})`);
+    }
   }
   if (query.after !== undefined) {
     const { time, uid, chain_id } = query.after;
@@ -85,7 +174,7 @@ export async function listRecords(pool: pg.Pool, query: ListQuery): Promise<List
          'updated_at', floor(extract(epoch FROM r.updated_at))::bigint
        ) AS properties
      FROM records r JOIN chains c USING (chain_id)
-     WHERE ${where.join(' AND ')}
+     WHERE ${where.join(' AND ') || 'true'}
      ORDER BY r.time DESC, r.uid DESC, r.chain_id DESC
      LIMIT ${bind(query.limit + 1)}`,
     params,
