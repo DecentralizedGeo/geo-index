@@ -12,6 +12,7 @@ Requests and responses recorded from live EAS Scan GraphQL endpoints, replayed b
 | `sepolia-proofmode-page-1.json` | The first attestation page sync asks Sepolia for on the ProofMode schema `0xde87be8a…`, from the cursor `(0, '')`, 2026-11-20: 30 onchain attestations. |
 | `sepolia-proofmode-page-2.json` | The next page, from the cursor at page 1's last attestation, 2026-11-20: 30 more. |
 | `sepolia-proofmode-page-3.json` | The next page, from the cursor at page 2's last attestation, 2026-11-20: 30 more. |
+| `optimism-legacy-page-1.json` | The first attestation page sync asks Optimism for on the legacy schema `0xba4171c9…`, from the cursor `(0, '')`, 2026-11-20: its 4 onchain attestations, all under `EPSG:3857` over degree values, one a GeoJSON `Point` and three text pairs. |
 | `sepolia-empty-attestation-page.json` | An attestation page for a Sepolia schema with no attestations (`0x1ca39632…`), 2026-11-20. The fake answers every attestation-page request it has no recording for with it. |
 | `base-sepolia-legacy-page-1.json` | The first attestation page sync asks Base Sepolia for on the legacy schema `0xba4171c9…`, from the cursor `(0, '')`, 2026-11-20: 30 onchain attestations. |
 | `base-sepolia-legacy-page-2.json` | The next page, from the cursor at page 1's last attestation, 2026-11-20: the last 11. Its sixth and seventh (`0xcac16c56…`, `0xc0dbe93e…`) hold 384 bytes written for another schema, which do not decode. |
@@ -31,7 +32,7 @@ Requests and responses recorded from live EAS Scan GraphQL endpoints, replayed b
 | `base-sepolia-revocations.json` | The first revocation page the sweep asks Base Sepolia for, on its 5 stored schemas, from `(1, '')`, 2026-11-20: an empty page, as no attestation on them is revoked. The fake answers every revocation-page request it has no recording for with it. |
 | `ink-sepolia-502.html` | The body `https://ink-sepolia.easscan.org/graphql` answered with HTTP 502, 2026-11-20 (a maintenance page). The fake answers with it, as 502, for a chain a test tells to `fail`. |
 
-Each `<name>.request.json` beside a response is the body that was sent for it. Every response file is the body exactly as received, except the arranged files below. To re-record, send the request body to the endpoint and save what comes back.
+Each `<name>.request.json` beside a response is the body that was sent for it. Every response file is the body exactly as received, except the arranged files and the one built file below. To re-record, send the request body to the endpoint and save what comes back.
 
 The attestation pages, arranged ones included, were re-recorded on 2026-11-20 when sync began asking for `txid`, and each arrangement below was applied again with the same cut; apart from `txid`, each response is the same as the first recording.
 
@@ -81,3 +82,20 @@ Each is the answer to `<name>.request.json`, which asks one endpoint for one att
 | `base-legacy-undecodable-short.json` | `base.easscan.org` | A legacy attestation whose data is two bytes, `0x835f`: it does not decode ([rules-vs-data](../../../docs/review/rules-vs-data/undecoded.out)). |
 | `base-sepolia-legacy-undecodable.json` | `base-sepolia.easscan.org` | A legacy attestation whose 384 bytes of data were written for another schema: it does not decode. The same attestation is on `base-sepolia-legacy-page-2.json`. |
 | `sepolia-v0.1-stray-spaces.json` | `sepolia.easscan.org` | An attestation on the 0.1 schema `0xcb0405c0…`, whose string has a space after each comma: `uint8 specVersion` 1, `EPSG:4326`, `decimalDegrees`, a text pair. Recorded 2026-11-20. |
+| `optimism-legacy-3857-point.json` | `optimism.easscan.org` | A legacy attestation under `EPSG:3857` whose GeoJSON `Point` holds degrees. It is also the first attestation of `optimism-legacy-page-1.json`. |
+| `sepolia-legacy-wgs84-geojson.json` | `sepolia.easscan.org` | A legacy attestation whose `srs` is `WGS84`, `geojson`. |
+
+A read-only search of the EAS Scan endpoints that answered on 2026-11-20 found no attestation holding true projected values, and none whose `srs` is off the supported SRS list. The engine tests build those cases by ABI-encoding their own values.
+
+## Built, not recorded
+
+One response here is not a recording and holds invented values. No real attestation holds true projected values or an `srs` off the supported SRS list, so the user allowed a built fixture for these two Seam B cases of #10, and for nothing else, on 2026-11-20 (recorded on #10). A built file's name starts with `built-`.
+
+`built-base-sepolia-0x3902cc7b-srs-page.json` is built from `base-sepolia-0x3902cc7b-page-1.json`, the recorded first page of the real 0.2 schema `string lp_version,string srs,string location_type,string location` on Base Sepolia. `test/service/srs.test.ts` has the fake answer that page's recorded request with it. It holds the page's two `point` attestations, each as recorded (`attester`, `recipient`, `refUID`, `revocable`, the times, `txid`, and in `data` the `lp_version` `0.2` and the location type `point`) except for what this table lists, which was ABI-encoded back into `data`:
+
+| Recorded attestation | Built `id` | Built `srs` (recorded: `EPSG:4326`) | Built `location` (recorded: `{"type":"Point","coordinates":[-122.4194,37.7749]}`) |
+|---|---|---|---|
+| `0x6501e02b…` | `0x00…003857` | `EPSG:3857` | `{"type":"Point","coordinates":[-13627665.27,4547675.35]}`: the same place in Web Mercator metres. |
+| `0x4d534f51…` | `0x00…002263` | `EPSG:2263` | As recorded. |
+
+Neither built `id` is an attestation UID: no attestation hashes to it and neither is on any chain. The `txid` each keeps is the transaction of the recorded attestation it was built from, not of the built one.
