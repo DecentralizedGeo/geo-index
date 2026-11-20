@@ -319,7 +319,10 @@ test('the items route defines limit, bbox and datetime as Part 1 Core asks, so t
     schema: { type: 'integer', minimum: 1, maximum: 1000, default: 100 },
   });
   // /req/core/fc-bbox-definition and /req/core/fc-time-definition.
-  expect(parameter('bbox')).toMatchObject({ in: 'query', required: false, style: 'form', explode: false });
+  expect(parameter('bbox')).toMatchObject({
+    in: 'query', required: false, style: 'form', explode: false,
+    schema: { type: 'array', minItems: 4, maxItems: 6, items: { type: 'number' } },
+  });
   expect(parameter('datetime')).toMatchObject({ in: 'query', required: false, style: 'form', explode: false });
 });
 

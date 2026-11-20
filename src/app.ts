@@ -752,14 +752,17 @@ const itemsQuerystring = {
 
 /**
  * The items route's `limit`, `bbox` and `datetime` as Part 1 Core defines them (/req/core/fc-limit-definition,
- * fc-bbox-definition, fc-time-definition): form style, not exploded, and `limit` with its maximum. The maximum is
- * declared in the document only, so that a greater limit is still taken as the maximum rather than refused.
+ * fc-bbox-definition, fc-time-definition): form style, not exploded, `bbox` as an array of four or six numbers, and
+ * `limit` with its maximum. These are declared in the document only: the route still reads `bbox` from its text,
+ * and still takes a greater limit as the maximum rather than refusing it.
  */
 function withItemsParameterDefinitions<T extends { paths?: Record<string, any> }>(document: T): T {
   for (const parameter of document.paths?.['/collections/{collectionId}/items']?.get?.parameters ?? []) {
     if (!['limit', 'bbox', 'datetime'].includes(parameter.name)) continue;
     Object.assign(parameter, { style: 'form', explode: false });
     if (parameter.name === 'limit') parameter.schema = { ...parameter.schema, maximum: listQuerystring.properties.limit.maximum };
+    // Comma-separated numbers in form style, read by the route from the text as sent.
+    if (parameter.name === 'bbox') parameter.schema = { type: 'array', minItems: 4, maxItems: 6, items: { type: 'number' } };
   }
   return document;
 }
