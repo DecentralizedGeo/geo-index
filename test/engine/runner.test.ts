@@ -1,3 +1,6 @@
+import { copyFile, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { classifySchemas, processAttestations, type Schema } from '../../src/engine.ts';
 import { engineBinary } from '../support/engine.ts';
@@ -10,6 +13,18 @@ test('the compiled engine answers info with the spec versions and the issue look
   expect(info.issues).toContainEqual({ code: 'engine_error', message: 'The engine faulted on the item.', affects: 'location_valid' });
   expect(typeof info.engineVersion).toBe('string');
   expect(typeof info.rulesVersion).toBe('string');
+});
+
+test('the compiled engine answers nothing, info included, without libh3.so beside it', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'lp-engine-'));
+  try {
+    const alone = join(dir, 'lp_engine');
+    await copyFile(engineBinary, alone);
+
+    await expect(classifySchemas(alone, [])).rejects.toThrow('engine gave no response to request info');
+  } finally {
+    await rm(dir, { recursive: true });
+  }
 });
 
 test('the compiled engine classifies each schema of a batch and computes its UID', async () => {

@@ -4,6 +4,7 @@ import Fastify, { type FastifyError, type FastifyInstance, type FastifyReply } f
 import { type ChainConfig, checkChainConfig, loadChains } from './chains.ts';
 import { createPool, migrate } from './db.ts';
 import { discoverSchemas } from './discovery.ts';
+import { classifySchemas } from './engine.ts';
 import { syncAttestations } from './sync.ts';
 
 export interface AppOptions {
@@ -46,6 +47,15 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   });
   app.get('/openapi.json', { schema: { hide: true } }, async () => app.swagger());
 
+  app.get('/health', { schema: { response: { 200: healthBody, 503: healthBody } } }, async (_request, reply) => {
+    const [database, engine] = await Promise.all([
+      pool.query('SELECT 1').then(up, down),
+      // An empty batch asks the engine for `info` alone.
+      classifySchemas(options.enginePath, []).then(up, down),
+    ]);
+    const ok = database === 'up' && engine === 'up';
+    return reply.code(ok ? 200 : 503).send({ status: ok ? 'ok' : 'degraded', database, engine });
+  });
   app.get(
     '/v1/chain/list',
     {
@@ -204,6 +214,21 @@ const errorBody = {
   required: ['code', 'message'],
   additionalProperties: false,
   properties: { code: { type: 'string' as const }, message: { type: 'string' as const } },
+};
+
+const up = () => 'up' as const;
+const down = () => 'down' as const;
+
+/** The body of `GET /health`: `ok` with status 200 when the database and the engine are both up, else `degraded` with 503. */
+const healthBody = {
+  type: 'object' as const,
+  required: ['status', 'database', 'engine'],
+  additionalProperties: false,
+  properties: {
+    status: { type: 'string' as const, enum: ['ok', 'degraded'] },
+    database: { type: 'string' as const, enum: ['up', 'down'] },
+    engine: { type: 'string' as const, enum: ['up', 'down'] },
+  },
 };
 
 const nullable = (type: string) => ({ type: [type, 'null'] });

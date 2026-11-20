@@ -41,6 +41,8 @@ export interface Service {
   ): Promise<Response>;
   /** Stops the service and starts it again on the same database. */
   restart(options?: ServiceOptions): Promise<void>;
+  /** Drops the service's database while the service runs, so it can no longer reach it. */
+  dropDatabase(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -93,9 +95,12 @@ export async function startService(options: ServiceOptions = {}): Promise<Servic
       await app.close();
       app = await build(restartOptions);
     },
+    async dropDatabase() {
+      await runOnMaintenanceDatabase(`DROP DATABASE ${database} WITH (FORCE)`);
+    },
     async close() {
       await app.close();
-      await runOnMaintenanceDatabase(`DROP DATABASE ${database} WITH (FORCE)`);
+      await runOnMaintenanceDatabase(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
     },
   };
 }

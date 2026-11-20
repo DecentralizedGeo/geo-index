@@ -2,10 +2,19 @@
 node = "24"
 pnpm = "11"
 dart = "3.11"
+cmake = "4.4"
+
+[tasks."engine:h3"]
+description = "Build the H3 C library to packages/index-engine/build/libh3.so, beside the engine"
+dir = "packages/index-engine"
+sources = ["tool/build_h3.sh"]
+outputs = ["build/libh3.so"]
+run = "tool/build_h3.sh build"
 
 [tasks."engine:build"]
 description = "Compile the engine to packages/index-engine/build/lp_engine"
 dir = "packages/index-engine"
+depends = ["engine:h3"]
 run = ["dart pub get", "dart compile exe bin/lp_engine.dart -o build/lp_engine"]
 
 [tasks.test]
