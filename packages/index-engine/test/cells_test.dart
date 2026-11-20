@@ -81,7 +81,7 @@ void main() {
       '0x3902cc7b8e415eb1ed9ac496431c31c88023cdbde0821cbb81195a8bcf74fffd',
     );
 
-    expect(items, hasLength(2));
+    expect(items, hasLength(3));
     for (final item in items.values) {
       final result = process(item);
       expect(result['geometry'], isNotNull);

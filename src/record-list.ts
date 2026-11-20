@@ -22,6 +22,20 @@ export interface ListQuery {
 }
 
 /**
+ * The PostGIS geometry types of each kind of geometry the `geometry_type`
+ * filter and the stats name. An H3 cell across the antimeridian is mapped as a
+ * multipolygon of its parts either side of it, and is still a polygon.
+ */
+const geometryTypes = { point: ['POINT'], line: ['LINESTRING'], polygon: ['POLYGON', 'MULTIPOLYGON'] };
+export type GeometryKind = keyof typeof geometryTypes;
+export const geometryKinds = Object.keys(geometryTypes) as GeometryKind[];
+
+/** The SQL condition that the geometry in `column` is of the given kind. */
+export function isGeometryKind(column: string, kind: GeometryKind): string {
+  return `GeometryType(${column}) IN (${geometryTypes[kind].map((type) => `'${type}'`).join(', ')})`;
+}
+
+/**
  * Each attribute filter, by its query parameter, as the condition it puts on a
  * record given its value's placeholder. UIDs and addresses are stored in
  * lowercase hex, so those match a value in any letter case.
@@ -41,7 +55,7 @@ const attributeFilters = {
   issue: (param: string) => `r.issues @> jsonb_build_array(jsonb_build_object('code', ${param}::text))`,
   compliant: (param: string) => `r.compliant = ${param}`,
   geometry_type: (param: string) =>
-    `GeometryType(r.geom) = CASE ${param}::text WHEN 'point' THEN 'POINT' WHEN 'line' THEN 'LINESTRING' WHEN 'polygon' THEN 'POLYGON' END`,
+    `CASE ${param}::text ${geometryKinds.map((kind) => `WHEN '${kind}' THEN ${isGeometryKind('r.geom', kind)}`).join(' ')} END`,
 };
 export type AttributeFilter = keyof typeof attributeFilters;
 

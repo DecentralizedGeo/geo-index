@@ -6,7 +6,16 @@ import { createPool, migrate } from './db.ts';
 import { discoverSchemas } from './discovery.ts';
 import { engineInfo, type Issue } from './engine.ts';
 import { runExclusively } from './jobs.ts';
-import { type Bbox, decodeCursor, type IntervalFilter, type ListQuery, listRecords, parseInterval } from './record-list.ts';
+import {
+  type Bbox,
+  decodeCursor,
+  geometryKinds,
+  type IntervalFilter,
+  isGeometryKind,
+  type ListQuery,
+  listRecords,
+  parseInterval,
+} from './record-list.ts';
 import { reprocessRecords } from './reprocess.ts';
 import { type Schedule, startScheduler } from './scheduler.ts';
 import { type SyncScope, syncAttestations } from './sync.ts';
@@ -206,7 +215,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
               /** Whether the record is mappable: read from its geometry, not a flag (ADR 0006). */
               has_geometry: counts('true', 'false'),
               /** The kind of each record's geometry, for the records that have one. */
-              geometry_type: counts('point', 'line', 'polygon'),
+              geometry_type: counts(...geometryKinds),
             },
           },
           500: errorBody,
@@ -229,9 +238,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
                'false', count(*) FILTER (WHERE NOT compliant)) AS compliant,
              json_build_object('true', count(*) FILTER (WHERE geom IS NOT NULL),
                'false', count(*) FILTER (WHERE geom IS NULL)) AS has_geometry,
-             json_build_object('point', count(*) FILTER (WHERE GeometryType(geom) = 'POINT'),
-               'line', count(*) FILTER (WHERE GeometryType(geom) = 'LINESTRING'),
-               'polygon', count(*) FILTER (WHERE GeometryType(geom) = 'POLYGON')) AS geometry_type
+             json_build_object(${geometryKinds.map((kind) => `'${kind}', count(*) FILTER (WHERE ${isGeometryKind('geom', kind)})`).join(', ')})
+               AS geometry_type
            FROM records`,
         ),
       ]);
@@ -697,7 +705,7 @@ const listQuerystring = {
     /** `false` by default: `true` keeps the revoked records, and `any` lifts the default. */
     revoked: { type: 'string', enum: ['true', 'false', 'any'] },
     /** Matches only records with a geometry. */
-    geometry_type: { type: 'string', enum: ['point', 'line', 'polygon'] },
+    geometry_type: { type: 'string', enum: geometryKinds },
     /** `west,south,east,north` in degrees: keeps the records whose geometry intersects the box. */
     bbox: { type: 'string', pattern: `^${decimal},${decimal},${decimal},${decimal}$` },
     /** Attestation time: an RFC 3339 instant, or a range `start/end` with both ends included, either end `..` to leave it open. */

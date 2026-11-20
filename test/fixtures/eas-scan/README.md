@@ -116,7 +116,8 @@ Neither built `id` is an attestation UID: no attestation hashes to it and neithe
 |---|---|---|---|
 | `0x6501e02b…` | `0x00…0001` | `geohash` | `ezs42`: the worked example of the geohash article on Wikipedia. |
 | `0x4d534f51…` | `0x00…0002` | `h3` | `89440d8330fffff`: a cell whose boundary is in the H3 C library's own test data (`tests/inputfiles/rand09cells.txt` at the commit `packages/index-engine/tool/build_h3.sh` builds). |
+| `0x4d534f51…` | `0x00…0003` | `h3` | `87db92301ffffff`: a cell from the same test data (`rand07cells.txt`) whose boundary crosses the antimeridian, so the engine maps it as a `MultiPolygon` (added for the review fix of `geometry_type=polygon`). |
 
-As above, neither built `id` is an attestation UID, and each `txid` is the recorded attestation's.
+As above, no built `id` is an attestation UID, and each `txid` is the recorded attestation's.
 
 The two BUILT pages of #8 (`built-base-sepolia-proofmode-page-1-refused.json` and `built-base-sepolia-proofmode-page-1-deep.json`) were removed with #17. They held locations that Postgres refused or that made the engine fail a whole `process` batch: a point with a third coordinate, a GeoJSON `Feature`, a `Point` without coordinates, and a `GeometryCollection` nested 2,500 deep. The engine's strict parsers now judge each of them itself (`packages/index-engine/test/location_test.dart`, `test/engine/location.test.ts`), and no location is known that does either. `test/service/sync-refused-row.test.ts` and `test/service/sync-engine-faults.test.ts` now run the recorded `base-sepolia-proofmode-page-1.json` through a stub engine (`test/support/stub-engines/refused-geometry.ts`, `failing-batch.ts`) that sets apart its second attestation, `0xb36b5213…`. `test/service/updated-since.test.ts` reprocesses it under a third such stub, `lost-geometry.ts`, which returns no geometry for that attestation, so that a reprocess removes a record's geometry: no rule change is known that does.

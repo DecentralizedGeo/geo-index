@@ -73,3 +73,17 @@ test('an H3 record is served with its cell boundary in CRS84', async () => {
     issues: [],
   });
 });
+
+test('an H3 cell across the antimeridian, mapped as two polygons, is a polygon to geometry_type and to the stats', async () => {
+  const across = `0x${'0'.repeat(63)}3`;
+  const record = await service.request('GET', '/v1/record/{uid}', { params: { uid: across } });
+  expect(record.body).toMatchObject({ location: '87db92301ffffff', geometry: { type: 'MultiPolygon' }, location_valid: true });
+
+  const polygons = await service.request('GET', '/v1/record/list', { url: '/v1/record/list?geometry_type=polygon' });
+  const stats = await service.request('GET', '/v1/stats');
+
+  // The geohash rectangle and both H3 cells.
+  expect((polygons.body as { features: { id: string }[] }).features.map((feature) => feature.id)).toContain(`${baseSepolia}:${across}`);
+  expect((polygons.body as { features: unknown[] }).features).toHaveLength(3);
+  expect((stats.body as { geometry_type: { polygon: number } }).geometry_type.polygon).toBe(3);
+});
