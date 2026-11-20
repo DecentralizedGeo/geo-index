@@ -75,8 +75,12 @@ const _namesByField = {
   'srs': ['srs'],
   'location_type': ['location_type', 'locationType'],
   'location': ['location'],
-  'event_timestamp': ['event_timestamp', 'eventTimestamp', 'timestamp'],
+  'event_timestamp': eventTimestampNames,
 };
+
+/// The names a schema can give the event timestamp, in the order design §7.3
+/// reads them.
+const eventTimestampNames = ['event_timestamp', 'eventTimestamp', 'timestamp'];
 
 /// The pairs of base-field names that come from different spec versions'
 /// naming (ADR 0004).

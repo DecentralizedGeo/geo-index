@@ -72,6 +72,7 @@ Map<String, Object?> _run(Map<String, Object?> request) {
             processAttestation((
               schemaString: item['schema'] as String,
               data: item['data'] as String,
+              time: item['time'] as int,
             )).toJson(),
         ],
       };

@@ -53,8 +53,9 @@ test('a synced attestation is served in full: its raw data, tx_hash, lower-cased
     srs: 'urn:ogc:def:crs:EPSG::4326',
     location_type: 'geojson',
     location: '{"type":"Point","coordinates":[-122.084,37.421998333333335]}',
+    event_timestamp: '1781385261741',
+    event_time: 1781385261,
     extras: {
-      event_timestamp: '1781385261741',
       recipe_type: '["ProofMode"]',
       recipe_payload: '[""]',
       media_type: '["image/jpeg"]',
@@ -67,7 +68,14 @@ test('a synced attestation is served in full: its raw data, tx_hash, lower-cased
     signature_status: null,
     location_valid: true,
     compliant: false,
-    issues: [{ ...info.issues.find((kind) => kind.code === 'unknown_lp_version'), field: 'lp_version', detail: null }],
+    issues: [
+      { ...info.issues.find((kind) => kind.code === 'unknown_lp_version'), field: 'lp_version', detail: null },
+      {
+        ...info.issues.find((kind) => kind.code === 'event_timestamp_read_as_milliseconds'),
+        field: 'event_timestamp',
+        detail: null,
+      },
+    ],
     source_srid: 4326,
     engine_version: info.engineVersion,
     rules_version: info.rulesVersion,

@@ -2,7 +2,7 @@
 // against its schema string on its own, and the engine's decoding must agree.
 import { decodeAbiParameters, parseAbiParameters } from 'viem';
 import { expect, test } from 'vitest';
-import { processAttestations } from '../../src/engine.ts';
+import { classifySchemas, processAttestations } from '../../src/engine.ts';
 import { engineBinary } from '../support/engine.ts';
 import { recorded } from '../support/fake-eas-scan.ts';
 
@@ -19,10 +19,10 @@ const fixtures = [
   'sepolia-v0.1-stray-spaces.json',
 ];
 
-function item(name: string): { schema: string; data: `0x${string}` } {
+function item(name: string): { schema: string; data: `0x${string}`; time: number } {
   const { attestation } = JSON.parse(recorded(name)).data;
   const data = attestation.data.startsWith('{') ? JSON.parse(attestation.data).sig.message.data : attestation.data;
-  return { schema: attestation.schema.schema, data };
+  return { schema: attestation.schema.schema, data, time: attestation.time };
 }
 
 /** viem's decoding of one item by field name, in the engine's JSON-safe forms, or null when viem cannot decode it. */
@@ -47,15 +47,23 @@ test.each(fixtures)('the engine decodes %s as viem does', async (name) => {
   const {
     results: [result],
   } = await processAttestations(engineBinary, [input]);
+  const {
+    results: [{ fieldMap }],
+  } = await classifySchemas(engineBinary, [{ schema: input.schema, resolver: '0x0000000000000000000000000000000000000000', revocable: true }]);
 
   if (expected === null) {
     expect(result.issues).toEqual([{ code: 'undecodable_data', field: null, detail: 'LP_INVALID_PAYLOAD' }]);
     return;
   }
-  // The engine reads a legacy schema's `locationType` as the base field `location_type`.
+  // The engine reads a legacy schema's `locationType` as the base field `location_type`, and carries the field the
+  // field map names as the event timestamp beside the base fields.
   const byName: Record<string, unknown> = { ...result.extras };
   for (const field of Object.keys(expected)) {
-    if (!(field in byName)) byName[field] = result.base[(field === 'locationType' ? 'location_type' : field) as keyof typeof result.base];
+    if (field in byName) continue;
+    byName[field] =
+      field === fieldMap.event_timestamp
+        ? result.eventTimestamp
+        : result.base[(field === 'locationType' ? 'location_type' : field) as keyof typeof result.base];
   }
   expect(byName).toEqual(expected);
 });

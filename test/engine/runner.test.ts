@@ -2,7 +2,7 @@ import { copyFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { type ClassifySchemaResult, classifySchemas, processAttestations, type Schema } from '../../src/engine.ts';
+import { type ClassifySchemaResult, classifySchemas, type ProcessResult, processAttestations, type Schema } from '../../src/engine.ts';
 import { engineBinary } from '../support/engine.ts';
 import { recorded } from '../support/fake-eas-scan.ts';
 
@@ -77,12 +77,14 @@ test('an engine that exits without reading a large batch rejects the batch', asy
   await expect(classifySchemas('true', batch)).rejects.toThrow('engine gave no response');
 });
 
-test('the compiled engine processes the ProofMode reference fixture, an offchain attestation whose data is its signed package, into a CRS84 point with its extras, both flags, and the package unchanged with its ABI data and the chain id its domain names', async () => {
+test('the compiled engine processes the ProofMode reference fixture, an offchain attestation whose data is its signed package, into a CRS84 point with its event timestamp in milliseconds beside its event time in seconds, its extras, both flags, and the package unchanged with its ABI data and the chain id its domain names', async () => {
   const { attestation } = JSON.parse(recorded('base-sepolia-proofmode-offchain.json')).data;
 
-  const { results } = await processAttestations(engineBinary, [{ schema: attestation.schema.schema, data: attestation.data }]);
+  const { results } = await processAttestations(engineBinary, [
+    { schema: attestation.schema.schema, data: attestation.data, time: attestation.time },
+  ]);
 
-  expect(results).toEqual([
+  expect(results).toEqual<ProcessResult[]>([
     {
       base: {
         lp_version: '1.0.0',
@@ -90,8 +92,9 @@ test('the compiled engine processes the ProofMode reference fixture, an offchain
         location_type: 'geojson',
         location: '{"type":"Point","coordinates":[-122.084,37.421998333333335]}',
       },
+      eventTimestamp: '1794952795591',
+      eventTime: 1794952795,
       extras: {
-        event_timestamp: '1794952795591',
         recipe_type: '["ProofMode"]',
         recipe_payload: '["bafybeicjmf7zlue7bnjswxxr6rrcylws6vjeggefhkbza4abde6zyu25b4"]',
         media_type: '["jpg"]',
@@ -102,7 +105,10 @@ test('the compiled engine processes the ProofMode reference fixture, an offchain
       sourceSrid: 4326,
       locationValid: true,
       compliant: false,
-      issues: [{ code: 'unknown_lp_version', field: 'lp_version', detail: null }],
+      issues: [
+        { code: 'unknown_lp_version', field: 'lp_version', detail: null },
+        { code: 'event_timestamp_read_as_milliseconds', field: 'event_timestamp', detail: null },
+      ],
       dataHex: JSON.parse(attestation.data).sig.message.data,
       signedPackage: attestation.data,
       domainChainId: 84532,

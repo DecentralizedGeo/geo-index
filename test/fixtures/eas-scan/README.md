@@ -41,7 +41,7 @@ To sync a signed package from an endpoint whose chain its signed domain does not
 
 ## Single attestations, for the engine tests
 
-Each is the answer to `<name>.request.json`, which asks one endpoint for one attestation's `data` and schema string. The engine's Dart tests and the Node-side binary suite send its schema string and `data`, as received, to `process`. An offchain attestation's `data` is its signed package, whose ABI data is in `sig.message.data`.
+Each is the answer to `<name>.request.json`, which asks one endpoint for one attestation's `data`, `time` and schema string. The engine's Dart tests and the Node-side binary suite send its schema string, `data` and `time`, as received, to `process`. An offchain attestation's `data` is its signed package, whose ABI data is in `sig.message.data`. Each was re-recorded on 2026-11-20 when `process` began taking the attestation's `time`; apart from `time`, each response is the same as the first recording.
 
 | File | Endpoint, 2026-11-20 | What it is |
 |---|---|---|
