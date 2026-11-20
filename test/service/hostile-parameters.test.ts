@@ -83,3 +83,33 @@ for (const path of ['/v1/record/list', '/collections/{collectionId}/items']) {
     expect(response.body).toMatchObject({ code: 'bad_request', message: expect.stringContaining('attestor') });
   });
 }
+
+// Values that parse but name no real place or time (QA round 2): each list route refuses them rather than answering a page.
+const outOfRange = [
+  // 30 February, which Date.parse rolls over into March.
+  'datetime=2026-02-30T00:00:00Z',
+  // 31 April, as a range's end.
+  'event_time=2026-01-01T00:00:00Z/2026-04-31T00:00:00Z',
+  // A range whose start is after its end, which holds no instant.
+  'datetime=2026-03-02T00:00:00Z/2026-03-01T00:00:00Z',
+  // A north edge past the pole.
+  'bbox=0,0,1,91',
+  // A south edge past the pole.
+  'bbox=0,-91,1,0',
+  // A south edge north of the north edge. (A west edge east of the east edge crosses the antimeridian, and is taken.)
+  'bbox=0,10,1,5',
+];
+for (const path of ['/v1/record/list', '/collections/{collectionId}/items']) {
+  test.each(outOfRange)(`${path}?%s is refused with the error body`, async (query) => {
+    const response = await service.request('GET', path, { url: `${path.replace('{collectionId}', 'all')}?${query}` });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({ code: 'bad_request', message: expect.stringContaining(query.split('=')[0]) });
+  });
+}
+
+test('a bbox whose south and north edges are equal, a line of latitude, is taken', async () => {
+  for (const path of ['/v1/record/list', '/collections/all/items']) {
+    expect((await service.request('GET', path.replace('all', '{collectionId}'), { url: `${path}?bbox=-1,51.5,1,51.5` })).status).toBe(200);
+  }
+});

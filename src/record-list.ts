@@ -71,9 +71,16 @@ export interface Interval {
   end: number;
 }
 
-/** An RFC 3339 instant in Unix seconds, or NaN for a value that is not one. */
-const parseInstant = (value: string) =>
-  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i.test(value) ? Date.parse(value) / 1000 : NaN;
+/**
+ * An RFC 3339 instant in Unix seconds, or NaN for a value that is not one. Its date must be a real one: Date.parse
+ * rolls 30 February over into March.
+ */
+function parseInstant(value: string): number {
+  const date = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i.exec(value)?.[1];
+  const midnight = Date.parse(`${date}T00:00:00Z`);
+  if (date === undefined || Number.isNaN(midnight) || new Date(midnight).toISOString().slice(0, 10) !== date) return NaN;
+  return Date.parse(value) / 1000;
+}
 
 /**
  * The interval a time filter stands for, as OGC API Features writes it: an
@@ -230,9 +237,13 @@ export function readListQuery({ limit, cursor, bbox, datetime, event_time, updat
     if (value === undefined) continue;
     intervals[name] = parseInterval(value);
     if (intervals[name] === undefined) return `${name} is not an RFC 3339 instant or range.`;
+    if (intervals[name].start > intervals[name].end) return `${name} is not a range whose start is at or before its end.`;
   }
   const box = bbox?.split(',').map(Number);
   // A box of six numbers holds heights, which no geometry has: its horizontal box is the first two and the fourth and fifth.
   const horizontal = box?.length === 6 ? [box[0], box[1], box[3], box[4]] : box;
+  if (horizontal !== undefined && (Math.abs(horizontal[1]) > 90 || Math.abs(horizontal[3]) > 90 || horizontal[1] > horizontal[3])) {
+    return 'bbox is not a box within latitudes -90 to 90 whose south edge is at or below its north edge.';
+  }
   return { filters, bbox: horizontal as Bbox | undefined, ...intervals, updated_since, limit, after };
 }
