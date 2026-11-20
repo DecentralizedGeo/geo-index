@@ -1,5 +1,5 @@
 /// The rule set's version. Bump it whenever a rule changes.
-const rulesVersion = '4';
+const rulesVersion = '5';
 
 /// The spec versions the rule set lists.
 const specVersions = ['0.1', '0.2.0'];
@@ -235,6 +235,7 @@ class SpecVersion {
     required this.fieldNames,
     required this.locationTypes,
     required this.textLocationTypes,
+    required this.shorthandMustResolve,
   });
 
   /// The ways its version is written: `major.minor` and `major.minor.patch`.
@@ -246,13 +247,37 @@ class SpecVersion {
   /// Its location type registry.
   final Set<String> locationTypes;
 
-  /// The location types whose value is plain text. A value of any other type
+  /// The location types whose value may be plain text. A value of any other type
   /// is an array or object, which a string field holds as JSON text (D12).
   final Set<String> textLocationTypes;
+
+  /// Whether an `authority:code` shorthand `srs` must resolve on the supported
+  /// SRS list (D4). Where it need not, any shorthand is accepted (V3).
+  final bool shorthandMustResolve;
 }
 
 /// The rules of each listed spec version.
 const listedVersions = [
+  SpecVersion(
+    forms: {'0.1', '0.1.0'},
+    fieldNames: {
+      'srs': 'srs',
+      'location_type': 'locationType',
+      'location': 'location',
+    },
+    // The same fourteen as 0.2.0 (V4).
+    locationTypes: _locationTypes,
+    // A coordinate-decimal pair may be written as text (V5).
+    textLocationTypes: {
+      'h3',
+      'geohash',
+      'wkt',
+      'address',
+      'coordinate-decimal+lon-lat',
+      'coordinate-decimal+lat-lon',
+    },
+    shorthandMustResolve: false,
+  ),
   SpecVersion(
     forms: {'0.2', '0.2.0'},
     fieldNames: {
@@ -260,26 +285,30 @@ const listedVersions = [
       'location_type': 'location_type',
       'location': 'location',
     },
-    // The 0.2 spec's nine, and the five the user added.
-    locationTypes: {
-      'coordinate-decimal+lon-lat',
-      'geojson-point',
-      'geojson-line',
-      'geojson-polygon',
-      'h3',
-      'geohash',
-      'wkt',
-      'address',
-      'scaledCoordinates',
-      'geojson',
-      'point',
-      'line',
-      'polygon',
-      'coordinate-decimal+lat-lon',
-    },
+    locationTypes: _locationTypes,
     textLocationTypes: {'h3', 'geohash', 'wkt', 'address'},
+    shorthandMustResolve: true,
   ),
 ];
+
+/// The location type registry of 0.1 and 0.2.0: the 0.2 spec's nine, and the
+/// five the user added (V4).
+const _locationTypes = {
+  'coordinate-decimal+lon-lat',
+  'geojson-point',
+  'geojson-line',
+  'geojson-polygon',
+  'h3',
+  'geohash',
+  'wkt',
+  'address',
+  'scaledCoordinates',
+  'geojson',
+  'point',
+  'line',
+  'polygon',
+  'coordinate-decimal+lat-lon',
+};
 
 /// Whether an `srs` value is written as an identifier: an HTTP or HTTPS URI, a
 /// URN, or an `authority:code` shorthand such as `EPSG:4326` (D4, D5, V3).

@@ -137,9 +137,10 @@ ProcessResult processAttestation(ProcessItem item) {
       package: package,
     );
   }
-  // A legacy or 0.1 schema names the location type `locationType`.
+  // A legacy or 0.1 schema names the location type `locationType`, and a 0.1
+  // schema names the version `specVersion`.
   final base = {
-    'lp_version': values['lp_version'],
+    'lp_version': values['lp_version'] ?? values['specVersion'],
     'srs': values['srs'],
     'location_type': values['location_type'] ?? values['locationType'],
     'location': values['location'],
@@ -252,6 +253,7 @@ SignedPackage? _signedPackage(String data) {
 /// The names a schema may give a base field.
 const _baseFieldNames = {
   'lp_version',
+  'specVersion',
   'srs',
   'location_type',
   'locationType',

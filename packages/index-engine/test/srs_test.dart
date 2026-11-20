@@ -64,12 +64,19 @@ void main() {
         'issues': [
           {'code': 'srs_contradicts_values', 'field': 'srs', 'detail': null},
           {'code': 'missing_base_field', 'field': 'lp_version', 'detail': null},
+          // `Point` is in no listed version's registry (D23).
+          {
+            'code': 'location_type_not_in_registry',
+            'field': 'location_type',
+            'detail': null,
+          },
         ],
       });
       expectInvariants(result);
     });
 
-    test('a real record whose srs is WGS84 is read as WGS84 and mapped', () {
+    test('a real record whose srs is WGS84 is read as WGS84 and mapped, and '
+        'carries srs_not_an_identifier', () {
       final result = process(recordedItem('sepolia-legacy-wgs84-geojson.json'));
 
       expect(result, {
@@ -97,6 +104,8 @@ void main() {
         'compliant': false,
         'issues': [
           {'code': 'missing_base_field', 'field': 'lp_version', 'detail': null},
+          // Not an identifier under any listed version (design §7.3).
+          {'code': 'srs_not_an_identifier', 'field': 'srs', 'detail': null},
           {
             'code': 'event_timestamp_read_as_milliseconds',
             'field': 'event_timestamp',
