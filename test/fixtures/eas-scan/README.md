@@ -60,6 +60,7 @@ Each of these is a recorded response with attestation data **built** for a case 
 | File | What it is |
 |---|---|
 | `base-sepolia-proofmode-page-1-built-refused.json` | `base-sepolia-proofmode-page-1.json` (its request is the same), with a location Postgres refuses in its 2nd to 4th attestations: `0xb36b5213…` a point with a third coordinate under `geojson-point` (`{"type":"Point","coordinates":[-74.006,40.7128,10]}`), `0xf566a32a…` a GeoJSON `Feature` under `geojson` (`{"type":"Feature","geometry":{"type":"Point","coordinates":[-74.006,40.7128]},"properties":{}}`), and `0x71049081…` a point without coordinates under `geojson` (`{"type":"Point"}`). |
+| `base-sepolia-proofmode-page-1-built-infinite.json` | `base-sepolia-proofmode-page-1.json` (its request is the same), with a location the engine fails a whole `process` batch on in its 2nd attestation, `0xb36b5213…`: a point under `geojson-point` with a coordinate of `1e400` (`{"type":"Point","coordinates":[1e400,40.7128]}`), which the engine reads as Infinity and then cannot write back as JSON, so its process exits. QA found it on 2026-11-20. |
 
 ## Single attestations, for the engine tests
 
