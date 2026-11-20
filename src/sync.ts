@@ -58,7 +58,8 @@ export async function infoBeforeRun(
   }
 }
 
-async function recordSyncError(pool: pg.Pool, chainId: string, error: unknown): Promise<void> {
+/** Records a chain's error as its last sync error, which `GET /v1/chain/list` shows. */
+export async function recordSyncError(pool: pg.Pool, chainId: string, error: unknown): Promise<void> {
   await pool.query('UPDATE chains SET last_sync_error = $2 WHERE chain_id = $1', [chainId, (error as Error).message]);
 }
 
