@@ -16,6 +16,11 @@ export interface FakeEasScan {
   fail(chainId: number, times?: number): void;
   /** Answers every recorded response that carries the attestation's `data` cut off mid-JSON, inside that `data`. */
   cutOff(uid: string): void;
+  /**
+   * Leaves every request from now on unanswered until `release` is called, as a
+   * slow endpoint does; `reached` resolves when the first one arrives.
+   */
+  hold(): { reached: Promise<void>; release(): void };
   close(): Promise<void>;
 }
 
@@ -44,6 +49,8 @@ export async function startFakeEasScan(
   const badGateway = recorded('ink-sepolia-502.html');
   const failures = new Map<number, number>();
   const cutOffs = new Set<string>();
+  // While a hold is on, each request's answer waits in it.
+  let held: { answers: (() => void)[]; arrived: () => void } | undefined;
   // EAS Scan has answered oversized responses cut off as invalid JSON (design §4). A recorded response
   // is read only when an attestation is to be cut off, since an arranged one may itself be cut off.
   const cutOffWhereNeeded = (body: string, sent: { variables?: { id?: string } }) => {
@@ -68,6 +75,12 @@ export async function startFakeEasScan(
     request.setEncoding('utf8');
     request.on('data', (chunk: string) => (body += chunk));
     request.on('end', () => {
+      if (held) {
+        held.answers.push(answer);
+        held.arrived();
+      } else answer();
+    });
+    const answer = () => {
       const sent = JSON.parse(body);
       const chainId = Number(match[1]);
       const failing = failures.get(chainId) ?? 0;
@@ -92,7 +105,7 @@ export async function startFakeEasScan(
         return;
       }
       response.writeHead(400, { 'content-type': 'application/json' }).end('{"errors":[{"message":"not a recorded request"}]}');
-    });
+    };
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
@@ -100,6 +113,17 @@ export async function startFakeEasScan(
     urlFor: (chainId) => `http://127.0.0.1:${port}/${chainId}`,
     fail: (chainId, times = Infinity) => failures.set(chainId, times),
     cutOff: (uid) => cutOffs.add(uid),
+    hold() {
+      const answers: (() => void)[] = [];
+      const reached = new Promise<void>((arrived) => (held = { answers, arrived }));
+      return {
+        reached,
+        release() {
+          held = undefined;
+          for (const answer of answers) answer();
+        },
+      };
+    },
     close: () => new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve()))),
   };
 }

@@ -5,9 +5,11 @@ import { type ChainConfig, checkChainConfig, loadChains } from './chains.ts';
 import { createPool, migrate } from './db.ts';
 import { discoverSchemas } from './discovery.ts';
 import { engineInfo, type Issue } from './engine.ts';
-import { decodeCursor, type ListQuery, listRecords } from './record-list.ts';
+import { runExclusively } from './jobs.ts';
+import { type Bbox, decodeCursor, type IntervalFilter, type ListQuery, listRecords, parseInterval } from './record-list.ts';
 import { reprocessRecords } from './reprocess.ts';
-import { syncAttestations } from './sync.ts';
+import { type Schedule, startScheduler } from './scheduler.ts';
+import { type SyncScope, syncAttestations } from './sync.ts';
 
 export interface AppOptions {
   databaseUrl: string;
@@ -15,6 +17,8 @@ export interface AppOptions {
   /** The bearer secret for the admin routes; unset or empty turns them off. */
   adminToken: string | undefined;
   chains: ChainConfig[];
+  /** The jobs to run on timers, and how often; none by default. */
+  schedule?: Schedule;
   logger?: boolean;
 }
 
@@ -24,13 +28,19 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const pool = createPool(options.databaseUrl);
   await migrate(pool);
   await loadChains(pool, options.chains);
+  // Each job's one entry point, which its admin trigger and its timer both call: it runs the job under the job's
+  // advisory lock, and returns false, having run nothing, when a run of it is already in progress.
+  const jobs = {
+    discover: () => runExclusively(pool, 'discover', () => discoverSchemas(pool, options.enginePath)),
+    sync: (scope: SyncScope = {}) => runExclusively(pool, 'sync', () => syncAttestations(pool, options.enginePath, scope)),
+    reprocess: () => runExclusively(pool, 'reprocess', () => reprocessRecords(pool, options.enginePath)),
+  };
 
   const app = Fastify({
     logger: options.logger ?? false,
     // A URL Fastify cannot route, such as a bad percent-encoding or an over-long parameter.
     frameworkErrors: (error, _request, reply: FastifyReply) => sendError(reply, 400, 'bad_request', error.message),
   });
-  app.addHook('onClose', () => pool.end());
   app.setErrorHandler((error: FastifyError, request, reply) => {
     if (error.statusCode !== undefined && error.statusCode < 500) {
       return sendError(reply, error.statusCode, 'bad_request', error.message);
@@ -295,19 +305,56 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
             location_type: { type: 'string' },
             /** Matches the version exactly as attested: `0.2` is not `0.2.0`. */
             lp_version: { type: 'string' },
+            compliant: { type: 'boolean' },
+            /** No default. Lifts the `has_geometry` default when `has_geometry` is not given. */
+            location_valid: { type: 'boolean' },
+            /** An issue code: keeps the records carrying it. Lifts the `has_geometry` default when `has_geometry` is not given. */
+            issue: { type: 'string' },
+            /** `true` by default: `false` keeps the records with no geometry, and `any` lifts the default. */
+            has_geometry: { type: 'string', enum: ['true', 'false', 'any'] },
+            /** `false` by default: `true` keeps the revoked records, and `any` lifts the default. */
+            revoked: { type: 'string', enum: ['true', 'false', 'any'] },
+            /** Matches only records with a geometry. */
+            geometry_type: { type: 'string', enum: ['point', 'line', 'polygon'] },
+            /** `west,south,east,north` in degrees: keeps the records whose geometry intersects the box. */
+            bbox: { type: 'string', pattern: `^${decimal},${decimal},${decimal},${decimal}$` },
+            /** Attestation time: an RFC 3339 instant, or a range `start/end` with both ends included, either end `..` to leave it open. */
+            datetime: { type: 'string' },
+            /** Event time, as `datetime`. */
+            event_time: { type: 'string' },
             limit: { type: 'integer', minimum: 1, maximum: 1000, default: 100 },
             /** Opaque: the `next` link of the page before carries it. */
             cursor: { type: 'string' },
           },
+          /** `extras.<name>`: keeps the records whose extra field of that name has the value given. */
+          patternProperties: { '^extras\\.': { type: 'string' } },
         },
         response: { 200: featureCollectionBody, 400: errorBody, 500: errorBody },
       },
     },
     async (request, reply) => {
-      const { limit, cursor, ...filters } = request.query as { limit: number; cursor?: string } & ListQuery['filters'];
+      const { limit, cursor, bbox, datetime, event_time, ...filters } = request.query as {
+        limit: number;
+        cursor?: string;
+        bbox?: string;
+        datetime?: string;
+        event_time?: string;
+      } & ListQuery['filters'];
       const after = cursor === undefined ? undefined : decodeCursor(cursor);
       if (cursor !== undefined && after === undefined) return sendError(reply, 400, 'bad_request', 'This cursor is not one a next link gave.');
-      const { features, next } = await listRecords(pool, { filters, limit, after });
+      const intervals: Pick<ListQuery, IntervalFilter> = {};
+      for (const [name, value] of Object.entries({ datetime, event_time }) as [IntervalFilter, string | undefined][]) {
+        if (value === undefined) continue;
+        intervals[name] = parseInterval(value);
+        if (intervals[name] === undefined) return sendError(reply, 400, 'bad_request', `${name} is not an RFC 3339 instant or range.`);
+      }
+      const { features, next } = await listRecords(pool, {
+        filters,
+        bbox: bbox?.split(',').map(Number) as Bbox | undefined,
+        ...intervals,
+        limit,
+        after,
+      });
       if (next === undefined) return { type: 'FeatureCollection', features, links: [] };
       // The next page is the same query from the cursor, its other parameters as the caller sent them.
       const search = new URLSearchParams(request.url.split('?')[1]);
@@ -369,10 +416,11 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         return sendError(reply, 401, 'unauthorized', 'An admin route needs the bearer secret.');
       }
     });
-    const adminResponses = { 401: errorBody, 404: errorBody, 500: errorBody };
+    // 409: a run of the same job is already in progress, here or on another instance.
+    const adminResponses = { 401: errorBody, 404: errorBody, 409: errorBody, 500: errorBody };
 
     admin.post('/admin/schema/discover', { schema: { response: { 204: { type: 'null' }, ...adminResponses } } }, async (_request, reply) => {
-      await discoverSchemas(pool, options.enginePath);
+      if (!(await jobs.discover())) return sendError(reply, 409, 'run_in_progress', 'A discovery run is already in progress.');
       return reply.code(204).send();
     });
     admin.post(
@@ -390,14 +438,22 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       async (request, reply) => {
         const { chain, schema } = request.query as { chain?: number; schema?: string };
         // Schema UIDs are stored as the engine writes them, in lowercase hex.
-        await syncAttestations(pool, options.enginePath, { chain, schema: schema?.toLowerCase() });
+        const ran = await jobs.sync({ chain, schema: schema?.toLowerCase() });
+        if (!ran) return sendError(reply, 409, 'run_in_progress', 'A sync run is already in progress.');
         return reply.code(204).send();
       },
     );
     admin.post('/admin/reprocess', { schema: { response: { 204: { type: 'null' }, ...adminResponses } } }, async (_request, reply) => {
-      await reprocessRecords(pool, options.enginePath);
+      if (!(await jobs.reprocess())) return sendError(reply, 409, 'run_in_progress', 'A reprocess run is already in progress.');
       return reply.code(204).send();
     });
+  });
+
+  const stopScheduler = startScheduler(options.schedule ?? {}, jobs, (error) => app.log.error(error));
+  // The timers stop before the pool they use closes.
+  app.addHook('onClose', async () => {
+    stopScheduler();
+    await pool.end();
   });
   return app;
 }
@@ -466,6 +522,9 @@ const schemaColumns = `s.uid, s.schema_string, s.indexable, s.generation, s.prob
  * that the value queried is the value sent and Postgres can take it as a bigint.
  */
 const chainParam = { type: 'integer' as const, minimum: -Number.MAX_SAFE_INTEGER, maximum: Number.MAX_SAFE_INTEGER };
+
+/** A decimal number in a query string pattern, such as a `bbox` coordinate. */
+const decimal = String.raw`-?\d+(?:\.\d+)?`;
 
 const nullable = (type: string) => ({ type: [type, 'null'] });
 
