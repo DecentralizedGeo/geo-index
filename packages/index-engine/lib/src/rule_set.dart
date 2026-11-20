@@ -1,5 +1,5 @@
 /// The rule set's version. Bump it whenever a rule changes.
-const rulesVersion = '8';
+const rulesVersion = '9';
 
 /// The spec versions the rule set lists.
 const specVersions = ['0.1', '0.2.0'];

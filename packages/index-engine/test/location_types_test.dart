@@ -439,6 +439,31 @@ void main() {
     });
   });
 
+  group('a location held in an EAS address field', () {
+    test('is not location-valid, whatever its location type (design §7.3)', () {
+      // Built, never recorded: the 0.2 schema with `location` typed `address`,
+      // under the location type an address value would pass as text.
+      const schema =
+          'string lp_version,string srs,string location_type,address location';
+
+      final result = process({
+        'schema': schema,
+        'time': compliantTime,
+        'data': encodeFields(schema, {
+          ...compliantValues,
+          'location_type': 'address',
+          'location': '0x1C750011570f355B6e9074d9feA4D5a1a915B396',
+        }),
+      });
+
+      expect(result['geometry'], null);
+      expect(result['locationValid'], false);
+      expect(result['compliant'], false);
+      expect(locationIssues(result), [issue('invalid_location', 'location')]);
+      expectInvariants(result);
+    });
+  });
+
   group('a location type that fixes an axis order other than the srs '
       'defines (D8)', () {
     // Each row is an `srs`, a location type and a value. The type's order is

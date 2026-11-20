@@ -167,16 +167,20 @@ ProcessResult processAttestation(ProcessItem item) {
   if (system == null) issues.add(const Issue('unsupported_srs', field: 'srs'));
   final locationType = base['location_type'];
   final type = locationType is String ? locationType.toLowerCase() : null;
+  final locationField = schemaFields(
+    item.schemaString,
+  ).where((field) => field.name == 'location').firstOrNull;
   // A location held in `bytes` is read as the UTF-8 text it holds (O4).
-  final location =
-      schemaFields(
-        item.schemaString,
-      ).contains((type: 'bytes', name: 'location'))
+  final location = locationField?.type == 'bytes'
       ? _utf8Text(base['location'] as String)
       : base['location'];
   // The location is parsed whether or not its `srs` resolves.
   Geometry? geometry;
-  if (geoJsonLocationTypes.containsKey(type)) {
+  if (locationField?.type == 'address') {
+    // An EAS `address` cannot hold a location (D11; design §7.3), so it is not
+    // read by its location type.
+    issues.add(const Issue('invalid_location', field: 'location'));
+  } else if (geoJsonLocationTypes.containsKey(type)) {
     final read = parseGeoJson(location, geoJsonLocationTypes[type]);
     if (read != null && read.wrapped) {
       issues.add(const Issue('location_wrapped_in_feature', field: 'location'));
