@@ -48,3 +48,17 @@ test('a restart on the same database loads the chain config again', async () => 
   expect(chains).toHaveLength(21);
   expect(chains.find((chain) => chain.chain_id === 11155111)?.name).toBe('Ethereum Sepolia');
 });
+
+test('a chain removed from the config is no longer synced after a restart', async () => {
+  await service.restart({ chains: configuredChains.filter((chain) => chain.chain_id !== 11155111) });
+  const response = await service.request('GET', '/v1/chain/list');
+
+  const chains = (response.body as { chains: { chain_id: number; synced: boolean }[] }).chains;
+  expect(chains.find((chain) => chain.chain_id === 11155111)?.synced).toBe(false);
+});
+
+test('the service refuses to start when a synced chain has no EAS Scan URL', async () => {
+  const broken = configuredChains.map((chain) => (chain.chain_id === 1 ? { ...chain, eas_scan_url: null } : chain));
+
+  await expect(startService({ chains: broken })).rejects.toThrow('chain 1 is synced but has no EAS Scan URL');
+});

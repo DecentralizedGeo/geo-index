@@ -17,7 +17,17 @@ export function readChainConfig(): ChainConfig[] {
   return JSON.parse(readFileSync(new URL('../config/chains.json', import.meta.url), 'utf8'));
 }
 
-/** Writes every configured chain into the chains table. */
+/** Refuses a chain config that marks a chain synced but gives it no EAS Scan URL. */
+export function checkChainConfig(chains: ChainConfig[]): void {
+  for (const chain of chains) {
+    if (chain.synced && !chain.eas_scan_url) throw new Error(`config/chains.json: chain ${chain.chain_id} is synced but has no EAS Scan URL`);
+  }
+}
+
+/**
+ * Writes every configured chain into the chains table. A chain no longer in
+ * the config keeps its row, since records may refer to it, but is no longer synced.
+ */
 export async function loadChains(pool: pg.Pool, chains: ChainConfig[]): Promise<void> {
   for (const chain of chains) {
     await pool.query(
@@ -28,4 +38,5 @@ export async function loadChains(pool: pg.Pool, chains: ChainConfig[]): Promise<
       [chain.chain_id, chain.name, chain.testnet, chain.eas_address, chain.schema_registry_address, chain.eas_scan_url, chain.synced],
     );
   }
+  await pool.query('UPDATE chains SET synced = false WHERE NOT (chain_id = ANY($1))', [chains.map((chain) => chain.chain_id)]);
 }

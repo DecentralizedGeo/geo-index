@@ -18,7 +18,7 @@ function required(name: string): string {
 const app = await buildApp({
   databaseUrl: required('DATABASE_URL'),
   enginePath: required('ENGINE_PATH'),
-  adminToken: process.env.ADMIN_TOKEN || undefined,
+  adminToken: process.env.ADMIN_TOKEN,
   chains: readChainConfig(),
   logger: true,
 });

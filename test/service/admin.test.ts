@@ -37,3 +37,18 @@ describe('with ADMIN_TOKEN unset', () => {
     expect(response.body).toMatchObject({ code: 'not_found' });
   });
 });
+
+describe('with ADMIN_TOKEN set but empty', () => {
+  let service: Service;
+  beforeAll(async () => {
+    service = await startService({ adminToken: '' });
+  });
+  afterAll(() => service.close());
+
+  test('the admin routes are off, even for an empty bearer secret', async () => {
+    const response = await service.request('POST', '/admin/schema/discover', { headers: { authorization: 'Bearer ' } });
+
+    expect(response.status).toBe(404);
+    expect(response.body).toMatchObject({ code: 'not_found' });
+  });
+});

@@ -3,12 +3,16 @@ import { type FakeEasScan, recorded, startFakeEasScan } from '../support/fake-ea
 import { type Service, startService } from '../support/service.ts';
 
 const sepolia = 11155111;
+const optimism = 10;
 const bearer = { authorization: 'Bearer the-admin-secret' };
 
 let easScan: FakeEasScan;
 let service: Service;
 beforeAll(async () => {
-  easScan = await startFakeEasScan({ [sepolia]: recorded('sepolia-schema-page.json') });
+  easScan = await startFakeEasScan({
+    [sepolia]: recorded('sepolia-schema-page.json'),
+    [optimism]: recorded('optimism-schema-page.json'),
+  });
   service = await startService({ adminToken: 'the-admin-secret', easScanUrl: (chain) => easScan.urlFor(chain.chain_id) });
   const discovered = await service.request('POST', '/admin/schema/discover', { headers: bearer });
   expect(discovered.status).toBe(204);
@@ -18,7 +22,7 @@ afterAll(async () => {
   await easScan.close();
 });
 
-test('discovery stores an indexable 0.2 schema with its chain', async () => {
+test('discovery stores an indexable 0.2 schema once, with every chain it is found on', async () => {
   // The ProofMode schema; its UID is the one Sepolia's EAS Scan gives.
   const response = await service.request('GET', '/v1/schema/{uid}', {
     params: { uid: '0xde87be8a0b537bf996e1a623a3f98aaa51aad3b3362b56c3fac10fd81582ba81' },
@@ -30,8 +34,19 @@ test('discovery stores an indexable 0.2 schema with its chain', async () => {
     schema_string:
       'string lp_version,string srs,string location_type,string location,uint256 event_timestamp,string recipe_type,string recipe_payload,string media_type,string media_data,string memo',
     generation: '0.2',
-    chains: [sepolia],
+    chains: [optimism, sepolia],
   });
+});
+
+test('a second discovery run changes no stored schema', async () => {
+  const uid = '0xde87be8a0b537bf996e1a623a3f98aaa51aad3b3362b56c3fac10fd81582ba81';
+  const before = await service.request('GET', '/v1/schema/{uid}', { params: { uid } });
+
+  const discovered = await service.request('POST', '/admin/schema/discover', { headers: bearer });
+  const after = await service.request('GET', '/v1/schema/{uid}', { params: { uid } });
+
+  expect(discovered.status).toBe(204);
+  expect(after).toEqual(before);
 });
 
 test('discovery stores an indexable legacy schema with its generation', async () => {
@@ -40,7 +55,16 @@ test('discovery stores an indexable legacy schema with its generation', async ()
   });
 
   expect(response.status).toBe(200);
-  expect(response.body).toMatchObject({ generation: 'legacy', chains: [sepolia] });
+  expect(response.body).toMatchObject({ generation: 'legacy', chains: [optimism, sepolia] });
+});
+
+test('a UID written in uppercase hex finds the same schema', async () => {
+  const response = await service.request('GET', '/v1/schema/{uid}', {
+    params: { uid: '0xDE87BE8A0B537BF996E1A623A3F98AAA51AAD3B3362B56C3FAC10FD81582BA81' },
+  });
+
+  expect(response.status).toBe(200);
+  expect(response.body).toMatchObject({ uid: '0xde87be8a0b537bf996e1a623a3f98aaa51aad3b3362b56c3fac10fd81582ba81' });
 });
 
 test('a schema the index does not hold is not found', async () => {

@@ -55,7 +55,13 @@ export async function startService(options: ServiceOptions = {}): Promise<Servic
       adminToken,
       chains: chains.map((chain) => (easScanUrl && chain.eas_scan_url ? { ...chain, eas_scan_url: easScanUrl(chain) } : chain)),
     });
-  let app = await build(options);
+  let app: Awaited<ReturnType<typeof build>>;
+  try {
+    app = await build(options);
+  } catch (error) {
+    await runOnMaintenanceDatabase(`DROP DATABASE ${database} WITH (FORCE)`);
+    throw error;
+  }
 
   const document = (await app.inject({ method: 'GET', url: '/openapi.json' })).json();
   const ajv = new Ajv({ strict: false });

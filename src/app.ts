@@ -1,13 +1,14 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import swagger from '@fastify/swagger';
 import Fastify, { type FastifyError, type FastifyInstance, type FastifyReply } from 'fastify';
-import { type ChainConfig, loadChains } from './chains.ts';
+import { type ChainConfig, checkChainConfig, loadChains } from './chains.ts';
 import { createPool, migrate } from './db.ts';
 import { discoverSchemas } from './discovery.ts';
 
 export interface AppOptions {
   databaseUrl: string;
   enginePath: string;
+  /** The bearer secret for the admin routes; unset or empty turns them off. */
   adminToken: string | undefined;
   chains: ChainConfig[];
   logger?: boolean;
@@ -15,6 +16,7 @@ export interface AppOptions {
 
 /** Migrates the database, loads the chain config, and builds the HTTP service. */
 export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
+  checkChainConfig(options.chains);
   const pool = createPool(options.databaseUrl);
   await migrate(pool);
   await loadChains(pool, options.chains);
@@ -102,7 +104,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       },
     },
     async (request, reply) => {
-      const { uid } = request.params as { uid: string };
+      // UIDs are stored as the engine writes them, in lowercase hex.
+      const uid = (request.params as { uid: string }).uid.toLowerCase();
       const { rows } = await pool.query('SELECT uid, schema_string, generation FROM schemas WHERE uid = $1', [uid]);
       if (rows.length === 0) return sendError(reply, 404, 'not_found', 'No schema has this UID.');
       const chains = await pool.query<{ chain_id: number }>('SELECT chain_id FROM schema_chains WHERE uid = $1 ORDER BY chain_id', [uid]);
@@ -112,7 +115,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
 
   await app.register(async (admin) => {
     admin.addHook('onRequest', async (request, reply) => {
-      if (options.adminToken === undefined) return sendError(reply, 404, 'not_found', 'Not found.');
+      if (!options.adminToken) return sendError(reply, 404, 'not_found', 'Not found.');
       if (!isBearer(request.headers.authorization, options.adminToken)) {
         return sendError(reply, 401, 'unauthorized', 'An admin route needs the bearer secret.');
       }
