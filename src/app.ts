@@ -3,6 +3,7 @@ import swagger from '@fastify/swagger';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { type ChainConfig, loadChains } from './chains.ts';
 import { createPool, migrate } from './db.ts';
+import { discoverSchemas } from './discovery.ts';
 
 export interface AppOptions {
   databaseUrl: string;
@@ -57,6 +58,36 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       return { chains: rows };
     },
   );
+  app.get(
+    '/v1/schema/:uid',
+    {
+      schema: {
+        params: { type: 'object', required: ['uid'], properties: { uid: { type: 'string' } } },
+        response: {
+          200: {
+            type: 'object',
+            required: ['uid', 'schema_string', 'generation', 'chains'],
+            additionalProperties: false,
+            properties: {
+              uid: { type: 'string' },
+              schema_string: { type: 'string' },
+              generation: { type: ['string', 'null'], enum: ['legacy', '0.1', '0.2', null] },
+              chains: { type: 'array', items: { type: 'integer' } },
+            },
+          },
+          404: errorBody,
+        },
+      },
+    },
+    async (request, reply) => {
+      const { uid } = request.params as { uid: string };
+      const { rows } = await pool.query('SELECT uid, schema_string, generation FROM schemas WHERE uid = $1', [uid]);
+      if (rows.length === 0) return reply.code(404).send({ code: 'not_found', message: 'No schema has this UID.' });
+      const chains = await pool.query<{ chain_id: number }>('SELECT chain_id FROM schema_chains WHERE uid = $1 ORDER BY chain_id', [uid]);
+      return { ...rows[0], chains: chains.rows.map((row) => row.chain_id) };
+    },
+  );
+
   await app.register(async (admin) => {
     admin.addHook('onRequest', async (request, reply) => {
       if (options.adminToken === undefined) return reply.code(404).send({ code: 'not_found', message: 'Not found.' });
@@ -66,9 +97,10 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     });
     const adminResponses = { 401: errorBody, 404: errorBody };
 
-    admin.post('/admin/schema/discover', { schema: { response: { 204: { type: 'null' }, ...adminResponses } } }, async (_request, reply) =>
-      reply.code(204).send(),
-    );
+    admin.post('/admin/schema/discover', { schema: { response: { 204: { type: 'null' }, ...adminResponses } } }, async (_request, reply) => {
+      await discoverSchemas(pool, options.enginePath);
+      return reply.code(204).send();
+    });
   });
   return app;
 }

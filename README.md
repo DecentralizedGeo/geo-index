@@ -9,28 +9,32 @@ Query geospatial records from any blockchain network, as long as they follow the
 
 It is a Node/TypeScript server with PostGIS, and uses the [`location_protocol`](https://github.com/DecentralizedGeo/location-protocol-dart) Dart library, compiled to a native engine, for everything protocol-specific.
 
-**Status: design approved, nothing built yet.** The repository holds a project scaffold and design documents only. See the [design](docs/design/2026-11-17-location-index-api-design.md), the [glossary](GLOSSARY.md) and the rest of [docs/](docs/README.md).
+**Status: being built.** Discovery stores indexable schemas from EAS Scan and serves them by UID; attestation sync and the read API come next. See the [design](docs/design/2026-11-17-location-index-api-design.md), the [glossary](GLOSSARY.md) and the rest of [docs/](docs/README.md).
 
 ## Development
 
-Requires Node 24 and pnpm 11. Both versions are pinned in `mise.toml`, so with [mise](https://mise.jdx.dev/) installed, `mise install` sets them up.
-
-Install dependencies:
+Requires Node 24, pnpm 11, Dart 3.11 and Docker with Compose. The three toolchains are pinned in `mise.toml`, so with [mise](https://mise.jdx.dev/) installed, `mise install` sets them up. Then install the Node dependencies:
 
 ```bash
 pnpm install
 ```
 
-Run the tests:
+Run the full required gate (type-check, Dart analysis, formatting and tests, both Vitest suites):
 
 ```bash
-pnpm exec vitest run
+mise run check
 ```
 
-Type-check:
+`mise run test` compiles the engine to `packages/index-engine/build/lp_engine` and runs the Vitest suites: `engine` runs the compiled binary, and `service` drives the HTTP routes against PostGIS, which it starts with `docker compose up --wait` and leaves running (`docker compose down` stops it). To run suites in several worktrees at once, give each its own `DB_PORT` (the database's host port, default 5432) and `COMPOSE_PROJECT_NAME`.
+
+Start the service against the compose database:
 
 ```bash
-pnpm exec tsc --noEmit
+docker compose up --detach --wait
 ```
 
-The same commands are defined as mise tasks: `mise run test`, `mise run lint`, `mise run build` and `mise run dev`.
+```bash
+DATABASE_URL=postgres://geo_index:geo_index@127.0.0.1:5432/geo_index ENGINE_PATH=packages/index-engine/build/lp_engine ADMIN_TOKEN=change-me mise run start
+```
+
+It listens on `HOST`:`PORT` (default `0.0.0.0:3000`) and serves its OpenAPI document at `/openapi.json`. The admin routes need `Authorization: Bearer <ADMIN_TOKEN>` and are off when `ADMIN_TOKEN` is unset.

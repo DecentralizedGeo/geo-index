@@ -50,8 +50,7 @@ ClassifySchemaResult classifySchema(
 
 /// The field names of a schema string `type name,type name,...`.
 Set<String> fieldNames(String schema) => {
-  for (final field in schema.split(','))
-    field.trim().split(RegExp(r'\s+')).last,
+  for (final field in schema.split(',')) field.split(RegExp(r'\s+')).last,
 };
 
 /// The schema UID EAS computes:

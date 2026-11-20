@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import { type Service, startService } from '../support/service.ts';
+import { configuredChains, type Service, startService } from '../support/service.ts';
 
 let service: Service;
 beforeAll(async () => {
@@ -36,4 +36,15 @@ test('the chain list holds every configured chain, synced where it has an EAS Sc
     { chain_id: 11155111, name: 'Sepolia', testnet: true, synced: true },
     { chain_id: 11155420, name: 'Optimism Sepolia', testnet: true, synced: true },
   ]);
+});
+
+test('a restart on the same database loads the chain config again', async () => {
+  const renamed = configuredChains.map((chain) => (chain.chain_id === 11155111 ? { ...chain, name: 'Ethereum Sepolia' } : chain));
+
+  await service.restart({ chains: renamed });
+  const response = await service.request('GET', '/v1/chain/list');
+
+  const chains = (response.body as { chains: { chain_id: number; name: string }[] }).chains;
+  expect(chains).toHaveLength(21);
+  expect(chains.find((chain) => chain.chain_id === 11155111)?.name).toBe('Ethereum Sepolia');
 });

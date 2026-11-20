@@ -16,6 +16,8 @@ export const configuredChains: ChainConfig[] = JSON.parse(readFileSync(new URL('
 
 export interface ServiceOptions {
   adminToken?: string;
+  /** The chain config to start with; the real config file by default. */
+  chains?: ChainConfig[];
   /** Replaces each synced chain's EAS Scan URL, as a fake EAS Scan server does. */
   easScanUrl?: (chain: ChainConfig) => string;
 }
@@ -28,6 +30,8 @@ export interface Response {
 export interface Service {
   /** Calls a route by its OpenAPI path template and checks the response against the document. */
   request(method: 'GET' | 'POST', template: string, options?: { params?: Record<string, string>; headers?: Record<string, string> }): Promise<Response>;
+  /** Stops the service and starts it again on the same database. */
+  restart(options?: ServiceOptions): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -35,13 +39,14 @@ export async function startService(options: ServiceOptions = {}): Promise<Servic
   const database = `geo_index_test_${randomUUID().replaceAll('-', '')}`;
   await admin(`CREATE DATABASE ${database}`);
 
-  const { easScanUrl } = options;
-  const app = await buildApp({
-    databaseUrl: `${server}/${database}`,
-    enginePath: engineBinary,
-    adminToken: options.adminToken,
-    chains: configuredChains.map((chain) => (easScanUrl && chain.eas_scan_url ? { ...chain, eas_scan_url: easScanUrl(chain) } : chain)),
-  });
+  const build = ({ adminToken, chains = configuredChains, easScanUrl }: ServiceOptions) =>
+    buildApp({
+      databaseUrl: `${server}/${database}`,
+      enginePath: engineBinary,
+      adminToken,
+      chains: chains.map((chain) => (easScanUrl && chain.eas_scan_url ? { ...chain, eas_scan_url: easScanUrl(chain) } : chain)),
+    });
+  let app = await build(options);
 
   const document = (await app.inject({ method: 'GET', url: '/openapi.json' })).json();
   const ajv = new Ajv({ strict: false });
@@ -59,6 +64,10 @@ export async function startService(options: ServiceOptions = {}): Promise<Servic
       }
       if (!schema && body !== undefined) throw new Error(`${method} ${template} ${response.statusCode} has a body its OpenAPI document does not describe`);
       return { status: response.statusCode, body };
+    },
+    async restart(restartOptions = {}) {
+      await app.close();
+      app = await build(restartOptions);
     },
     async close() {
       await app.close();
