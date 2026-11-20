@@ -18,7 +18,8 @@ export interface SyncScope {
  *
  * A chain that fails, such as one whose EAS Scan endpoint is down, is skipped
  * with its error recorded, and the other chains continue. A chain that finishes
- * records when it last synced and clears its error. A run whose engine does not
+ * records when it last synced and clears its error. A chain with no stored
+ * schema in the run's scope is not synced, so neither is recorded on it. A run whose engine does not
  * answer `info` syncs no chain, and records the error on each.
  */
 export async function syncAttestations(pool: pg.Pool, enginePath: string, scope: SyncScope): Promise<void> {
@@ -30,7 +31,7 @@ export async function syncAttestations(pool: pg.Pool, enginePath: string, scope:
   if (info === undefined) return;
   for (const chain of chains) {
     try {
-      await syncChain(pool, enginePath, info, chain, scope.schema ?? null);
+      if (!(await syncChain(pool, enginePath, info, chain, scope.schema ?? null))) continue;
       await pool.query('UPDATE chains SET last_synced_at = now(), last_sync_error = NULL WHERE chain_id = $1', [chain.chain_id]);
     } catch (error) {
       await recordSyncError(pool, chain.chain_id, error);
@@ -61,14 +62,14 @@ async function recordSyncError(pool: pg.Pool, chainId: string, error: unknown): 
   await pool.query('UPDATE chains SET last_sync_error = $2 WHERE chain_id = $1', [chainId, (error as Error).message]);
 }
 
-/** Syncs every stored schema on one chain, or only the given one. */
+/** Syncs every stored schema on one chain, or only the given one; returns whether the chain had any to sync. */
 async function syncChain(
   pool: pg.Pool,
   enginePath: string,
   info: InfoResult,
   chain: { chain_id: string; eas_scan_url: string },
   schemaUid: string | null,
-): Promise<void> {
+): Promise<boolean> {
   const { rows: schemas } = await pool.query<{
     chain_id: string;
     uid: string;
@@ -94,6 +95,7 @@ async function syncChain(
       if (attestations.length < size) break;
     }
   }
+  return schemas.length > 0;
 }
 
 /**

@@ -80,6 +80,43 @@ describe('a chain whose EAS Scan endpoint answers 502', () => {
   });
 });
 
+describe('a chain a sync run does not sync', () => {
+  let easScan: FakeEasScan;
+  let service: Service;
+  beforeEach(async () => {
+    ({ easScan, service } = await startWithTwoChains());
+  });
+  afterEach(async () => {
+    await service.close();
+    await easScan.close();
+  });
+  const listedChain = async (chainId: number) =>
+    ((await service.request('GET', '/v1/chain/list')).body as { chains: ListedChain[] }).chains.find((chain) => chain.chain_id === chainId);
+
+  test('keeps its last sync error and when it last synced, when the run is scoped to a schema the chain does not have', async () => {
+    easScan.fail(baseSepolia);
+    expect((await service.request('POST', '/admin/sync', { url: `/admin/sync?chain=${baseSepolia}`, headers: bearer })).status).toBe(204);
+    const failed = await listedChain(baseSepolia);
+    expect(failed).toMatchObject({ last_synced_at: null, last_sync_error: expect.stringContaining('502') });
+
+    // The 0x509c17cf schema is stored on Sepolia only.
+    const schema = '0x509c17cf111fe8cf0a14f96ea1273e31389dd3812a042390d30ac1ad730c8286';
+    expect((await service.request('POST', '/admin/sync', { url: `/admin/sync?schema=${schema}`, headers: bearer })).status).toBe(204);
+
+    expect(await listedChain(baseSepolia)).toEqual(failed);
+  });
+
+  test('is not marked synced when it has no stored schema, even with its endpoint down', async () => {
+    // Optimism's endpoint, in this fake, lists no schema, so discovery stored none there.
+    const optimism = 10;
+    easScan.fail(optimism);
+
+    expect((await service.request('POST', '/admin/sync', { headers: bearer })).status).toBe(204);
+
+    expect(await listedChain(optimism)).toMatchObject({ last_synced_at: null, last_sync_error: null });
+  });
+});
+
 describe('a sync scoped', () => {
   let easScan: FakeEasScan;
   let service: Service;
