@@ -4,6 +4,8 @@ import Fastify, { type FastifyError, type FastifyInstance, type FastifyReply } f
 import { type ChainConfig, checkChainConfig, loadChains } from './chains.ts';
 import { createPool, migrate } from './db.ts';
 import { discoverSchemas } from './discovery.ts';
+import { engineInfo, type Issue } from './engine.ts';
+import { reprocessRecords } from './reprocess.ts';
 import { syncAttestations } from './sync.ts';
 
 export interface AppOptions {
@@ -46,6 +48,14 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   });
   app.get('/openapi.json', { schema: { hide: true } }, async () => app.swagger());
 
+  app.get('/health', { schema: { response: { 200: healthBody, 503: healthBody } } }, async (_request, reply) => {
+    const [database, engine] = await Promise.all([
+      pool.query('SELECT 1').then(up, down),
+      engineInfo(options.enginePath).then(up, down),
+    ]);
+    const ok = database === 'up' && engine === 'up';
+    return reply.code(ok ? 200 : 503).send({ status: ok ? 'ok' : 'degraded', database, engine });
+  });
   app.get(
     '/v1/chain/list',
     {
@@ -60,13 +70,25 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
                 type: 'array',
                 items: {
                   type: 'object',
-                  required: ['chain_id', 'name', 'testnet', 'synced'],
+                  required: [
+                    'chain_id', 'name', 'testnet', 'eas_address', 'schema_registry_address', 'eas_scan_url', 'explorer_url',
+                    'synced', 'last_synced_at', 'last_sync_error',
+                  ],
                   additionalProperties: false,
                   properties: {
                     chain_id: { type: 'integer' },
                     name: { type: 'string' },
                     testnet: { type: 'boolean' },
+                    eas_address: { type: 'string' },
+                    schema_registry_address: { type: 'string' },
+                    /** Null for a chain with no EAS Scan endpoint, which is not synced. */
+                    eas_scan_url: nullable('string'),
+                    explorer_url: { type: 'string' },
                     synced: { type: 'boolean' },
+                    /** When a sync run last finished this chain without error, in Unix seconds; null if never. */
+                    last_synced_at: nullable('integer'),
+                    /** The error of the last sync run that failed on this chain; null once a run succeeds. */
+                    last_sync_error: nullable('string'),
                   },
                 },
               },
@@ -77,8 +99,158 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       },
     },
     async () => {
-      const { rows } = await pool.query('SELECT chain_id, name, testnet, synced FROM chains ORDER BY chain_id');
+      const { rows } = await pool.query(
+        `SELECT chain_id, name, testnet, eas_address, schema_registry_address, eas_scan_url, explorer_url, synced,
+           -- float8, which pg reads as a number: the serializer does not coerce a bigint's string to a nullable integer.
+           extract(epoch FROM last_synced_at)::bigint::float8 AS last_synced_at, last_sync_error
+         FROM chains ORDER BY chain_id`,
+      );
       return { chains: rows };
+    },
+  );
+  app.get(
+    '/v1/issue/list',
+    {
+      schema: {
+        response: {
+          200: {
+            type: 'object',
+            required: ['issues'],
+            additionalProperties: false,
+            properties: {
+              issues: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  required: ['code', 'message', 'affects'],
+                  additionalProperties: false,
+                  properties: {
+                    code: { type: 'string' },
+                    message: { type: 'string' },
+                    /** The flag the issue turns false, if any. */
+                    affects: { type: 'string', enum: ['location_valid', 'compliant', 'none'] },
+                  },
+                },
+              },
+            },
+          },
+          500: errorBody,
+        },
+      },
+    },
+    async () => {
+      // The issue lookup table is the engine's; Node keeps no copy.
+      return { issues: (await engineInfo(options.enginePath)).issues };
+    },
+  );
+  // Counts every record the index holds (design §10.2). Each breakdown is named after the list filter it matches.
+  app.get(
+    '/v1/stats',
+    {
+      schema: {
+        response: {
+          200: {
+            type: 'object',
+            required: ['chain', 'schema', 'type', 'source', 'location_valid', 'compliant', 'has_geometry', 'geometry_type'],
+            additionalProperties: false,
+            properties: {
+              /** Each chain the index holds records on, by chain id. */
+              chain: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  required: ['chain_id', 'record_count'],
+                  additionalProperties: false,
+                  properties: { chain_id: { type: 'integer' }, record_count: { type: 'integer' } },
+                },
+              },
+              /** Each schema the index holds records of, on every chain, by schema UID. */
+              schema: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  required: ['schema_uid', 'record_count'],
+                  additionalProperties: false,
+                  properties: { schema_uid: { type: 'string' }, record_count: { type: 'integer' } },
+                },
+              },
+              type: counts('onchain', 'offchain'),
+              source: counts('eas_scan', 'geo_index'),
+              location_valid: counts('true', 'false'),
+              compliant: counts('true', 'false'),
+              /** Whether the record is mappable: read from its geometry, not a flag (ADR 0006). */
+              has_geometry: counts('true', 'false'),
+              /** The kind of each record's geometry, for the records that have one. */
+              geometry_type: counts('point', 'line', 'polygon'),
+            },
+          },
+          500: errorBody,
+        },
+      },
+    },
+    async () => {
+      const [chains, schemas, totals] = await Promise.all([
+        pool.query('SELECT chain_id, count(*) AS record_count FROM records GROUP BY chain_id ORDER BY chain_id'),
+        pool.query('SELECT schema_uid, count(*) AS record_count FROM records GROUP BY schema_uid ORDER BY schema_uid'),
+        pool.query(
+          `SELECT
+             json_build_object('onchain', count(*) FILTER (WHERE type = 'onchain'),
+               'offchain', count(*) FILTER (WHERE type = 'offchain')) AS type,
+             json_build_object('eas_scan', count(*) FILTER (WHERE source = 'eas_scan'),
+               'geo_index', count(*) FILTER (WHERE source = 'geo_index')) AS source,
+             json_build_object('true', count(*) FILTER (WHERE location_valid),
+               'false', count(*) FILTER (WHERE NOT location_valid)) AS location_valid,
+             json_build_object('true', count(*) FILTER (WHERE compliant),
+               'false', count(*) FILTER (WHERE NOT compliant)) AS compliant,
+             json_build_object('true', count(*) FILTER (WHERE geom IS NOT NULL),
+               'false', count(*) FILTER (WHERE geom IS NULL)) AS has_geometry,
+             json_build_object('point', count(*) FILTER (WHERE GeometryType(geom) = 'POINT'),
+               'line', count(*) FILTER (WHERE GeometryType(geom) = 'LINESTRING'),
+               'polygon', count(*) FILTER (WHERE GeometryType(geom) = 'POLYGON')) AS geometry_type
+           FROM records`,
+        ),
+      ]);
+      return { chain: chains.rows, schema: schemas.rows, ...totals.rows[0] };
+    },
+  );
+  app.get(
+    '/v1/schema/list',
+    {
+      schema: {
+        querystring: {
+          type: 'object',
+          properties: {
+            /** Keeps the schemas registered on this chain. */
+            chain: chainParam,
+            generation: { type: 'string', enum: ['legacy', '0.1', '0.2'] },
+            origin: { type: 'string', enum: ['eas_scan', 'registered'] },
+            /** Keeps the schemas the index holds records of (true), or those it holds none of (false). */
+            has_records: { type: 'boolean' },
+          },
+        },
+        response: {
+          200: {
+            type: 'object',
+            required: ['schemas'],
+            additionalProperties: false,
+            properties: { schemas: { type: 'array', items: schemaBody } },
+          },
+          400: errorBody,
+          500: errorBody,
+        },
+      },
+    },
+    async (request) => {
+      const query = request.query as { chain?: number; generation?: string; origin?: string; has_records?: boolean };
+      const { rows } = await pool.query(
+        `SELECT ${schemaColumns} FROM schemas s
+         WHERE ($1::bigint IS NULL OR EXISTS (SELECT FROM schema_chains sc WHERE sc.uid = s.uid AND sc.chain_id = $1))
+           AND ($2::text IS NULL OR s.generation = $2)
+           AND ($3::text IS NULL OR s.origin = $3)
+           AND ($4::boolean IS NULL OR EXISTS (SELECT FROM records r WHERE r.schema_uid = s.uid) = $4)`,
+        [query.chain ?? null, query.generation ?? null, query.origin ?? null, query.has_records ?? null],
+      );
+      return { schemas: rows };
     },
   );
   app.get(
@@ -87,17 +259,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       schema: {
         params: { type: 'object', required: ['uid'], properties: { uid: { type: 'string', pattern: '^0x[0-9a-fA-F]{64}$' } } },
         response: {
-          200: {
-            type: 'object',
-            required: ['uid', 'schema_string', 'generation', 'chains'],
-            additionalProperties: false,
-            properties: {
-              uid: { type: 'string' },
-              schema_string: { type: 'string' },
-              generation: { type: ['string', 'null'], enum: ['legacy', '0.1', '0.2', null] },
-              chains: { type: 'array', items: { type: 'integer' } },
-            },
-          },
+          200: schemaBody,
           400: errorBody,
           404: errorBody,
           500: errorBody,
@@ -107,10 +269,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     async (request, reply) => {
       // UIDs are stored as the engine writes them, in lowercase hex.
       const uid = (request.params as { uid: string }).uid.toLowerCase();
-      const { rows } = await pool.query('SELECT uid, schema_string, generation FROM schemas WHERE uid = $1', [uid]);
+      const { rows } = await pool.query(`SELECT ${schemaColumns} FROM schemas s WHERE s.uid = $1`, [uid]);
       if (rows.length === 0) return sendError(reply, 404, 'not_found', 'No schema has this UID.');
-      const chains = await pool.query<{ chain_id: number }>('SELECT chain_id FROM schema_chains WHERE uid = $1 ORDER BY chain_id', [uid]);
-      return { ...rows[0], chains: chains.rows.map((row) => row.chain_id) };
+      return rows[0];
     },
   );
 
@@ -119,24 +280,45 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     {
       schema: {
         params: { type: 'object', required: ['uid'], properties: { uid: { type: 'string', pattern: '^0x[0-9a-fA-F]{64}$' } } },
-        response: { 200: recordBody, 400: errorBody, 404: errorBody, 500: errorBody },
+        querystring: { type: 'object', additionalProperties: false, properties: { chain: chainParam } },
+        response: { 200: recordBody, 400: errorBody, 404: errorBody, 409: errorBody, 500: errorBody },
       },
     },
     async (request, reply) => {
       // UIDs are stored as EAS Scan writes them, in lowercase hex.
       const uid = (request.params as { uid: string }).uid.toLowerCase();
-      const { rows } = await pool.query(
-        `SELECT uid, chain_id, schema_uid, type, source, attester, recipient,
-           extract(epoch FROM time)::bigint AS time, extract(epoch FROM expiration_time)::bigint AS expiration_time,
-           extract(epoch FROM revocation_time)::bigint AS revocation_time, ref_uid, revocable,
-           lp_version, srs, location_type, location, ST_AsGeoJSON(geom, 15)::json AS geometry,
-           location_valid, compliant, issues, source_srid, engine_version, rules_version
-         FROM records WHERE uid = $1`,
-        [uid],
-      );
+      const { chain } = request.query as { chain?: number };
+      const [{ rows }, info] = await Promise.all([
+        pool.query(
+          `SELECT uid, chain_id, schema_uid, type, source, attester, recipient,
+             -- The nullable times are float8, as on the chain list: the serializer does not coerce a bigint's string
+             -- to a nullable integer.
+             extract(epoch FROM time)::bigint AS time, extract(epoch FROM expiration_time)::bigint::float8 AS expiration_time,
+             extract(epoch FROM revocation_time)::bigint::float8 AS revocation_time, ref_uid, revocable, tx_hash,
+             lp_version, srs, location_type, location, event_timestamp,
+             extract(epoch FROM event_time)::bigint::float8 AS event_time,
+             extras, ST_AsGeoJSON(geom, 15)::json AS geometry, data_hex,
+             signed_package, signature_status, location_valid, compliant, issues, source_srid, engine_version, rules_version,
+             -- Floored, so that a time served is never later than the instant it stands for.
+             floor(extract(epoch FROM ingested_at))::bigint AS ingested_at, floor(extract(epoch FROM updated_at))::bigint AS updated_at
+           FROM records WHERE uid = $1 AND ($2::bigint IS NULL OR chain_id = $2) ORDER BY chain_id`,
+          [uid, chain ?? null],
+        ),
+        // Its issue lookup table gives each issue's message and flag.
+        engineInfo(options.enginePath),
+      ]);
       if (rows.length === 0) return sendError(reply, 404, 'not_found', 'No record has this UID.');
+      // A UID can exist on more than one chain (ADR 0005): the caller chooses one.
+      if (rows.length > 1) {
+        return reply.code(409).send({
+          code: 'ambiguous_uid',
+          message: 'This UID exists on more than one chain; choose one with chain.',
+          chains: rows.map((row) => row.chain_id),
+        });
+      }
       const record = rows[0];
-      return { ...record, issues: record.issues.map((issue: { code: string }) => issue.code) };
+      const kinds = new Map(info.issues.map((kind) => [kind.code, kind]));
+      return { ...record, issues: record.issues.map((issue: Issue) => ({ ...issue, ...kinds.get(issue.code) })) };
     },
   );
 
@@ -153,8 +335,27 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       await discoverSchemas(pool, options.enginePath);
       return reply.code(204).send();
     });
-    admin.post('/admin/sync', { schema: { response: { 204: { type: 'null' }, ...adminResponses } } }, async (_request, reply) => {
-      await syncAttestations(pool, options.enginePath);
+    admin.post(
+      '/admin/sync',
+      {
+        schema: {
+          // Each one narrows the run; with neither, it covers every synced chain and stored schema.
+          querystring: {
+            type: 'object',
+            properties: { chain: chainParam, schema: { type: 'string' } },
+          },
+          response: { 204: { type: 'null' }, 400: errorBody, ...adminResponses },
+        },
+      },
+      async (request, reply) => {
+        const { chain, schema } = request.query as { chain?: number; schema?: string };
+        // Schema UIDs are stored as the engine writes them, in lowercase hex.
+        await syncAttestations(pool, options.enginePath, { chain, schema: schema?.toLowerCase() });
+        return reply.code(204).send();
+      },
+    );
+    admin.post('/admin/reprocess', { schema: { response: { 204: { type: 'null' }, ...adminResponses } } }, async (_request, reply) => {
+      await reprocessRecords(pool, options.enginePath);
       return reply.code(204).send();
     });
   });
@@ -171,18 +372,76 @@ const errorBody = {
   type: 'object' as const,
   required: ['code', 'message'],
   additionalProperties: false,
-  properties: { code: { type: 'string' as const }, message: { type: 'string' as const } },
+  properties: {
+    code: { type: 'string' as const },
+    message: { type: 'string' as const },
+    /** The chains to choose from, when a UID exists on more than one. */
+    chains: { type: 'array' as const, items: { type: 'integer' as const } },
+  },
 };
 
+const up = () => 'up' as const;
+const down = () => 'down' as const;
+
+/** The body of `GET /health`: `ok` with status 200 when the database and the engine are both up, else `degraded` with 503. */
+const healthBody = {
+  type: 'object' as const,
+  required: ['status', 'database', 'engine'],
+  additionalProperties: false,
+  properties: {
+    status: { type: 'string' as const, enum: ['ok', 'degraded'] },
+    database: { type: 'string' as const, enum: ['up', 'down'] },
+    engine: { type: 'string' as const, enum: ['up', 'down'] },
+  },
+};
+
+/** A schema in full, as both schema routes show it. */
+const schemaBody = {
+  type: 'object' as const,
+  required: ['uid', 'schema_string', 'generation', 'problems', 'record_count', 'chains'],
+  additionalProperties: false,
+  properties: {
+    uid: { type: 'string' as const },
+    schema_string: { type: 'string' as const },
+    generation: { type: ['string', 'null'], enum: ['legacy', '0.1', '0.2', null] },
+    /** The schema's problem codes. */
+    problems: { type: 'array' as const, items: { type: 'string' as const } },
+    /** How many records the index holds of the schema, on every chain. */
+    record_count: { type: 'integer' as const },
+    /** The chains the schema is registered on. */
+    chains: { type: 'array' as const, items: { type: 'integer' as const } },
+  },
+};
+/** The columns of `schemas s` that give a schema in full. */
+const schemaColumns = `s.uid, s.schema_string, s.generation, s.problems,
+  (SELECT count(*) FROM records r WHERE r.schema_uid = s.uid) AS record_count,
+  ARRAY(SELECT sc.chain_id FROM schema_chains sc WHERE sc.uid = s.uid ORDER BY sc.chain_id) AS chains`;
+
+/**
+ * A chain id in a query string: an integer a JavaScript number holds exactly, so
+ * that the value queried is the value sent and Postgres can take it as a bigint.
+ */
+const chainParam = { type: 'integer' as const, minimum: -Number.MAX_SAFE_INTEGER, maximum: Number.MAX_SAFE_INTEGER };
+
 const nullable = (type: string) => ({ type: [type, 'null'] });
+
+/** A record count for each of the given values. */
+const counts = (...values: string[]) => ({
+  type: 'object' as const,
+  required: values,
+  additionalProperties: false,
+  properties: Object.fromEntries(values.map((value) => [value, { type: 'integer' as const }])),
+});
 
 /** One record in full (design §10.2). Times are Unix seconds, or null when unset (ADR 0008). */
 const recordBody = {
   type: 'object' as const,
   required: [
     'uid', 'chain_id', 'schema_uid', 'type', 'source', 'attester', 'recipient', 'time', 'expiration_time', 'revocation_time',
-    'ref_uid', 'revocable', 'lp_version', 'srs', 'location_type', 'location', 'geometry', 'location_valid', 'compliant', 'issues',
-    'source_srid', 'engine_version', 'rules_version',
+    'ref_uid', 'revocable', 'tx_hash', 'lp_version', 'srs', 'location_type', 'location', 'event_timestamp', 'event_time',
+    'extras', 'geometry', 'data_hex',
+    'signed_package', 'signature_status', 'location_valid', 'compliant', 'issues', 'source_srid', 'engine_version', 'rules_version',
+    'ingested_at', 'updated_at',
   ],
   additionalProperties: false,
   properties: {
@@ -198,10 +457,19 @@ const recordBody = {
     revocation_time: nullable('integer'),
     ref_uid: nullable('string'),
     revocable: { type: 'boolean' },
+    /** The onchain transaction, so a caller can check the record against the chain. */
+    tx_hash: nullable('string'),
     lp_version: nullable('string'),
     srs: nullable('string'),
     location_type: nullable('string'),
-    location: nullable('string'),
+    /** As attested, in JSON-safe form: a string, or an array for an array-typed field. */
+    location: { type: ['array', 'string', 'null'], items: { type: 'string' } },
+    /** The event timestamp exactly as attested, a decimal string that may hold milliseconds; null when there is none. */
+    event_timestamp: nullable('string'),
+    /** The event time derived from the event timestamp, in Unix seconds; null when unset or implausible. */
+    event_time: nullable('integer'),
+    /** Every other field of the attestation, by the schema's own name, never flattened into the record. */
+    extras: { type: 'object', additionalProperties: true },
     /** GeoJSON in CRS84, or null when the record has none. */
     geometry: {
       type: ['object', 'null'],
@@ -209,13 +477,37 @@ const recordBody = {
       additionalProperties: false,
       properties: { type: { type: 'string' }, coordinates: { type: 'array' } },
     },
+    /** The attestation's ABI data exactly as received (an offchain record's from its signed package), so a caller can decode it and compare. */
+    data_hex: nullable('string'),
+    /** An offchain record's signed package, exactly as received, so a caller can verify its signature; null onchain. */
+    signed_package: nullable('string'),
+    /** Whether the index has verified an offchain record's signature itself; null onchain. */
+    signature_status: { type: ['string', 'null'], enum: ['not_verified', null] },
     location_valid: { type: 'boolean' },
     compliant: { type: 'boolean' },
-    /** The record's issue codes; the issue lookup table gives each one's meaning. */
-    issues: { type: 'array', items: { type: 'string' } },
+    /** Every issue in full: the issue lookup table gives its message and the flag it affects. */
+    issues: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['code', 'field', 'detail', 'message', 'affects'],
+        additionalProperties: false,
+        properties: {
+          code: { type: 'string' },
+          field: nullable('string'),
+          detail: nullable('string'),
+          message: { type: 'string' },
+          affects: { type: 'string', enum: ['location_valid', 'compliant', 'none'] },
+        },
+      },
+    },
     source_srid: nullable('integer'),
     engine_version: { type: 'string' },
     rules_version: { type: 'string' },
+    /** When the index first stored the record. */
+    ingested_at: { type: 'integer' },
+    /** When something stored about the record last changed; equal to `ingested_at` until then. */
+    updated_at: { type: 'integer' },
   },
 };
 

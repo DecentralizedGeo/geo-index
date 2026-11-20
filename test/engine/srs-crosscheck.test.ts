@@ -1,7 +1,7 @@
 import pg from 'pg';
+import { encodeAbiParameters, parseAbiParameters } from 'viem';
 import { expect, test } from 'vitest';
-import { processAttestations } from '../../src/engine.ts';
-import { encodeStrings } from '../support/abi.ts';
+import { type ProcessResult, processAttestations } from '../../src/engine.ts';
 import { engineBinary } from '../support/engine.ts';
 import { serverUrl } from '../support/service.ts';
 
@@ -12,9 +12,11 @@ interface Projected {
   y: number;
 }
 
-// A spread over each projected system's bounds. No real attestation holds
-// projected values, so the points are made here and attested under the 0.2
-// base schema, as registered on Sepolia.
+// A spread over each projected system's bounds. Built, never recorded: no real
+// attestation holds projected values, so each point is ABI-encoded here onto
+// the real 0.2 schema string `0x3902cc7b…`, with a time of this file's own.
+const schema = 'string lp_version,string srs,string location_type,string location';
+const time = 1774033128;
 const webMercator = [-20037508.34, -15e6, -8e6, -1e6, 1e6, 9e6, 20037508.34];
 const points: Projected[] = [
   ...webMercator.flatMap((x) => webMercator.map((y) => ({ srid: 3857, x, y }))),
@@ -34,8 +36,9 @@ test('the engine and PostGIS ST_Transform place a spread of Web Mercator and UTM
   const { results } = await processAttestations(
     engineBinary,
     points.map(({ srid, x, y }) => ({
-      schema: 'string lp_version,string srs,string location_type,string location',
-      data: encodeStrings(['0.2.0', `EPSG:${srid}`, 'geojson-point', `{"type":"Point","coordinates":[${x},${y}]}`]),
+      schema,
+      data: encodeAbiParameters(parseAbiParameters(schema), ['0.2.0', `EPSG:${srid}`, 'geojson-point', `{"type":"Point","coordinates":[${x},${y}]}`]),
+      time,
     })),
   );
 
@@ -59,7 +62,7 @@ test('the engine and PostGIS ST_Transform place a spread of Web Mercator and UTM
 
   expect(results).toHaveLength(points.length);
   for (const [i, point] of points.entries()) {
-    const { geometry, sourceSrid, issues } = results[i];
+    const { geometry, sourceSrid, issues } = results[i] as ProcessResult;
     expect(issues, JSON.stringify(point)).toEqual([]);
     expect(sourceSrid).toBe(point.srid);
     const [lon, lat] = geometry?.coordinates as number[];

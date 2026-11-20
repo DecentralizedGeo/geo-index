@@ -69,13 +69,27 @@ Map<String, Object?> _run(Map<String, Object?> request) {
       return {
         'results': [
           for (final item in (input['items'] as List).cast<Map>())
-            processAttestation((
-              schemaString: item['schema'] as String,
-              data: item['data'] as String,
-            )).toJson(),
+            _processItem(item),
         ],
       };
     default:
       throw ArgumentError.value(request['cmd'], 'cmd', 'unknown command');
+  }
+}
+
+/// Processes one `process` item. An item the engine faults on gets an error
+/// entry in place of its result, so that one item never fails its batch.
+Map<String, Object?> _processItem(Map item) {
+  try {
+    return processAttestation((
+      schemaString: item['schema'] as String,
+      data: item['data'] as String,
+      time: item['time'] as int,
+    )).toJson();
+  } catch (e) {
+    // Errors too, as in `handle`.
+    return {
+      'error': {'code': 'LP_ENGINE_FAULT', 'message': '$e'},
+    };
   }
 }

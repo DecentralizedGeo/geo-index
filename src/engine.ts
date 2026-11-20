@@ -32,12 +32,18 @@ export interface ClassifySchemaResult {
   uid: string;
   indexable: boolean;
   generation: 'legacy' | '0.1' | '0.2' | null;
+  /** From each base field's current name, and `event_timestamp`, to the schema's own name for it, for each one the schema has. */
+  fieldMap: Partial<Record<'lp_version' | 'srs' | 'location_type' | 'location' | 'event_timestamp', string>>;
+  /** The schema's problem codes. */
+  problems: string[];
 }
 
-/** A `process` item: an attestation's ABI data and its schema string. */
+/** A `process` item: an attestation's data, ABI hex or an offchain attestation's signed package, its schema string and its time. */
 export interface ProcessItem {
   schema: string;
   data: string;
+  /** The attestation's time in Unix seconds, which bounds a plausible event time. */
+  time: number;
 }
 
 /** One finding about a record; the issue lookup table gives its message and the flag it affects. */
@@ -50,13 +56,34 @@ export interface Issue {
 /** What `process` returns for one item. */
 export interface ProcessResult {
   /** The four base fields under their current names, as attested. */
-  base: { lp_version: string | null; srs: string | null; location_type: string | null; location: string | null };
+  base: { lp_version: string | null; srs: string | null; location_type: string | null; location: string | string[] | null };
+  /** The event timestamp as attested, a decimal string, or null when the schema has none. */
+  eventTimestamp: string | null;
+  /** The event time derived from the event timestamp, in Unix seconds, or null. */
+  eventTime: number | null;
+  /** Every other decoded field by the schema's own name: integers as decimal strings, bytes and addresses as lower-case hex. */
+  extras: Record<string, unknown>;
   /** GeoJSON in CRS84, or null when none is derived. */
   geometry: { type: string; coordinates: unknown } | null;
   sourceSrid: number | null;
   locationValid: boolean;
   compliant: boolean;
   issues: Issue[];
+  /** When the data was a signed package: the ABI data in its `sig.message.data`. */
+  dataHex?: string;
+  /** When the data was a signed package: the package exactly as received. */
+  signedPackage?: string;
+  /** When the data was a signed package: the chain id its signed domain names. */
+  domainChainId?: number;
+}
+
+/**
+ * What `process` returns in place of a result for an item the engine faulted on:
+ * an error entry. The runner gives one too, with no code, to an item whose batch
+ * the engine fails when it is sent alone.
+ */
+export interface ProcessError {
+  error: { code: string | null; message: string };
 }
 
 type Request = { id: string; cmd: string; input: unknown };
@@ -74,13 +101,42 @@ export async function classifySchemas(
   return { info: result('info') as InfoResult, results: inputs.map((_, i) => result(String(i)) as ClassifySchemaResult) };
 }
 
-/** Processes a page of attestations as one `process` request, whose results keep the items' order. */
+/** Asks the engine for `info` alone. */
+export async function engineInfo(binary: string): Promise<InfoResult> {
+  return (await runBatch(binary, []))('info') as InfoResult;
+}
+
+/**
+ * Processes a page of attestations as one `process` request, whose results keep
+ * the items' order. A batch the engine fails is tried once more, then sent one
+ * item at a time (design §7.1), so that only an item the engine fails alone
+ * gets an error entry in place of its result.
+ */
 export async function processAttestations(
   binary: string,
   items: ProcessItem[],
-): Promise<{ info: InfoResult; results: ProcessResult[] }> {
+): Promise<{ results: (ProcessResult | ProcessError)[] }> {
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      return { results: await processBatch(binary, items) };
+    } catch {
+      // Tried again, then item by item below.
+    }
+  }
+  const results: (ProcessResult | ProcessError)[] = [];
+  for (const item of items) {
+    try {
+      results.push(...(await processBatch(binary, [item])));
+    } catch (error) {
+      results.push({ error: { code: null, message: (error as Error).message } });
+    }
+  }
+  return { results };
+}
+
+async function processBatch(binary: string, items: ProcessItem[]): Promise<(ProcessResult | ProcessError)[]> {
   const result = await runBatch(binary, [{ id: 'process', cmd: 'process', input: { items } }]);
-  return { info: result('info') as InfoResult, results: (result('process') as { results: ProcessResult[] }).results };
+  return (result('process') as { results: (ProcessResult | ProcessError)[] }).results;
 }
 
 /**

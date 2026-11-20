@@ -1,0 +1,5 @@
+# Keep local builds and installs out of the image, so it builds as from a fresh checkout.
+.git
+**/node_modules
+**/.dart_tool
+packages/index-engine/build

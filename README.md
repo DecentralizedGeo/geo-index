@@ -13,7 +13,7 @@ It is a Node/TypeScript server with PostGIS, and uses the [`location_protocol`](
 
 ## Development
 
-Requires Node 24, pnpm 11, Dart 3.11 and Docker with Compose. The three toolchains are pinned in `mise.toml`, so with [mise](https://mise.jdx.dev/) installed, `mise install` sets them up. Then install the Node dependencies:
+Requires Node 24, pnpm 11, Dart 3.11, CMake, a C compiler, git and Docker with Compose. Node, pnpm, Dart and CMake are pinned in `mise.toml`, so with [mise](https://mise.jdx.dev/) installed, `mise install` sets them up. Then install the Node dependencies:
 
 ```bash
 pnpm install
@@ -25,7 +25,7 @@ Run the full required gate (type-check, Dart analysis, formatting and tests, bot
 mise run check
 ```
 
-`mise run test` compiles the engine to `packages/index-engine/build/lp_engine` and runs the Vitest suites: `engine` runs the compiled binary, and `service` drives the HTTP routes against PostGIS, which it starts with `docker compose up --wait` and leaves running (`docker compose down` stops it). To run suites in several worktrees at once, give each its own `DB_PORT` (the database's host port, default 5432) and `COMPOSE_PROJECT_NAME`.
+`mise run test` compiles the engine to `packages/index-engine/build/lp_engine`, with the H3 C library (`mise run engine:h3`, fetched from `uber/h3` and built with CMake) beside it as `libh3.so`, and runs the Vitest suites: `engine` runs the compiled binary, and `service` drives the HTTP routes against PostGIS, which it starts with `docker compose up --wait` and leaves running (`docker compose down` stops it). To run suites in several worktrees at once, give each its own `DB_PORT` (the database's host port, default 5432) and `COMPOSE_PROJECT_NAME`.
 
 Start the service against the compose database:
 
@@ -37,4 +37,12 @@ docker compose up --detach --wait
 DATABASE_URL=postgres://geo_index:geo_index@127.0.0.1:5432/geo_index ENGINE_PATH=packages/index-engine/build/lp_engine ADMIN_TOKEN=change-me mise run start
 ```
 
-It listens on `HOST`:`PORT` (default `0.0.0.0:3000`) and serves its OpenAPI document at `/openapi.json`. The admin routes need `Authorization: Bearer <ADMIN_TOKEN>` and are off when `ADMIN_TOKEN` is unset.
+It listens on `HOST`:`PORT` (default `0.0.0.0:3000`) and serves its OpenAPI document at `/openapi.json`. `GET /health` answers 200 when the database and the engine are both up, and 503 otherwise.
+
+Or build the image and run it with PostGIS, on the host port `SERVICE_PORT` (default 3000):
+
+```bash
+docker compose up --build --detach --wait
+```
+
+`scripts/smoke.sh` does that and passes only when `GET /health` reports the database and the engine up; CI runs it beside `mise run check`. The admin routes need `Authorization: Bearer <ADMIN_TOKEN>` and are off when `ADMIN_TOKEN` is unset.

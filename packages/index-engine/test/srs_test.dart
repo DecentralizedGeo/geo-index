@@ -1,27 +1,21 @@
-import 'package:blockchain_utils/blockchain_utils.dart';
-import 'package:on_chain/on_chain.dart';
 import 'package:test/test.dart';
 
-import 'process_test.dart' show expectInvariants, process, recordedItem;
+import 'process_test.dart';
 
-/// A `process` item built for a case no recorded attestation covers: the 0.2
-/// base schema, as registered on Sepolia, with a GeoJSON [location] attested
-/// under [srs]. Its ABI data is encoded here with `on_chain`'s encoder.
-Map<String, Object?> constructedItem(String srs, String location) {
-  const fields = ['lp_version', 'srs', 'location_type', 'location'];
-  final tuple = AbiParameter(
-    name: null,
-    type: 'tuple',
-    components: [
-      for (final field in fields) AbiParameter(name: field, type: 'string'),
-    ],
-  );
-  final data = tuple.abiEncode(['0.2.0', srs, 'geojson', location]).encoded;
-  return {
-    'schema': [for (final field in fields) 'string $field'].join(','),
-    'data': BytesUtils.toHexString(data, prefix: '0x'),
-  };
-}
+/// Built, never recorded: the recorded compliant 0.2.0 record with its `srs`
+/// and its `location` replaced, under the bare location type `geojson`,
+/// ABI-encoded onto the real 0.2 schema string, at that record's time. No real
+/// attestation holds projected values or an `srs` off the supported SRS list.
+Map<String, Object?> constructedItem(String srs, String location) => {
+  'schema': v02Schema,
+  'time': compliantTime,
+  'data': encodeFields(v02Schema, {
+    ...compliantValues,
+    'srs': srs,
+    'location_type': 'geojson',
+    'location': location,
+  }),
+};
 
 /// An issue as `process` returns it, about the `srs` unless [field] says
 /// otherwise.
@@ -54,6 +48,15 @@ void main() {
           'location_type': 'Point',
           'location': '{"type":"Point","coordinates":[-71.098795,42.367141]}',
         },
+        'eventTimestamp': '1760979433',
+        'eventTime': 1760979433,
+        'extras': {
+          'recipeType': <Object?>[],
+          'recipePayload': <Object?>[],
+          'mediaType': <Object?>[],
+          'mediaData': <Object?>[],
+          'memo': 'Hello World!',
+        },
         'geometry': null,
         'sourceSrid': 3857,
         'locationValid': true,
@@ -76,6 +79,15 @@ void main() {
           'location_type': 'geojson',
           'location': '{"type": "Point", "coordinates": [-122.084, 37.422]}',
         },
+        'eventTimestamp': '1754671273437',
+        'eventTime': 1754671273,
+        'extras': {
+          'recipeType': ['ProofMode'],
+          'recipePayload': [''],
+          'mediaType': ['image/jpeg'],
+          'mediaData': ['sample_hash_placeholder'],
+          'memo': 'EAS sample attestation - placeholder data',
+        },
         'geometry': {
           'type': 'Point',
           'coordinates': [-122.084, 37.422],
@@ -85,6 +97,11 @@ void main() {
         'compliant': false,
         'issues': [
           {'code': 'missing_base_field', 'field': 'lp_version', 'detail': null},
+          {
+            'code': 'event_timestamp_read_as_milliseconds',
+            'field': 'event_timestamp',
+            'detail': null,
+          },
         ],
       });
       expectInvariants(result);
@@ -153,10 +170,14 @@ void main() {
         expect(result['geometry'], pointNear(lon, lat));
         expect(result['sourceSrid'], srid);
         expect(result['locationValid'], true);
-        expect(
-          result['issues'],
-          isNot(anyElement(containsPair('field', 'srs'))),
-        );
+        // `gps` and `WGS84` carry a compliance issue about the `srs`; no
+        // spelling carries one of the location pass's.
+        for (final code in ['unsupported_srs', 'srs_contradicts_values']) {
+          expect(
+            result['issues'],
+            isNot(anyElement(containsPair('code', code))),
+          );
+        }
         expectInvariants(result);
       });
     }

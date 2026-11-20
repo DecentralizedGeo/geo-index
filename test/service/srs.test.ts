@@ -3,19 +3,19 @@ import { type FakeEasScan, recorded, startFakeEasScan } from '../support/fake-ea
 import { type Service, startService } from '../support/service.ts';
 
 const optimism = 10;
-const sepolia = 11155111;
+const baseSepolia = 84532;
 const bearer = { authorization: 'Bearer the-admin-secret' };
 
 let easScan: FakeEasScan;
 let service: Service;
 beforeAll(async () => {
   easScan = await startFakeEasScan(
-    { [optimism]: recorded('optimism-schema-page.json'), [sepolia]: recorded('sepolia-schema-page.json') },
+    { [optimism]: recorded('optimism-schema-page.json'), [baseSepolia]: recorded('base-sepolia-schema-page.json') },
     {
       // The four attestations on Optimism's legacy schema `0xba4171c9…`, all attested under `EPSG:3857`.
       [optimism]: ['optimism-legacy-page-1'],
       // Built, not recorded (see the fixtures README): no real attestation holds either case.
-      [sepolia]: ['built-sepolia-base-schema-srs-page'],
+      [baseSepolia]: [{ request: 'base-sepolia-0x3902cc7b-page-1', response: 'built-base-sepolia-0x3902cc7b-srs-page' }],
     },
   );
   service = await startService({ adminToken: 'the-admin-secret', easScanUrl: (chain) => easScan.urlFor(chain.chain_id) });
@@ -42,7 +42,10 @@ test('a record with degree values under EPSG:3857 is location-valid, with srs_co
     source_srid: 3857,
     location_valid: true,
     compliant: false,
-    issues: ['srs_contradicts_values', 'missing_base_field'],
+    issues: [
+      expect.objectContaining({ code: 'srs_contradicts_values', field: 'srs', affects: 'none' }),
+      expect.objectContaining({ code: 'missing_base_field', field: 'lp_version', affects: 'compliant' }),
+    ],
   });
 });
 
@@ -51,17 +54,17 @@ test('a record in Web Mercator metres under EPSG:3857 is served with a CRS84 geo
 
   expect(response.status).toBe(200);
   expect(response.body).toMatchObject({
-    chain_id: sepolia,
+    chain_id: baseSepolia,
     srs: 'EPSG:3857',
-    location: '{"type":"Point","coordinates":[1492237.77,6894699.8]}',
+    location: '{"type":"Point","coordinates":[-13627665.27,4547675.35]}',
     source_srid: 3857,
     location_valid: true,
   });
   // PostGIS's own ST_Transform of the same point to EPSG:4326.
   const { geometry } = response.body as { geometry: { type: string; coordinates: number[] } };
   expect(geometry.type).toBe('Point');
-  expect(geometry.coordinates[0]).toBeCloseTo(13.40499996331431, 9);
-  expect(geometry.coordinates[1]).toBeCloseTo(52.51999999299012, 9);
+  expect(geometry.coordinates[0]).toBeCloseTo(-122.41939998905784, 9);
+  expect(geometry.coordinates[1]).toBeCloseTo(37.77489996917989, 9);
 });
 
 test('a record under an unsupported SRS is location-valid, with unsupported_srs and no geometry', async () => {
@@ -69,12 +72,14 @@ test('a record under an unsupported SRS is location-valid, with unsupported_srs 
 
   expect(response.status).toBe(200);
   expect(response.body).toMatchObject({
-    chain_id: sepolia,
+    chain_id: baseSepolia,
     srs: 'EPSG:2263',
-    location: '{"type":"Point","coordinates":[988000,212000]}',
+    location: '{"type":"Point","coordinates":[-122.4194,37.7749]}',
     geometry: null,
     source_srid: null,
     location_valid: true,
   });
-  expect((response.body as { issues: string[] }).issues).toContain('unsupported_srs');
+  expect((response.body as { issues: unknown[] }).issues).toContainEqual(
+    expect.objectContaining({ code: 'unsupported_srs', field: 'srs', affects: 'none' }),
+  );
 });
