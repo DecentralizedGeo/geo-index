@@ -173,6 +173,33 @@ void main() {
       });
     });
 
+    // The three ways a schema's base-field names can come from more than one
+    // spec version (ADR 0004). No real schema mixes names (design §1.2), so
+    // each string is a real one from Sepolia's EAS Scan with the named field
+    // added at the end: the 0.2 schema `0x3902cc7b…` and the legacy schema
+    // `0xba4171c9…`. Each mixes one pair of names only, and keeps the
+    // generation ADR 0004's rule gives.
+    const legacy =
+        'uint256 eventTimestamp,string srs,string locationType,string location,string[] recipeType,bytes[] recipePayload,string[] mediaType,string[] mediaData,string memo';
+    const v02 =
+        'string lp_version,string srs,string location_type,string location';
+    for (final (name, schema, generation) in [
+      (
+        'location_type with locationType',
+        '$legacy,string location_type',
+        '0.2',
+      ),
+      ('locationType with lp_version', '$legacy,string lp_version', 'legacy'),
+      ('location_type with specVersion', '$v02,uint8 specVersion', '0.2'),
+    ]) {
+      test('$name gives the problem mixed_base_field_names', () {
+        final result = classify(schema);
+
+        expect(result['generation'], generation);
+        expect(result['problems'], ['mixed_base_field_names']);
+      });
+    }
+
     // Every schema string of the EAS crawl's research sample, with the
     // indexable and generation columns the rules-vs-data review gave each row
     // by ADR 0004's field-name rule (`indexable.tsv`, the same rows in order).

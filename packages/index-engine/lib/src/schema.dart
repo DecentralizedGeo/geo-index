@@ -13,6 +13,7 @@ class ClassifySchemaResult {
     required this.indexable,
     required this.generation,
     required this.fieldMap,
+    required this.problems,
   });
 
   final String uid;
@@ -25,13 +26,15 @@ class ClassifySchemaResult {
   /// schema's own name for that field, for each one the schema has.
   final Map<String, String> fieldMap;
 
+  /// The codes of the ways the schema departs from the spec.
+  final List<String> problems;
+
   Map<String, Object?> toJson() => {
     'uid': uid,
     'indexable': indexable,
     'generation': generation,
     'fieldMap': fieldMap,
-    // The schema's problems. The classifier raises none yet.
-    'problems': <Object?>[],
+    'problems': problems,
   };
 }
 
@@ -57,6 +60,10 @@ ClassifySchemaResult classifySchema(Schema schema) {
           in _namesByField.entries)
         field: ?candidates.where(names.contains).firstOrNull,
     },
+    problems: [
+      if (_mixedNames.any((pair) => pair.every(names.contains)))
+        'mixed_base_field_names',
+    ],
   );
 }
 
@@ -70,6 +77,14 @@ const _namesByField = {
   'location': ['location'],
   'event_timestamp': ['event_timestamp', 'eventTimestamp', 'timestamp'],
 };
+
+/// The pairs of base-field names that come from different spec versions'
+/// naming (ADR 0004).
+const _mixedNames = [
+  ['location_type', 'locationType'],
+  ['locationType', 'lp_version'],
+  ['location_type', 'specVersion'],
+];
 
 /// The field names of a schema string `type name,type name,...`.
 Set<String> fieldNames(String schema) => {
