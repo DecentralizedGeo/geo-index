@@ -5,6 +5,7 @@ import { type ChainConfig, checkChainConfig, loadChains } from './chains.ts';
 import { createPool, migrate } from './db.ts';
 import { discoverSchemas } from './discovery.ts';
 import { engineInfo, type Issue } from './engine.ts';
+import { decodeCursor, type ListQuery, listRecords } from './record-list.ts';
 import { reprocessRecords } from './reprocess.ts';
 import { syncAttestations } from './sync.ts';
 
@@ -275,6 +276,45 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     },
   );
 
+  // Lists records across every chain (design §10.1): mappable and not revoked by default, newest first.
+  app.get(
+    '/v1/record/list',
+    {
+      schema: {
+        querystring: {
+          type: 'object',
+          properties: {
+            chain: chainParam,
+            testnet: { type: 'boolean' },
+            schema: { type: 'string' },
+            attester: { type: 'string' },
+            recipient: { type: 'string' },
+            type: { type: 'string', enum: ['onchain', 'offchain'] },
+            source: { type: 'string', enum: ['eas_scan', 'geo_index'] },
+            signature_status: { type: 'string', enum: ['verified', 'failed', 'not_verified'] },
+            location_type: { type: 'string' },
+            /** Matches the version exactly as attested: `0.2` is not `0.2.0`. */
+            lp_version: { type: 'string' },
+            limit: { type: 'integer', minimum: 1, maximum: 1000, default: 100 },
+            /** Opaque: the `next` link of the page before carries it. */
+            cursor: { type: 'string' },
+          },
+        },
+        response: { 200: featureCollectionBody, 400: errorBody, 500: errorBody },
+      },
+    },
+    async (request, reply) => {
+      const { limit, cursor, ...filters } = request.query as { limit: number; cursor?: string } & ListQuery['filters'];
+      const after = cursor === undefined ? undefined : decodeCursor(cursor);
+      if (cursor !== undefined && after === undefined) return sendError(reply, 400, 'bad_request', 'This cursor is not one a next link gave.');
+      const { features, next } = await listRecords(pool, { filters, limit, after });
+      if (next === undefined) return { type: 'FeatureCollection', features, links: [] };
+      // The next page is the same query from the cursor, its other parameters as the caller sent them.
+      const search = new URLSearchParams(request.url.split('?')[1]);
+      search.set('cursor', next);
+      return { type: 'FeatureCollection', features, links: [{ rel: 'next', href: `/v1/record/list?${search}` }] };
+    },
+  );
   app.get(
     '/v1/record/:uid',
     {
@@ -512,6 +552,58 @@ const recordBody = {
     ingested_at: { type: 'integer' },
     /** When something stored about the record last changed; equal to `ingested_at` until then. */
     updated_at: { type: 'integer' },
+  },
+};
+
+/** A record as a list shows it: a GeoJSON feature whose id is `{chainId}:{uid}` (design §10.1). */
+const featureBody = {
+  type: 'object' as const,
+  required: ['type', 'id', 'geometry', 'properties'],
+  additionalProperties: false,
+  properties: {
+    type: { type: 'string', enum: ['Feature'] },
+    id: { type: 'string' },
+    geometry: recordBody.properties.geometry,
+    properties: {
+      type: 'object',
+      required: [
+        'uid', 'chain_id', 'testnet', 'schema_uid', 'type', 'source', 'attester', 'recipient', 'time', 'expiration_time',
+        'revocation_time', 'ref_uid', 'revocable', 'tx_hash', 'lp_version', 'srs', 'location_type', 'location',
+        'event_timestamp', 'event_time', 'extras', 'signature_status', 'location_valid', 'compliant', 'issues',
+        'ingested_at', 'updated_at',
+      ],
+      additionalProperties: false,
+      properties: {
+        ...Object.fromEntries(
+          Object.entries(recordBody.properties).filter(
+            ([name]) => !['geometry', 'data_hex', 'signed_package', 'source_srid', 'engine_version', 'rules_version'].includes(name),
+          ),
+        ),
+        testnet: { type: 'boolean' },
+        /** Each issue's code only; `GET /v1/issue/list` gives its meaning, and the record route gives it in full. */
+        issues: { type: 'array', items: { type: 'string' } },
+      },
+    },
+  },
+};
+
+/** A page of a record list, with a `next` link while records remain. */
+const featureCollectionBody = {
+  type: 'object' as const,
+  required: ['type', 'features', 'links'],
+  additionalProperties: false,
+  properties: {
+    type: { type: 'string', enum: ['FeatureCollection'] },
+    features: { type: 'array', items: featureBody },
+    links: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['rel', 'href'],
+        additionalProperties: false,
+        properties: { rel: { type: 'string', enum: ['next'] }, href: { type: 'string' } },
+      },
+    },
   },
 };
 
