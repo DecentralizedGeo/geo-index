@@ -53,3 +53,43 @@ describe('discovery on a chain whose EAS Scan endpoint answers 502', () => {
     expect(await schemaChains()).toEqual([optimism, sepolia]);
   });
 });
+
+describe('a discovery error on a chain with no stored schema', () => {
+  // Base Sepolia, whose schema page the fake answers empty here: sync skips a chain with no stored schema, so only
+  // discovery can clear the error it showed.
+  const baseSepolia = 84532;
+  let easScan: FakeEasScan;
+  let service: Service;
+  beforeAll(async () => {
+    easScan = await startFakeEasScan({ [sepolia]: recorded('sepolia-schema-page.json') });
+    service = await startService({ adminToken: 'the-admin-secret', easScanUrl: (chain) => easScan.urlFor(chain.chain_id) });
+  });
+  afterAll(async () => {
+    await service.close();
+    await easScan.close();
+  });
+  const listedChain = async (chainId: number) =>
+    ((await service.request('GET', '/v1/chain/list')).body as { chains: ListedChain[] }).chains.find((chain) => chain.chain_id === chainId);
+
+  test('is cleared by the next discovery that reaches the chain', async () => {
+    easScan.fail(baseSepolia);
+    expect((await service.request('POST', '/admin/schema/discover', { headers: bearer })).status).toBe(204);
+    expect(await listedChain(baseSepolia)).toMatchObject({ last_sync_error: expect.stringContaining('502') });
+    easScan.fail(baseSepolia, 0);
+
+    expect((await service.request('POST', '/admin/schema/discover', { headers: bearer })).status).toBe(204);
+
+    expect(await listedChain(baseSepolia)).toMatchObject({ last_synced_at: null, last_sync_error: null });
+  });
+
+  test('stays, on a chain that holds a stored schema, as the sync error it may be, for the next sync to clear', async () => {
+    // Sepolia's schemas are stored by the discoveries above; a sync that cannot reach its endpoint shows the error.
+    easScan.fail(sepolia);
+    expect((await service.request('POST', '/admin/sync', { headers: bearer, url: `/admin/sync?chain=${sepolia}` })).status).toBe(204);
+    easScan.fail(sepolia, 0);
+
+    expect((await service.request('POST', '/admin/schema/discover', { headers: bearer })).status).toBe(204);
+
+    expect(await listedChain(sepolia)).toMatchObject({ last_sync_error: expect.stringContaining('502') });
+  });
+});

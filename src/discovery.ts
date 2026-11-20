@@ -15,8 +15,8 @@ import { recordSyncError } from './sync.ts';
  * pages from the start, so a schema the old rules kept out is seen again.
  *
  * A chain whose EAS Scan endpoint is down is skipped with its error recorded as
- * its last sync error, and the other chains continue. An engine that fails
- * fails the run.
+ * its last sync error, and the other chains continue. A chain reached that
+ * holds no stored schema has that error cleared. An engine that fails fails the run.
  */
 export async function discoverSchemas(pool: pg.Pool, enginePath: string): Promise<void> {
   const { rulesVersion } = await engineInfo(enginePath);
@@ -43,6 +43,12 @@ export async function discoverSchemas(pool: pg.Pool, enginePath: string): Promis
       );
       await pool.query('INSERT INTO schema_chains (chain_id, uid) VALUES ($1, $2) ON CONFLICT DO NOTHING', [chain.chain_id, uid]);
     }
+    // Sync skips a chain with no stored schema, so the error an earlier discovery recorded on it is cleared here. On a
+    // chain that holds one, the error stays for its next sync to clear, so that discovery does not hide a sync error.
+    await pool.query(
+      'UPDATE chains SET last_sync_error = NULL WHERE chain_id = $1 AND NOT EXISTS (SELECT FROM schema_chains WHERE chain_id = $1)',
+      [chain.chain_id],
+    );
   }
 }
 
