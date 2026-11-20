@@ -4,7 +4,7 @@ import Fastify, { type FastifyError, type FastifyInstance, type FastifyReply } f
 import { type ChainConfig, checkChainConfig, loadChains } from './chains.ts';
 import { createPool, migrate } from './db.ts';
 import { discoverSchemas } from './discovery.ts';
-import { classifySchemas } from './engine.ts';
+import { classifySchemas, type Issue } from './engine.ts';
 import { syncAttestations } from './sync.ts';
 
 export interface AppOptions {
@@ -129,24 +129,31 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     {
       schema: {
         params: { type: 'object', required: ['uid'], properties: { uid: { type: 'string', pattern: '^0x[0-9a-fA-F]{64}$' } } },
+        querystring: { type: 'object', additionalProperties: false, properties: { chain: { type: 'integer' } } },
         response: { 200: recordBody, 400: errorBody, 404: errorBody, 500: errorBody },
       },
     },
     async (request, reply) => {
       // UIDs are stored as EAS Scan writes them, in lowercase hex.
       const uid = (request.params as { uid: string }).uid.toLowerCase();
-      const { rows } = await pool.query(
-        `SELECT uid, chain_id, schema_uid, type, source, attester, recipient,
-           extract(epoch FROM time)::bigint AS time, extract(epoch FROM expiration_time)::bigint AS expiration_time,
-           extract(epoch FROM revocation_time)::bigint AS revocation_time, ref_uid, revocable,
-           lp_version, srs, location_type, location, ST_AsGeoJSON(geom, 15)::json AS geometry,
-           location_valid, compliant, issues, source_srid, engine_version, rules_version
-         FROM records WHERE uid = $1`,
-        [uid],
-      );
+      const { chain } = request.query as { chain?: number };
+      const [{ rows }, { info }] = await Promise.all([
+        pool.query(
+          `SELECT uid, chain_id, schema_uid, type, source, attester, recipient,
+             extract(epoch FROM time)::bigint AS time, extract(epoch FROM expiration_time)::bigint AS expiration_time,
+             extract(epoch FROM revocation_time)::bigint AS revocation_time, ref_uid, revocable, tx_hash,
+             lp_version, srs, location_type, location, extras, ST_AsGeoJSON(geom, 15)::json AS geometry, data_hex,
+             location_valid, compliant, issues, source_srid, engine_version, rules_version
+           FROM records WHERE uid = $1 AND ($2::bigint IS NULL OR chain_id = $2)`,
+          [uid, chain ?? null],
+        ),
+        // An empty batch asks the engine for `info` alone; its issue lookup table gives each issue's message and flag.
+        classifySchemas(options.enginePath, []),
+      ]);
       if (rows.length === 0) return sendError(reply, 404, 'not_found', 'No record has this UID.');
       const record = rows[0];
-      return { ...record, issues: record.issues.map((issue: { code: string }) => issue.code) };
+      const kinds = new Map(info.issues.map((kind) => [kind.code, kind]));
+      return { ...record, issues: record.issues.map((issue: Issue) => ({ ...issue, ...kinds.get(issue.code) })) };
     },
   );
 
@@ -206,8 +213,8 @@ const recordBody = {
   type: 'object' as const,
   required: [
     'uid', 'chain_id', 'schema_uid', 'type', 'source', 'attester', 'recipient', 'time', 'expiration_time', 'revocation_time',
-    'ref_uid', 'revocable', 'lp_version', 'srs', 'location_type', 'location', 'geometry', 'location_valid', 'compliant', 'issues',
-    'source_srid', 'engine_version', 'rules_version',
+    'ref_uid', 'revocable', 'tx_hash', 'lp_version', 'srs', 'location_type', 'location', 'extras', 'geometry', 'data_hex',
+    'location_valid', 'compliant', 'issues', 'source_srid', 'engine_version', 'rules_version',
   ],
   additionalProperties: false,
   properties: {
@@ -223,10 +230,14 @@ const recordBody = {
     revocation_time: nullable('integer'),
     ref_uid: nullable('string'),
     revocable: { type: 'boolean' },
+    /** The onchain transaction, so a caller can check the record against the chain. */
+    tx_hash: nullable('string'),
     lp_version: nullable('string'),
     srs: nullable('string'),
     location_type: nullable('string'),
     location: nullable('string'),
+    /** Every other field of the attestation, by the schema's own name, never flattened into the record. */
+    extras: { type: 'object', additionalProperties: true },
     /** GeoJSON in CRS84, or null when the record has none. */
     geometry: {
       type: ['object', 'null'],
@@ -234,10 +245,26 @@ const recordBody = {
       additionalProperties: false,
       properties: { type: { type: 'string' }, coordinates: { type: 'array' } },
     },
+    /** The attestation data exactly as received, ABI-encoded, so a caller can decode it and compare. */
+    data_hex: nullable('string'),
     location_valid: { type: 'boolean' },
     compliant: { type: 'boolean' },
-    /** The record's issue codes; the issue lookup table gives each one's meaning. */
-    issues: { type: 'array', items: { type: 'string' } },
+    /** Every issue in full: the issue lookup table gives its message and the flag it affects. */
+    issues: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['code', 'field', 'detail', 'message', 'affects'],
+        additionalProperties: false,
+        properties: {
+          code: { type: 'string' },
+          field: nullable('string'),
+          detail: nullable('string'),
+          message: { type: 'string' },
+          affects: { type: 'string', enum: ['location_valid', 'compliant', 'none'] },
+        },
+      },
+    },
     source_srid: nullable('integer'),
     engine_version: { type: 'string' },
     rules_version: { type: 'string' },

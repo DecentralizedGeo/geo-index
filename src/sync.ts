@@ -44,18 +44,18 @@ export async function syncAttestations(pool: pg.Pool, enginePath: string): Promi
       `WITH page AS (
          SELECT * FROM jsonb_to_recordset($1::jsonb) AS p(
            id text, attester text, recipient text, "refUID" text, revocable boolean,
-           "revocationTime" bigint, "expirationTime" bigint, time bigint,
-           lp_version text, srs text, location_type text, location jsonb,
+           "revocationTime" bigint, "expirationTime" bigint, time bigint, txid text, data text,
+           lp_version text, srs text, location_type text, location jsonb, extras jsonb,
            geometry jsonb, "sourceSrid" integer, "locationValid" boolean, compliant boolean, issues jsonb)
        ),
        stored AS (
          INSERT INTO records (chain_id, uid, schema_uid, type, source, attester, recipient, time, expiration_time,
-           revocation_time, ref_uid, revocable, lp_version, srs, location_type, location, geom, source_srid,
-           location_valid, compliant, issues, engine_version, rules_version)
-         SELECT $2, id, $3, 'onchain', 'eas_scan', attester, recipient, to_timestamp(time),
+           revocation_time, ref_uid, revocable, tx_hash, lp_version, srs, location_type, location, extras, geom,
+           source_srid, data_hex, location_valid, compliant, issues, engine_version, rules_version)
+         SELECT $2, id, $3, 'onchain', 'eas_scan', lower(attester), lower(recipient), to_timestamp(time),
            to_timestamp(nullif("expirationTime", 0)), to_timestamp(nullif("revocationTime", 0)), "refUID", revocable,
-           lp_version, srs, location_type, location, ST_SetSRID(ST_GeomFromGeoJSON(geometry), 4326), "sourceSrid",
-           "locationValid", compliant, issues, $4, $5
+           txid, lp_version, srs, location_type, location, extras, ST_SetSRID(ST_GeomFromGeoJSON(geometry), 4326),
+           "sourceSrid", data, "locationValid", compliant, issues, $4, $5
          FROM page
          ON CONFLICT (chain_id, uid) DO NOTHING
        )
