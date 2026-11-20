@@ -14,6 +14,8 @@ export interface ListQuery {
   event_time?: Interval;
   /** Keeps the one record of this chain and UID, as an OGC feature id names it. */
   id?: { chain_id: number; uid: string };
+  /** Keeps the records updated at or after this Unix second. */
+  updated_since?: number;
   limit: number;
   /** Where the page before ended, from its cursor. */
   after?: OrderKey;
@@ -89,15 +91,17 @@ type Presence = 'true' | 'false' | 'any';
  * The defaults the presence filters lift (ADR 0006): a list holds records that
  * are mappable and not revoked. Asking for an issue or for location-validity
  * lifts the geometry default too, so that it never returns nothing merely
- * because those records have no geometry (design §10.1).
+ * because those records have no geometry, and asking for changes lifts the
+ * revocation default, so that a consumer hears of a revocation (design §10.1).
  */
-const presenceDefaults = (filters: ListQuery['filters']): Record<PresenceFilter, Presence> => ({
+const presenceDefaults = ({ filters, updated_since }: ListQuery): Record<PresenceFilter, Presence> => ({
   has_geometry: filters.issue === undefined && filters.location_valid === undefined ? 'true' : 'any',
-  revoked: 'false',
+  revoked: updated_since === undefined ? 'false' : 'any',
 });
 
 /** A record's place in the list order. */
 interface OrderKey {
+  /** The time the list is ordered by: the attestation time, or in a list of changes, `updated_at` in whole seconds. */
   time: number;
   uid: string;
   chain_id: number;
@@ -105,7 +109,7 @@ interface OrderKey {
 
 /** A page of records as GeoJSON features, with the cursor of the next page while records remain. */
 export interface ListPage {
-  features: { properties: OrderKey }[];
+  features: { properties: OrderKey & { updated_at: number } }[];
   next?: string;
 }
 
@@ -123,14 +127,18 @@ export function decodeCursor(cursor: string): OrderKey | undefined {
 
 /**
  * The query layer behind every record list (design §10.1): records that are
- * mappable and not revoked by default, newest first by time, then UID, then chain.
+ * mappable and not revoked by default, newest first by time, then UID, then
+ * chain. A list of changes, asked for with `updated_since`, runs oldest change
+ * first instead, by `updated_at` in the whole seconds it is served in.
  */
 export async function listRecords(pool: pg.Pool, query: ListQuery): Promise<ListPage> {
+  const changes = query.updated_since !== undefined;
+  const orderKey = [changes ? "date_trunc('second', r.updated_at)" : 'r.time', 'r.uid', 'r.chain_id'];
   const where: string[] = [];
   const params: unknown[] = [];
   const bind = (value: unknown) => `$${params.push(value)}`;
   for (const [name, condition] of Object.entries(presenceFilters)) {
-    const value = query.filters[name as PresenceFilter] ?? presenceDefaults(query.filters)[name as PresenceFilter];
+    const value = query.filters[name as PresenceFilter] ?? presenceDefaults(query)[name as PresenceFilter];
     if (value !== 'any') where.push(value === 'true' ? condition : `NOT (${condition})`);
   }
   for (const [name, condition] of Object.entries(attributeFilters)) {
@@ -157,9 +165,10 @@ export async function listRecords(pool: pg.Pool, query: ListQuery): Promise<List
     }
   }
   if (query.id !== undefined) where.push(`r.chain_id = ${bind(query.id.chain_id)}`, `r.uid = ${bind(query.id.uid)}`);
+  if (query.updated_since !== undefined) where.push(`r.updated_at >= to_timestamp(${bind(query.updated_since)})`);
   if (query.after !== undefined) {
     const { time, uid, chain_id } = query.after;
-    where.push(`(r.time, r.uid, r.chain_id) < (to_timestamp(${bind(time)}), ${bind(uid)}, ${bind(chain_id)})`);
+    where.push(`(${orderKey.join(', ')}) ${changes ? '>' : '<'} (to_timestamp(${bind(time)}), ${bind(uid)}, ${bind(chain_id)})`);
   }
   const { rows } = await pool.query(
     `SELECT r.chain_id::text || ':' || r.uid AS id, ST_AsGeoJSON(r.geom, 15)::json AS geometry,
@@ -178,10 +187,12 @@ export async function listRecords(pool: pg.Pool, query: ListQuery): Promise<List
        ) AS properties
      FROM records r JOIN chains c USING (chain_id)
      WHERE ${where.join(' AND ') || 'true'}
-     ORDER BY r.time DESC, r.uid DESC, r.chain_id DESC
+     ORDER BY ${orderKey.map((column) => `${column} ${changes ? 'ASC' : 'DESC'}`).join(', ')}
      LIMIT ${bind(query.limit + 1)}`,
     params,
   );
   const features = rows.slice(0, query.limit).map((row) => ({ type: 'Feature', ...row }));
-  return { features, next: rows.length > query.limit ? encodeCursor(features.at(-1)!.properties) : undefined };
+  if (rows.length <= query.limit) return { features };
+  const last = features.at(-1)!.properties;
+  return { features, next: encodeCursor(changes ? { ...last, time: last.updated_at } : last) };
 }

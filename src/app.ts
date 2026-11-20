@@ -53,7 +53,12 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     openapi: {
       // 3.0, as OGC API Features' OpenAPI 3.0 conformance class asks.
       openapi: '3.0.3',
-      info: { title: 'geo-index', version: '0.1.0' },
+      info: {
+        title: 'geo-index',
+        version: '0.1.0',
+        description:
+          'Everything in the index is public and permanent: it mirrors attestations that are already public, and there is no takedown or hiding.',
+      },
       // Also the body of a 404 from a path the document does not list.
       components: { schemas: { ErrorBody: errorBody } },
     },
@@ -696,6 +701,14 @@ const listQuerystring = {
     datetime: { type: 'string' },
     /** Event time, as `datetime`. */
     event_time: { type: 'string' },
+    updated_since: {
+      type: 'integer',
+      description:
+        'Unix seconds: keeps the records whose `updated_at` is at or after this second, oldest change first, revoked records included. ' +
+        'A consumer pulls again from an overlap before the latest `updated_at` it holds and upserts each record by its id, since a record ' +
+        'stored late can fall behind its position. It pulls with `has_geometry=any` to hear of a record that lost its geometry or ' +
+        'stopped being location-valid, which the default leaves out.',
+    },
     limit: { type: 'integer', minimum: 1, maximum: 1000, default: 100 },
     /** Opaque: the `next` link of the page before carries it. */
     cursor: { type: 'string' },
@@ -721,10 +734,17 @@ const itemsQuerystring = {
 };
 
 /** A list query's parameters, as the route schema reads them. */
-type ListParameters = { limit: number; cursor?: string; bbox?: string; datetime?: string; event_time?: string } & ListQuery['filters'];
+type ListParameters = {
+  limit: number;
+  cursor?: string;
+  bbox?: string;
+  datetime?: string;
+  event_time?: string;
+  updated_since?: number;
+} & ListQuery['filters'];
 
 /** Reads a list query's parameters into the query layer's form, or gives the message of the 400 for a value it refuses. */
-function readListQuery({ limit, cursor, bbox, datetime, event_time, ...filters }: ListParameters): ListQuery | string {
+function readListQuery({ limit, cursor, bbox, datetime, event_time, updated_since, ...filters }: ListParameters): ListQuery | string {
   const after = cursor === undefined ? undefined : decodeCursor(cursor);
   if (cursor !== undefined && after === undefined) return 'This cursor is not one a next link gave.';
   const intervals: Pick<ListQuery, IntervalFilter> = {};
@@ -736,7 +756,7 @@ function readListQuery({ limit, cursor, bbox, datetime, event_time, ...filters }
   const box = bbox?.split(',').map(Number);
   // A box of six numbers holds heights, which no geometry has: its horizontal box is the first two and the fourth and fifth.
   const horizontal = box?.length === 6 ? [box[0], box[1], box[3], box[4]] : box;
-  return { filters, bbox: horizontal as Bbox | undefined, ...intervals, limit, after };
+  return { filters, bbox: horizontal as Bbox | undefined, ...intervals, updated_since, limit, after };
 }
 
 /** A list's next page: the same query from the cursor, its other parameters as the caller sent them. */

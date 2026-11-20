@@ -188,6 +188,7 @@ test('the items routes take the REST list\'s filters and defaults, and return th
     'issue=unknown_lp_version',
     'type=offchain',
     'extras.memo=hello%20world!',
+    'updated_since=0&has_geometry=any',
   ]) {
     const { features } = await itemsOf('all', `${query}&limit=1000`);
     expect(features, query).toEqual(await listed(`${query}&limit=1000`));
@@ -286,4 +287,10 @@ test('a value the items route refuses is a 400 with the error body, as on the RE
     expect(response.status, query).toBe(400);
     expect(response.body).toMatchObject({ code: 'bad_request' });
   }
+});
+
+test('updated_since on the items route lists changes as the REST list does, revoked records included', async () => {
+  const { features } = await itemsOf('all', 'updated_since=0&has_geometry=any&limit=1000');
+
+  expect(features.map((feature) => feature.properties.uid)).toContain(revoked);
 });

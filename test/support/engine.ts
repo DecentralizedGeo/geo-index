@@ -18,6 +18,8 @@ export const stubEngines = {
   refusedGeometry: fileURLToPath(new URL('./stub-engines/refused-geometry.ts', import.meta.url)),
   /** The compiled engine, except that it exits without answering a `process` batch that holds the set-apart attestation. */
   failingBatch: fileURLToPath(new URL('./stub-engines/failing-batch.ts', import.meta.url)),
+  /** The compiled engine, except that it returns no geometry for the set-apart attestation. */
+  lostGeometry: fileURLToPath(new URL('./stub-engines/lost-geometry.ts', import.meta.url)),
   /** The compiled engine under a later rule set: `info` reports another rule-set version, and one schema is no longer indexable. */
   laterRuleSet: fileURLToPath(new URL('./stub-engines/later-rule-set.ts', import.meta.url)),
 };
@@ -33,5 +35,5 @@ export const markedAttestations = {
   offchain: { uid: '0x52950aaf43a908fbe4d71a26f535e8e1a53b8db3542eeca5dff64ff47c8de7fb', page: 'base-sepolia-proofmode-page-2' },
 };
 
-/** The attestation the refused-geometry and failing-batch stubs set apart: the second on Base Sepolia's ProofMode page 1. */
+/** The attestation the refused-geometry, failing-batch and lost-geometry stubs set apart: the second on Base Sepolia's ProofMode page 1. */
 export const setApartAttestation = { uid: '0xb36b521323939c8b9b713a3795b0c857856fd5d727963ca51cbf20ada1333fe9', page: 'base-sepolia-proofmode-page-1' };

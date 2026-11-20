@@ -31,6 +31,12 @@ export interface Response {
   body: unknown;
 }
 
+/** What a test reads of an OpenAPI document. */
+export interface OpenApiDocument {
+  info: { description?: string };
+  paths: Record<string, Record<string, { parameters?: { name: string; in: string; description?: string }[] }>>;
+}
+
 export interface Service {
   /**
    * Calls a route by its OpenAPI path template and checks the response against
@@ -42,6 +48,8 @@ export interface Service {
     template: string,
     options?: { params?: Record<string, string>; headers?: Record<string, string>; url?: string },
   ): Promise<Response>;
+  /** The service's OpenAPI document, its public API documentation. */
+  document: OpenApiDocument;
   /** Stops the service and starts it again on the same database. */
   restart(options?: ServiceOptions): Promise<void>;
   /** Drops the service's database while the service runs, so it can no longer reach it. */
@@ -73,6 +81,7 @@ export async function startService(options: ServiceOptions = {}): Promise<Servic
   const ajv = new Ajv({ strict: false });
 
   return {
+    document,
     async request(method, template, { params = {}, headers = {}, url } = {}) {
       const response = await app.inject({
         method,
