@@ -373,9 +373,12 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   app.get('/conformance', { schema: { response: { 200: conformanceBody, 500: errorBody } } }, async () => ({
     conformsTo: ['core', 'geojson', 'oas30'].map((name) => `http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/${name}`),
   }));
-  /** Whether a collection has this id: `all`, or the UID, as stored, of a schema the index holds a record of. */
+  /**
+   * Whether a collection has this id: `all`, or the UID, as stored, of a schema the index holds a record of. An id
+   * holding U+0000, which Postgres text cannot hold, is neither.
+   */
   const isCollection = async (id: string) =>
-    id === 'all' || (await pool.query('SELECT FROM records WHERE schema_uid = $1 LIMIT 1', [id])).rowCount === 1;
+    id === 'all' || (!id.includes('\0') && (await pool.query('SELECT FROM records WHERE schema_uid = $1 LIMIT 1', [id])).rowCount === 1);
   /** A collection as both collection routes describe it. */
   const collection = (request: FastifyRequest, id: string) => ({
     id,
@@ -487,7 +490,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
           // Each one narrows the run; with neither, it covers every synced chain and stored schema.
           querystring: {
             type: 'object',
-            properties: { chain: chainParam, schema: { type: 'string' } },
+            properties: { chain: chainParam, schema: text },
           },
           response: { 204: { type: 'null' }, 400: errorBody, ...adminResponses },
         },
@@ -671,26 +674,32 @@ const recordBody = {
   },
 };
 
+/** No U+0000, which Postgres text cannot hold: a query or path value holding it is refused. */
+const noNul = '^[^\\u0000]*$';
+
+/** A free-text query or path value. */
+const text = { type: 'string' as const, pattern: noNul };
+
 /** The parameters of a list query (design §10.1), as the REST list route and the OGC items route both take them. */
 const listQuerystring = {
   type: 'object' as const,
   properties: {
     chain: chainParam,
     testnet: { type: 'boolean' },
-    schema: { type: 'string' },
-    attester: { type: 'string' },
-    recipient: { type: 'string' },
+    schema: text,
+    attester: text,
+    recipient: text,
     type: { type: 'string', enum: ['onchain', 'offchain'] },
     source: { type: 'string', enum: ['eas_scan', 'geo_index'] },
     signature_status: { type: 'string', enum: ['verified', 'failed', 'not_verified'] },
-    location_type: { type: 'string' },
+    location_type: text,
     /** Matches the version exactly as attested: `0.2` is not `0.2.0`. */
-    lp_version: { type: 'string' },
+    lp_version: text,
     compliant: { type: 'boolean' },
     /** No default. Lifts the `has_geometry` default when `has_geometry` is not given. */
     location_valid: { type: 'boolean' },
     /** An issue code: keeps the records carrying it. Lifts the `has_geometry` default when `has_geometry` is not given. */
-    issue: { type: 'string' },
+    issue: text,
     /** `true` by default: `false` keeps the records with no geometry, and `any` lifts the default. */
     has_geometry: { type: 'string', enum: ['true', 'false', 'any'] },
     /** `false` by default: `true` keeps the revoked records, and `any` lifts the default. */
@@ -705,6 +714,9 @@ const listQuerystring = {
     event_time: { type: 'string' },
     updated_since: {
       type: 'integer',
+      // The seconds of the years 0000 to 9999, as RFC 3339 writes them, all within Postgres's timestamps.
+      minimum: -62167219200,
+      maximum: 253402300799,
       description:
         'Unix seconds: keeps the records whose `updated_at` is at or after this second, oldest change first, revoked records included. ' +
         'A consumer pulls again from an overlap before the latest `updated_at` it holds and upserts each record by its id, since a record ' +
@@ -716,7 +728,8 @@ const listQuerystring = {
     cursor: { type: 'string' },
   },
   /** `extras.<name>`: keeps the records whose extra field of that name has the value given. */
-  patternProperties: { '^extras\\.': { type: 'string' } },
+  patternProperties: { '^extras\\.': text },
+  propertyNames: { pattern: noNul },
 };
 
 /**
@@ -732,7 +745,7 @@ const itemsQuerystring = {
     limit: { type: 'integer', minimum: 1, default: 100, description: 'At most 1000: a greater limit is taken as 1000.' },
   },
   // Any other parameter is refused (Part 1 Core, /req/core/query-param-unknown).
-  propertyNames: { anyOf: [{ enum: Object.keys(listQuerystring.properties) }, { pattern: '^extras\\.' }] },
+  propertyNames: { anyOf: [{ enum: Object.keys(listQuerystring.properties) }, { pattern: '^extras\\.[^\\u0000]*$' }] },
 };
 
 /** A list's next page: the same query from the cursor, its other parameters as the caller sent them. */
