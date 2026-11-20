@@ -6,6 +6,9 @@
 import { buildApp } from './app.ts';
 import { readChainConfig } from './chains.ts';
 
+const minute = 60 * 1000;
+const day = 24 * 60 * minute;
+
 function required(name: string): string {
   const value = process.env[name];
   if (!value) {
@@ -20,6 +23,11 @@ const app = await buildApp({
   enginePath: required('ENGINE_PATH'),
   adminToken: process.env.ADMIN_TOKEN,
   chains: readChainConfig(),
+  // The jobs' intervals (design §14). Each job also runs at start. Discovery is daily (design §9.1). Sync, with its
+  // revocation sweep, runs every 10 minutes. Reprocess is daily: it brings records stored under an older engine or
+  // rule set up to date, and retries records whose data could not be fetched. A run has no time budget: it goes on to
+  // its end, and a tick that finds it still under way starts nothing.
+  schedule: { discover: day, sync: 10 * minute, reprocess: day },
   logger: true,
 });
 await app.listen({ host: process.env.HOST ?? '0.0.0.0', port: Number(process.env.PORT ?? 3000) });
