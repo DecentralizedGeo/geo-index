@@ -4,7 +4,7 @@ import Fastify, { type FastifyError, type FastifyInstance, type FastifyReply } f
 import { type ChainConfig, checkChainConfig, loadChains } from './chains.ts';
 import { createPool, migrate } from './db.ts';
 import { discoverSchemas } from './discovery.ts';
-import { classifySchemas } from './engine.ts';
+import { classifySchemas, type Issue } from './engine.ts';
 import { syncAttestations } from './sync.ts';
 
 export interface AppOptions {
@@ -70,13 +70,25 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
                 type: 'array',
                 items: {
                   type: 'object',
-                  required: ['chain_id', 'name', 'testnet', 'synced'],
+                  required: [
+                    'chain_id', 'name', 'testnet', 'eas_address', 'schema_registry_address', 'eas_scan_url', 'explorer_url',
+                    'synced', 'last_synced_at', 'last_sync_error',
+                  ],
                   additionalProperties: false,
                   properties: {
                     chain_id: { type: 'integer' },
                     name: { type: 'string' },
                     testnet: { type: 'boolean' },
+                    eas_address: { type: 'string' },
+                    schema_registry_address: { type: 'string' },
+                    /** Null for a chain with no EAS Scan endpoint, which is not synced. */
+                    eas_scan_url: nullable('string'),
+                    explorer_url: { type: 'string' },
                     synced: { type: 'boolean' },
+                    /** When a sync run last finished this chain without error, in Unix seconds; null if never. */
+                    last_synced_at: nullable('integer'),
+                    /** The error of the last sync run that failed on this chain; null once a run succeeds. */
+                    last_sync_error: nullable('string'),
                   },
                 },
               },
@@ -87,7 +99,12 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       },
     },
     async () => {
-      const { rows } = await pool.query('SELECT chain_id, name, testnet, synced FROM chains ORDER BY chain_id');
+      const { rows } = await pool.query(
+        `SELECT chain_id, name, testnet, eas_address, schema_registry_address, eas_scan_url, explorer_url, synced,
+           -- float8, which pg reads as a number: the serializer does not coerce a bigint's string to a nullable integer.
+           extract(epoch FROM last_synced_at)::bigint::float8 AS last_synced_at, last_sync_error
+         FROM chains ORDER BY chain_id`,
+      );
       return { chains: rows };
     },
   );
@@ -158,24 +175,39 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     {
       schema: {
         params: { type: 'object', required: ['uid'], properties: { uid: { type: 'string', pattern: '^0x[0-9a-fA-F]{64}$' } } },
-        response: { 200: recordBody, 400: errorBody, 404: errorBody, 500: errorBody },
+        querystring: { type: 'object', additionalProperties: false, properties: { chain: { type: 'integer' } } },
+        response: { 200: recordBody, 400: errorBody, 404: errorBody, 409: errorBody, 500: errorBody },
       },
     },
     async (request, reply) => {
       // UIDs are stored as EAS Scan writes them, in lowercase hex.
       const uid = (request.params as { uid: string }).uid.toLowerCase();
-      const { rows } = await pool.query(
-        `SELECT uid, chain_id, schema_uid, type, source, attester, recipient,
-           extract(epoch FROM time)::bigint AS time, extract(epoch FROM expiration_time)::bigint AS expiration_time,
-           extract(epoch FROM revocation_time)::bigint AS revocation_time, ref_uid, revocable,
-           lp_version, srs, location_type, location, ST_AsGeoJSON(geom, 15)::json AS geometry,
-           location_valid, compliant, issues, source_srid, engine_version, rules_version
-         FROM records WHERE uid = $1`,
-        [uid],
-      );
+      const { chain } = request.query as { chain?: number };
+      const [{ rows }, { info }] = await Promise.all([
+        pool.query(
+          `SELECT uid, chain_id, schema_uid, type, source, attester, recipient,
+             extract(epoch FROM time)::bigint AS time, extract(epoch FROM expiration_time)::bigint AS expiration_time,
+             extract(epoch FROM revocation_time)::bigint AS revocation_time, ref_uid, revocable, tx_hash,
+             lp_version, srs, location_type, location, extras, ST_AsGeoJSON(geom, 15)::json AS geometry, data_hex,
+             location_valid, compliant, issues, source_srid, engine_version, rules_version
+           FROM records WHERE uid = $1 AND ($2::bigint IS NULL OR chain_id = $2) ORDER BY chain_id`,
+          [uid, chain ?? null],
+        ),
+        // An empty batch asks the engine for `info` alone; its issue lookup table gives each issue's message and flag.
+        classifySchemas(options.enginePath, []),
+      ]);
       if (rows.length === 0) return sendError(reply, 404, 'not_found', 'No record has this UID.');
+      // A UID can exist on more than one chain (ADR 0005): the caller chooses one.
+      if (rows.length > 1) {
+        return reply.code(409).send({
+          code: 'ambiguous_uid',
+          message: 'This UID exists on more than one chain; choose one with chain.',
+          chains: rows.map((row) => row.chain_id),
+        });
+      }
       const record = rows[0];
-      return { ...record, issues: record.issues.map((issue: { code: string }) => issue.code) };
+      const kinds = new Map(info.issues.map((kind) => [kind.code, kind]));
+      return { ...record, issues: record.issues.map((issue: Issue) => ({ ...issue, ...kinds.get(issue.code) })) };
     },
   );
 
@@ -192,10 +224,25 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       await discoverSchemas(pool, options.enginePath);
       return reply.code(204).send();
     });
-    admin.post('/admin/sync', { schema: { response: { 204: { type: 'null' }, ...adminResponses } } }, async (_request, reply) => {
-      await syncAttestations(pool, options.enginePath);
-      return reply.code(204).send();
-    });
+    admin.post(
+      '/admin/sync',
+      {
+        schema: {
+          // Each one narrows the run; with neither, it covers every synced chain and stored schema.
+          querystring: {
+            type: 'object',
+            properties: { chain: { type: 'integer' }, schema: { type: 'string' } },
+          },
+          response: { 204: { type: 'null' }, 400: errorBody, ...adminResponses },
+        },
+      },
+      async (request, reply) => {
+        const { chain, schema } = request.query as { chain?: number; schema?: string };
+        // Schema UIDs are stored as the engine writes them, in lowercase hex.
+        await syncAttestations(pool, options.enginePath, { chain, schema: schema?.toLowerCase() });
+        return reply.code(204).send();
+      },
+    );
   });
   return app;
 }
@@ -210,7 +257,12 @@ const errorBody = {
   type: 'object' as const,
   required: ['code', 'message'],
   additionalProperties: false,
-  properties: { code: { type: 'string' as const }, message: { type: 'string' as const } },
+  properties: {
+    code: { type: 'string' as const },
+    message: { type: 'string' as const },
+    /** The chains to choose from, when a UID exists on more than one. */
+    chains: { type: 'array' as const, items: { type: 'integer' as const } },
+  },
 };
 
 const up = () => 'up' as const;
@@ -257,8 +309,8 @@ const recordBody = {
   type: 'object' as const,
   required: [
     'uid', 'chain_id', 'schema_uid', 'type', 'source', 'attester', 'recipient', 'time', 'expiration_time', 'revocation_time',
-    'ref_uid', 'revocable', 'lp_version', 'srs', 'location_type', 'location', 'geometry', 'location_valid', 'compliant', 'issues',
-    'source_srid', 'engine_version', 'rules_version',
+    'ref_uid', 'revocable', 'tx_hash', 'lp_version', 'srs', 'location_type', 'location', 'extras', 'geometry', 'data_hex',
+    'location_valid', 'compliant', 'issues', 'source_srid', 'engine_version', 'rules_version',
   ],
   additionalProperties: false,
   properties: {
@@ -274,10 +326,15 @@ const recordBody = {
     revocation_time: nullable('integer'),
     ref_uid: nullable('string'),
     revocable: { type: 'boolean' },
+    /** The onchain transaction, so a caller can check the record against the chain. */
+    tx_hash: nullable('string'),
     lp_version: nullable('string'),
     srs: nullable('string'),
     location_type: nullable('string'),
-    location: nullable('string'),
+    /** As attested, in JSON-safe form: a string, or an array for an array-typed field. */
+    location: { type: ['array', 'string', 'null'], items: { type: 'string' } },
+    /** Every other field of the attestation, by the schema's own name, never flattened into the record. */
+    extras: { type: 'object', additionalProperties: true },
     /** GeoJSON in CRS84, or null when the record has none. */
     geometry: {
       type: ['object', 'null'],
@@ -285,10 +342,26 @@ const recordBody = {
       additionalProperties: false,
       properties: { type: { type: 'string' }, coordinates: { type: 'array' } },
     },
+    /** The attestation data exactly as received, ABI-encoded, so a caller can decode it and compare. */
+    data_hex: nullable('string'),
     location_valid: { type: 'boolean' },
     compliant: { type: 'boolean' },
-    /** The record's issue codes; the issue lookup table gives each one's meaning. */
-    issues: { type: 'array', items: { type: 'string' } },
+    /** Every issue in full: the issue lookup table gives its message and the flag it affects. */
+    issues: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['code', 'field', 'detail', 'message', 'affects'],
+        additionalProperties: false,
+        properties: {
+          code: { type: 'string' },
+          field: nullable('string'),
+          detail: nullable('string'),
+          message: { type: 'string' },
+          affects: { type: 'string', enum: ['location_valid', 'compliant', 'none'] },
+        },
+      },
+    },
     source_srid: nullable('integer'),
     engine_version: { type: 'string' },
     rules_version: { type: 'string' },

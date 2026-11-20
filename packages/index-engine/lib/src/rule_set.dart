@@ -45,6 +45,11 @@ const issueKinds = [
     Affects.locationValid,
   ),
   IssueKind(
+    'undecodable_data',
+    'The data does not decode against the schema.',
+    Affects.locationValid,
+  ),
+  IssueKind(
     'unrecognised_location_type',
     'The location type is not one the engine reads.',
     Affects.locationValid,

@@ -12,6 +12,8 @@ export function recorded(name: string): string {
 export interface FakeEasScan {
   /** The base URL to give a chain as its EAS Scan URL. */
   urlFor(chainId: number): string;
+  /** Answers the chain's next `times` requests (all of them by default) with HTTP 502, as a testnet endpoint does at times. */
+  fail(chainId: number, times?: number): void;
   close(): Promise<void>;
 }
 
@@ -21,7 +23,7 @@ export interface FakeEasScan {
  * attestation-page request recorded as one of `attestationPages[chainId]` (each
  * the name of a `.request.json` and `.json` pair) with its recorded response, and
  * every other attestation-page request with a recorded empty page. Any other
- * request gets a GraphQL error.
+ * request gets a GraphQL error. A chain told to `fail` answers 502 instead.
  */
 export async function startFakeEasScan(
   schemaPages: Record<number, string>,
@@ -31,6 +33,8 @@ export async function startFakeEasScan(
   const schemaPageRequest = JSON.parse(recorded('schema-page.request.json'));
   const emptyAttestationPage = recorded('sepolia-empty-attestation-page.json');
   const attestationPageQuery = JSON.parse(recorded('sepolia-empty-attestation-page.request.json')).query;
+  const badGateway = recorded('ink-sepolia-502.html');
+  const failures = new Map<number, number>();
   const server = createServer((request, response) => {
     const match = /^\/(\d+)\/graphql$/.exec(request.url ?? '');
     if (request.method !== 'POST' || !match) {
@@ -43,6 +47,12 @@ export async function startFakeEasScan(
     request.on('end', () => {
       const sent = JSON.parse(body);
       const chainId = Number(match[1]);
+      const failing = failures.get(chainId) ?? 0;
+      if (failing > 0) {
+        failures.set(chainId, failing - 1);
+        response.writeHead(502, { 'content-type': 'text/html' }).end(badGateway);
+        return;
+      }
       if (isDeepStrictEqual(sent, schemaPageRequest)) {
         response.writeHead(200, { 'content-type': 'application/json' }).end(schemaPages[chainId] ?? empty);
         return;
@@ -59,6 +69,7 @@ export async function startFakeEasScan(
   const { port } = server.address() as AddressInfo;
   return {
     urlFor: (chainId) => `http://127.0.0.1:${port}/${chainId}`,
+    fail: (chainId, times = Infinity) => failures.set(chainId, times),
     close: () => new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve()))),
   };
 }
