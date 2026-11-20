@@ -88,13 +88,15 @@ const _mixedNames = [
 
 /// The field names of a schema string `type name,type name,...`.
 Set<String> fieldNames(String schema) => {
-  for (final field in schema.split(',')) field.split(RegExp(r'\s+')).last,
+  for (final field in schemaFields(schema)) field.name,
 };
 
-/// The fields of a schema string `type name,type name,...`, in order.
+/// The fields of a schema string `type name,type name,...`, in order. Spaces
+/// around a field, or more than one between its type and name, are ignored.
 List<({String type, String name})> schemaFields(String schema) => [
-  for (final field in schema.split(','))
-    (type: field.split(' ').first, name: field.split(' ').last),
+  for (final words
+      in schema.split(',').map((field) => field.trim().split(RegExp(r'\s+'))))
+    (type: words.first, name: words.last),
 ];
 
 /// The schema UID EAS computes:
