@@ -1,5 +1,5 @@
 import type pg from 'pg';
-import { type Cursor, fetchRevocationPage, type Revocation, revocationPageSize } from './eas-scan.ts';
+import { type Cursor, fetchRevocationPage, pageSize, type Revocation } from './eas-scan.ts';
 
 /**
  * How far before its cursor, in seconds, each sweep starts, to pick up a
@@ -30,7 +30,7 @@ export async function sweepRevocations(pool: pg.Pool, chain: { chain_id: string;
   for (;;) {
     const page = await fetchRevocationPage(chain.eas_scan_url, schemaUids, cursor);
     if (page.length > 0) cursor = await storeRevocations(pool, chain.chain_id, page);
-    if (page.length < revocationPageSize) break;
+    if (page.length < pageSize) break;
   }
 }
 

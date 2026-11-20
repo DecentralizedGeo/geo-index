@@ -1,10 +1,7 @@
 import type pg from 'pg';
-import { fetchAttestationData } from './eas-scan.ts';
+import { fetchAttestationData, pageSize } from './eas-scan.ts';
 import { type InfoResult, processAttestations } from './engine.ts';
 import { infoBeforeRun, withChainCheck } from './sync.ts';
-
-/** How many records a reprocess sends to the engine as one batch: a page's worth, as sync does (design §14). */
-const batchSize = 30;
 
 /** A stored record as a reprocess reads it. */
 interface StoredRecord {
@@ -39,10 +36,10 @@ export async function reprocessRecords(pool: pg.Pool, enginePath: string): Promi
          extract(epoch FROM r.time)::bigint::float8 AS time
        FROM records r JOIN schemas s ON s.uid = r.schema_uid JOIN chains c ON c.chain_id = r.chain_id
        WHERE (r.chain_id, r.uid) > ($1, $2) ORDER BY r.chain_id, r.uid LIMIT $3`,
-      [after.chain_id, after.uid, batchSize],
+      [after.chain_id, after.uid, pageSize],
     );
     await reprocessBatch(pool, enginePath, info, rows);
-    if (rows.length < batchSize) return;
+    if (rows.length < pageSize) return;
     after = rows[rows.length - 1];
   }
 }

@@ -43,8 +43,11 @@ export interface Cursor {
   id: string;
 }
 
-/** How many attestations a page holds (design §4); a shorter page is the last. */
-const attestationPageSize = 30;
+/**
+ * How many attestations or revocations a page holds (design §4), and how many
+ * records a reprocess sends to the engine as one batch (design §14); a shorter page is the last.
+ */
+export const pageSize = 30;
 
 /** A page of attestations and the page size it was fetched at; a page shorter than its size is the last. */
 export interface AttestationPage {
@@ -67,7 +70,7 @@ const attestationPageQuery = (take: number, fields: string) =>
  */
 export async function fetchAttestationPage(easScanUrl: string, schemaUid: string, cursor: Cursor): Promise<AttestationPage> {
   const variables = { schemaId: schemaUid, time: cursor.time, id: cursor.id };
-  for (let size = attestationPageSize; size >= 1; size = Math.floor(size / 2)) {
+  for (let size = pageSize; size >= 1; size = Math.floor(size / 2)) {
     const response = await postWithRetry(easScanUrl, JSON.stringify({ query: attestationPageQuery(size, `${attestationFields} data`), variables }));
     const body = (await response.json().catch(() => undefined)) as { data: { attestations: Attestation[] } } | undefined;
     if (body !== undefined) return { attestations: body.data.attestations, size };
@@ -92,10 +95,7 @@ export interface Revocation {
   revocationTime: number;
 }
 
-/** How many revocations a page holds, as many as an attestation page; a shorter page is the last. */
-export const revocationPageSize = 30;
-
-const revocationPageQuery = `query($schemaIds: [String!], $time: Int!, $id: String!) { attestations(where: { schemaId: { in: $schemaIds }, OR: [{ revocationTime: { gt: $time } }, { revocationTime: { equals: $time }, id: { gt: $id } }] }, orderBy: [{ revocationTime: asc }, { id: asc }], take: ${revocationPageSize}) { id revocationTime } }`;
+const revocationPageQuery = `query($schemaIds: [String!], $time: Int!, $id: String!) { attestations(where: { schemaId: { in: $schemaIds }, OR: [{ revocationTime: { gt: $time } }, { revocationTime: { equals: $time }, id: { gt: $id } }] }, orderBy: [{ revocationTime: asc }, { id: asc }], take: ${pageSize}) { id revocationTime } }`;
 
 /**
  * The revocations of attestations on the given schemas whose `(revocationTime,
