@@ -10,7 +10,7 @@ Every time in a response is an integer in Unix seconds, so that all times read t
 
 ## Considered options
 
-- **RFC 3339 for event time in responses.** First chosen, and reversed on 2026-11-19 after the dashboard research, so that all times read the same way.
+- **RFC 3339 for event time in responses.** Rejected so that all times in a response read the same way.
 
 ## Consequences
 

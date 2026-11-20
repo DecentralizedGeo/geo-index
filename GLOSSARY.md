@@ -200,7 +200,7 @@ Which era of Location Protocol field names a schema uses: legacy (before the spe
 _Avoid_: tier, version (that word is for the attested `lp_version`)
 
 **Problem**:
-One way a schema departs from the spec, such as a base field that is not a `string`. A problem never blocks indexing. Only mixed-generation names stops a schema's records from being compliant; every other departure shows up in each record's own checks.
+One way a schema departs from the spec, such as a base field other than `location` that is not a `string`. A problem never blocks indexing. Only mixed-generation names stop a schema's records from being compliant; every other departure shows up in each record's own checks.
 
 **Origin**:
 How the index first learned of a schema: found on EAS Scan, or registered with the index. It never changes.
@@ -230,6 +230,6 @@ A set of records the read API serves as one layer: every record, or every record
 - A **Schema** has one UID on every chain, so its **Collection** spans chains.
 - A **Record** has at most one **Geometry**. A record that is not **location-valid** has none.
 - A **Record** that is not **location-valid** is never **compliant**.
-- Every **Record** goes through two passes. The first runs the spec's validation flow, strictly, for the **Version** the record claims, and decides **compliant**. The second judges, leniently, whether its **Location** gives a valid **Geometry** for its **Location type**, and decides **location-valid**. The second always runs, even when the first stops early at a missing base field or an unknown version.
+- Every **Record** goes through two passes. The first runs the spec's validation flow, strictly, for the **Version** the record claims, and decides **compliant**. The second judges, leniently, whether its **Location** is valid for its **Location type**, decides **location-valid**, and derives the **Geometry** where it can. The second always runs, even when the first stops early at a missing base field or an unknown version.
 - A **Schema**'s **Generation** says which field names to read; the **Version** a record claims says which rules judge it.
 - Every false **Flag** is explained by at least one **Issue**: a record that is not location-valid carries one that affects location-valid, and a location-valid record that is not compliant carries one that affects compliant.
