@@ -4,6 +4,7 @@ import Fastify, { type FastifyError, type FastifyInstance, type FastifyReply } f
 import { type ChainConfig, checkChainConfig, loadChains } from './chains.ts';
 import { createPool, migrate } from './db.ts';
 import { discoverSchemas } from './discovery.ts';
+import { syncAttestations } from './sync.ts';
 
 export interface AppOptions {
   databaseUrl: string;
@@ -113,6 +114,32 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     },
   );
 
+  app.get(
+    '/v1/record/:uid',
+    {
+      schema: {
+        params: { type: 'object', required: ['uid'], properties: { uid: { type: 'string', pattern: '^0x[0-9a-fA-F]{64}$' } } },
+        response: { 200: recordBody, 400: errorBody, 404: errorBody, 500: errorBody },
+      },
+    },
+    async (request, reply) => {
+      // UIDs are stored as EAS Scan writes them, in lowercase hex.
+      const uid = (request.params as { uid: string }).uid.toLowerCase();
+      const { rows } = await pool.query(
+        `SELECT uid, chain_id, schema_uid, type, source, attester, recipient,
+           extract(epoch FROM time)::bigint AS time, extract(epoch FROM expiration_time)::bigint AS expiration_time,
+           extract(epoch FROM revocation_time)::bigint AS revocation_time, ref_uid, revocable,
+           lp_version, srs, location_type, location, ST_AsGeoJSON(geom, 15)::json AS geometry,
+           location_valid, compliant, issues, source_srid, engine_version, rules_version
+         FROM records WHERE uid = $1`,
+        [uid],
+      );
+      if (rows.length === 0) return sendError(reply, 404, 'not_found', 'No record has this UID.');
+      const record = rows[0];
+      return { ...record, issues: record.issues.map((issue: { code: string }) => issue.code) };
+    },
+  );
+
   await app.register(async (admin) => {
     admin.addHook('onRequest', async (request, reply) => {
       if (!options.adminToken) return sendError(reply, 404, 'not_found', 'Not found.');
@@ -124,6 +151,10 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
 
     admin.post('/admin/schema/discover', { schema: { response: { 204: { type: 'null' }, ...adminResponses } } }, async (_request, reply) => {
       await discoverSchemas(pool, options.enginePath);
+      return reply.code(204).send();
+    });
+    admin.post('/admin/sync', { schema: { response: { 204: { type: 'null' }, ...adminResponses } } }, async (_request, reply) => {
+      await syncAttestations(pool, options.enginePath);
       return reply.code(204).send();
     });
   });
@@ -141,6 +172,51 @@ const errorBody = {
   required: ['code', 'message'],
   additionalProperties: false,
   properties: { code: { type: 'string' as const }, message: { type: 'string' as const } },
+};
+
+const nullable = (type: string) => ({ type: [type, 'null'] });
+
+/** One record in full (design §10.2). Times are Unix seconds, or null when unset (ADR 0008). */
+const recordBody = {
+  type: 'object' as const,
+  required: [
+    'uid', 'chain_id', 'schema_uid', 'type', 'source', 'attester', 'recipient', 'time', 'expiration_time', 'revocation_time',
+    'ref_uid', 'revocable', 'lp_version', 'srs', 'location_type', 'location', 'geometry', 'location_valid', 'compliant', 'issues',
+    'source_srid', 'engine_version', 'rules_version',
+  ],
+  additionalProperties: false,
+  properties: {
+    uid: { type: 'string' },
+    chain_id: { type: 'integer' },
+    schema_uid: { type: 'string' },
+    type: { type: 'string', enum: ['onchain', 'offchain'] },
+    source: { type: 'string', enum: ['eas_scan', 'geo_index'] },
+    attester: { type: 'string' },
+    recipient: nullable('string'),
+    time: { type: 'integer' },
+    expiration_time: nullable('integer'),
+    revocation_time: nullable('integer'),
+    ref_uid: nullable('string'),
+    revocable: { type: 'boolean' },
+    lp_version: nullable('string'),
+    srs: nullable('string'),
+    location_type: nullable('string'),
+    location: nullable('string'),
+    /** GeoJSON in CRS84, or null when the record has none. */
+    geometry: {
+      type: ['object', 'null'],
+      required: ['type', 'coordinates'],
+      additionalProperties: false,
+      properties: { type: { type: 'string' }, coordinates: { type: 'array' } },
+    },
+    location_valid: { type: 'boolean' },
+    compliant: { type: 'boolean' },
+    /** The record's issue codes; the issue lookup table gives each one's meaning. */
+    issues: { type: 'array', items: { type: 'string' } },
+    source_srid: nullable('integer'),
+    engine_version: { type: 'string' },
+    rules_version: { type: 'string' },
+  },
 };
 
 /** Whether an Authorization header carries the secret, compared in constant time. */

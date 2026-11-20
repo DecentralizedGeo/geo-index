@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { classifySchemas, type Schema } from '../../src/engine.ts';
+import { classifySchemas, processAttestations, type Schema } from '../../src/engine.ts';
 import { engineBinary } from '../support/engine.ts';
 import { recorded } from '../support/fake-eas-scan.ts';
 
@@ -48,4 +48,28 @@ test('an engine that exits without reading a large batch rejects the batch', asy
 
   // `true` exits at once without reading its stdin.
   await expect(classifySchemas('true', batch)).rejects.toThrow('engine gave no response');
+});
+
+test('the compiled engine processes the ProofMode reference fixture into a CRS84 point with both flags', async () => {
+  // An offchain attestation: its ABI data is in its signed package's sig.message.data.
+  const { attestation } = JSON.parse(recorded('base-sepolia-proofmode-offchain.json')).data;
+  const data: string = JSON.parse(attestation.data).sig.message.data;
+
+  const { results } = await processAttestations(engineBinary, [{ schema: attestation.schema.schema, data }]);
+
+  expect(results).toEqual([
+    {
+      base: {
+        lp_version: '1.0.0',
+        srs: 'urn:ogc:def:crs:EPSG::4326',
+        location_type: 'geojson',
+        location: '{"type":"Point","coordinates":[-122.084,37.421998333333335]}',
+      },
+      geometry: { type: 'Point', coordinates: [-122.084, 37.421998333333335] },
+      sourceSrid: 4326,
+      locationValid: true,
+      compliant: false,
+      issues: [{ code: 'unknown_lp_version', field: 'lp_version', detail: null }],
+    },
+  ]);
 });
