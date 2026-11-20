@@ -9,7 +9,7 @@ Query geospatial records from any blockchain network, as long as they follow the
 
 It is a Node/TypeScript server with PostGIS, and uses the [`location_protocol`](https://github.com/DecentralizedGeo/location-protocol-dart) Dart library, compiled to a native engine, for everything protocol-specific.
 
-**Status: being built.** Discovery stores indexable schemas from EAS Scan and serves them by UID; attestation sync and the read API come next. See the [design](docs/design/2026-11-17-location-index-api-design.md), the [glossary](GLOSSARY.md) and the rest of [docs/](docs/README.md).
+**Status: v1 built, in review.** The service discovers indexable schemas, syncs their attestations from EAS Scan on a schedule, judges each one with the Dart engine, and serves records through a REST API and OGC API Features. See the [design](docs/design/2026-11-17-location-index-api-design.md), the [glossary](GLOSSARY.md) and the rest of [docs/](docs/README.md).
 
 ## Development
 
