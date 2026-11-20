@@ -40,10 +40,16 @@ export async function startFakeEasScan(
   const cutOffs = new Set<string>();
   // EAS Scan has answered oversized responses cut off as invalid JSON (design §4). A recorded response
   // is read only when an attestation is to be cut off, since an arranged one may itself be cut off.
-  const cutOffWhereNeeded = (body: string) => {
+  const cutOffWhereNeeded = (body: string, sent: { variables?: { id?: string } }) => {
     if (cutOffs.size === 0) return body;
-    const { attestations } = JSON.parse(body).data as { attestations: { id: string; data?: string }[] };
-    const cut = attestations.find((attestation) => cutOffs.has(attestation.id) && attestation.data !== undefined);
+    // A page holds `attestations`; an attestation asked for alone by UID is `attestation`, carrying only its `data`.
+    const { attestations, attestation } = JSON.parse(body).data as {
+      attestations?: { id: string; data?: string }[];
+      attestation?: { data: string };
+    };
+    const cut = attestation
+      ? cutOffs.has(sent.variables?.id ?? '') ? attestation : undefined
+      : attestations?.find((listed) => cutOffs.has(listed.id) && listed.data !== undefined);
     return cut?.data === undefined ? body : body.slice(0, body.indexOf(cut.data) + cut.data.length / 2);
   };
   const server = createServer((request, response) => {
@@ -70,7 +76,7 @@ export async function startFakeEasScan(
       }
       const page = attestationPages[chainId]?.find((name) => isDeepStrictEqual(JSON.parse(recorded(`${name}.request.json`)), sent));
       if (page || sent.query === attestationPageQuery) {
-        response.writeHead(200, { 'content-type': 'application/json' }).end(page ? cutOffWhereNeeded(recorded(`${page}.json`)) : emptyAttestationPage);
+        response.writeHead(200, { 'content-type': 'application/json' }).end(page ? cutOffWhereNeeded(recorded(`${page}.json`), sent) : emptyAttestationPage);
         return;
       }
       response.writeHead(400, { 'content-type': 'application/json' }).end('{"errors":[{"message":"not a recorded request"}]}');

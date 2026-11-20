@@ -45,19 +45,23 @@ export async function reprocessRecords(pool: pg.Pool, enginePath: string): Promi
 
 /** Processes one batch of stored records and stores their results. */
 async function reprocessBatch(pool: pg.Pool, enginePath: string, info: InfoResult, batch: StoredRecord[]): Promise<void> {
-  // A record stored with unfetchable_data has no data: it is fetched again, alone (design §9.2).
-  const data: string[] = [];
-  for (const stored of batch) data.push(stored.data ?? (await fetchAttestationData(stored.eas_scan_url, stored.uid)));
+  // A record stored with unfetchable_data has no data: it is fetched again, alone, and processed if the fetch now
+  // succeeds (design §9.2). One whose fetch fails again stays as stored, and the run goes on past it.
+  const ready: (StoredRecord & { data: string })[] = [];
+  for (const stored of batch) {
+    const data = stored.data ?? (await fetchAttestationData(stored.eas_scan_url, stored.uid).catch(() => null));
+    if (data !== null) ready.push({ ...stored, data });
+  }
   const { results } = await processAttestations(
     enginePath,
-    batch.map(({ schema_string }, i) => ({ schema: schema_string, data: data[i] })),
+    ready.map(({ schema_string, data }) => ({ schema: schema_string, data })),
   );
   // A record the engine faults on keeps what is stored: a good result is never replaced by an engine_error one
   // (ADR 0003; design §10.3), and an engine_error record stays one.
-  const records = batch.flatMap((stored, i) => {
+  const records = ready.flatMap((stored, i) => {
     const result = results[i];
     if ('error' in result) return [];
-    return [{ chain_id: stored.chain_id, uid: stored.uid, data: data[i], ...result.base, ...withChainCheck(result, stored.chain_id) }];
+    return [{ chain_id: stored.chain_id, uid: stored.uid, data: stored.data, ...result.base, ...withChainCheck(result, stored.chain_id) }];
   });
   await pool.query(
     `UPDATE records r SET lp_version = n.lp_version, srs = n.srs, location_type = n.location_type, location = n.location,

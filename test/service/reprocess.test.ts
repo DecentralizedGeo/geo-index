@@ -93,29 +93,72 @@ describe('a reprocess under an engine that changes some results', () => {
   });
 });
 
+// The second attestation on Sepolia's schema 0x5894dbce…, which sync stores unfetchable when the fake cuts off its data.
+const unfetchable = '0x12dd2db111b09c4c98eadb5d55b5981b5e74275144e0d4fc60d0bb42ae6a00c7';
+// The recorded pages on that schema sync asks for when it does (sync-oversized.test.ts).
+const unfetchablePages = [
+  'sepolia-0x5894dbce-page-1',
+  'sepolia-0x5894dbce-page-1-take-15',
+  'sepolia-0x5894dbce-page-1-take-7',
+  'sepolia-0x5894dbce-page-1-take-3',
+  'sepolia-0x5894dbce-page-1-take-1',
+  'sepolia-0x5894dbce-after-first',
+  'sepolia-0x5894dbce-after-first-take-15',
+  'sepolia-0x5894dbce-after-first-take-7',
+  'sepolia-0x5894dbce-after-first-take-3',
+  'sepolia-0x5894dbce-after-first-take-1',
+  'sepolia-0x5894dbce-after-first-take-1-without-data',
+  'sepolia-0x5894dbce-after-second',
+];
+
+describe('a reprocess of an unfetchable_data record whose data still cannot be fetched', () => {
+  // The last attestation on the schema, whose UID sorts after the unfetchable one's: it is reprocessed after it.
+  const later = JSON.parse(recorded('sepolia-0x5894dbce-page-1.json'))
+    .data.attestations.map(({ id }: { id: string }) => id)
+    .sort()
+    .at(-1) as string;
+  let easScan: FakeEasScan;
+  let service: Service;
+  const before = new Map<string, Record>();
+  beforeAll(async () => {
+    // The fake cuts off its data in every response that carries it, the fetch of it alone included.
+    easScan = await startFakeEasScan(
+      { [sepolia]: recorded('sepolia-schema-page.json') },
+      { [sepolia]: [...unfetchablePages, 'sepolia-0x5894dbce-second-data'] },
+    );
+    easScan.cutOff(unfetchable);
+    const options: ServiceOptions = { adminToken: 'the-admin-secret', easScanUrl: (chain) => easScan.urlFor(chain.chain_id) };
+    service = await startService(options);
+    expect((await service.request('POST', '/admin/schema/discover', { headers: bearer })).status).toBe(204);
+    expect((await service.request('POST', '/admin/sync', { headers: bearer })).status).toBe(204);
+    for (const uid of [unfetchable, later]) before.set(uid, (await record(uid)).body as Record);
+    await service.restart({ ...options, enginePath: stubEngines.otherRulesVersion });
+  });
+  afterAll(async () => {
+    await service.close();
+    await easScan.close();
+  });
+  const record = (uid: string) => service.request('GET', '/v1/record/{uid}', { params: { uid } });
+
+  test('is left as stored, and the run goes on past it', async () => {
+    const { rulesVersion } = await engineInfo(stubEngines.otherRulesVersion);
+    await secondAfter(before.get(unfetchable)!.updated_at);
+
+    expect((await service.request('POST', '/admin/reprocess', { headers: bearer })).status).toBe(204);
+
+    expect(later > unfetchable).toBe(true);
+    expect(before.get(unfetchable)).toMatchObject({ data_hex: null, issues: [{ code: 'unfetchable_data' }] });
+    expect((await record(unfetchable)).body).toEqual(before.get(unfetchable));
+    expect((await record(later)).body).toEqual({ ...before.get(later), rules_version: rulesVersion });
+  });
+});
+
 describe('a reprocess of an unfetchable_data record whose fetch now succeeds', () => {
-  // The second attestation on Sepolia's schema 0x5894dbce…, as sync-oversized.test.ts stores it unfetchable.
-  const unfetchable = '0x12dd2db111b09c4c98eadb5d55b5981b5e74275144e0d4fc60d0bb42ae6a00c7';
   const fakes: FakeEasScan[] = [];
   let service: Service;
   let before: Record;
   beforeAll(async () => {
-    const cutting = await startFakeEasScan({ [sepolia]: recorded('sepolia-schema-page.json') }, {
-      [sepolia]: [
-        'sepolia-0x5894dbce-page-1',
-        'sepolia-0x5894dbce-page-1-take-15',
-        'sepolia-0x5894dbce-page-1-take-7',
-        'sepolia-0x5894dbce-page-1-take-3',
-        'sepolia-0x5894dbce-page-1-take-1',
-        'sepolia-0x5894dbce-after-first',
-        'sepolia-0x5894dbce-after-first-take-15',
-        'sepolia-0x5894dbce-after-first-take-7',
-        'sepolia-0x5894dbce-after-first-take-3',
-        'sepolia-0x5894dbce-after-first-take-1',
-        'sepolia-0x5894dbce-after-first-take-1-without-data',
-        'sepolia-0x5894dbce-after-second',
-      ],
-    });
+    const cutting = await startFakeEasScan({ [sepolia]: recorded('sepolia-schema-page.json') }, { [sepolia]: unfetchablePages });
     cutting.cutOff(unfetchable);
     // EAS Scan answers whole once the attestation is no longer too large for it: a second fake, which cuts nothing off.
     const whole = await startFakeEasScan({ [sepolia]: recorded('sepolia-schema-page.json') }, { [sepolia]: ['sepolia-0x5894dbce-second-data'] });
