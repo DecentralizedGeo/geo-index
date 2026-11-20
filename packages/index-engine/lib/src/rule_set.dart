@@ -165,6 +165,39 @@ const issueKinds = [
 Affects affects(String code) =>
     issueKinds.firstWhere((kind) => kind.code == code).affects;
 
+/// How the event-time reader reads an event timestamp's unit from its size
+/// (design §7.3, "Event time"): a value below a unit's bound, and not below an
+/// earlier one, is in that unit; the last has no bound. Each unit says how
+/// many of it make a second and the issue that says the value was read in it;
+/// seconds, the spec's unit, raise none.
+const eventTimestampUnits = [
+  (below: 100000000000, perSecond: 1, issue: null),
+  (
+    below: 100000000000000,
+    perSecond: 1000,
+    issue: 'event_timestamp_read_as_milliseconds',
+  ),
+  (
+    below: 100000000000000000,
+    perSecond: 1000000,
+    issue: 'event_timestamp_read_as_microseconds',
+  ),
+  (
+    below: null,
+    perSecond: 1000000000,
+    issue: 'event_timestamp_read_as_nanoseconds',
+  ),
+];
+
+/// The earliest plausible event time, 2000-01-01T00:00:00Z in Unix seconds.
+/// An event time before it is implausible and left null (design §7.3, §14).
+const eventTimeFloor = 946684800;
+
+/// How far after its attestation's own time an event time may fall, in
+/// seconds: a day, which covers every UTC offset and a clock some hours fast.
+/// A later event time is implausible and left null (design §7.3, §14).
+const eventTimeMargin = 86400;
+
 /// A spec version the rule set lists: what the compliance pass checks a record
 /// that claims it against (ADR 0009).
 class SpecVersion {

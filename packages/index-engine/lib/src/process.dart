@@ -6,12 +6,14 @@ import 'package:on_chain/on_chain.dart';
 import 'package:on_chain/solidity/address/core.dart';
 
 import 'compliance.dart';
+import 'event_time.dart';
 import 'rule_set.dart';
 import 'schema.dart';
 
-/// A `process` item: an attestation's data and its schema string. The data is
-/// ABI hex, or the signed package of an offchain attestation.
-typedef ProcessItem = ({String schemaString, String data});
+/// A `process` item: an attestation's data, its schema string and its time in
+/// Unix seconds. The data is ABI hex, or the signed package of an offchain
+/// attestation.
+typedef ProcessItem = ({String schemaString, String data, int time});
 
 /// What `process` returns about a signed package: the package exactly as
 /// received, the ABI data in its `sig.message.data`, and the chain id its
@@ -29,7 +31,7 @@ class Issue {
 
   final String code;
 
-  /// The base field it concerns, or null when it is not about one field.
+  /// The field it concerns, or null when it is not about one field.
   final String? field;
 
   /// A value specific to the record, such as an `LP_*` code, or null.
@@ -46,6 +48,8 @@ class Issue {
 class ProcessResult {
   const ProcessResult({
     required this.base,
+    required this.eventTimestamp,
+    required this.eventTime,
     required this.extras,
     required this.geometry,
     required this.sourceSrid,
@@ -57,6 +61,14 @@ class ProcessResult {
 
   /// The four base fields, under their current names, as attested.
   final Map<String, Object?> base;
+
+  /// The event timestamp as attested, a decimal string, or null when the
+  /// schema has none.
+  final String? eventTimestamp;
+
+  /// The event time derived from the event timestamp, in Unix seconds, or
+  /// null.
+  final int? eventTime;
 
   /// Every other decoded field, by the schema's own name, in JSON-safe form.
   final Map<String, Object?> extras;
@@ -75,6 +87,8 @@ class ProcessResult {
 
   Map<String, Object?> toJson() => {
     'base': base,
+    'eventTimestamp': eventTimestamp,
+    'eventTime': eventTime,
     'extras': extras,
     'geometry': geometry,
     'sourceSrid': sourceSrid,
@@ -109,6 +123,8 @@ ProcessResult processAttestation(ProcessItem item) {
         'location_type': null,
         'location': null,
       },
+      eventTimestamp: null,
+      eventTime: null,
       extras: {},
       geometry: null,
       sourceSrid: null,
@@ -126,9 +142,20 @@ ProcessResult processAttestation(ProcessItem item) {
     'location_type': values['location_type'] ?? values['locationType'],
     'location': values['location'],
   };
+  // The event timestamp is carried beside the base fields, under one name,
+  // from the first integer field the schema names as one.
+  final integerFields = {
+    for (final field in schemaFields(item.schemaString))
+      if (RegExp(r'^u?int\d*$').hasMatch(field.type)) field.name,
+  };
+  final eventTimestampName = eventTimestampNames
+      .where(integerFields.contains)
+      .firstOrNull;
+  final eventTimestamp = values[eventTimestampName] as String?;
   final extras = {
     for (final MapEntry(key: name, :value) in values.entries)
-      if (!_baseFieldNames.contains(name)) name: value,
+      if (!_baseFieldNames.contains(name) && name != eventTimestampName)
+        name: value,
   };
   final issues = <Issue>[];
 
@@ -144,8 +171,16 @@ ProcessResult processAttestation(ProcessItem item) {
   // The compliance pass.
   issues.addAll(compliancePass(schemaFields(item.schemaString), base));
 
+  final (:eventTime, issues: eventTimeIssues) = readEventTime(
+    eventTimestamp,
+    attestationTime: item.time,
+  );
+  issues.addAll(eventTimeIssues);
+
   return ProcessResult(
     base: base,
+    eventTimestamp: eventTimestamp,
+    eventTime: eventTime,
     extras: extras,
     geometry: locationValid ? jsonDecode(base['location'] as String) : null,
     sourceSrid: 4326,
@@ -182,7 +217,7 @@ const _baseFieldNames = {
 
 /// Decodes ABI data with `on_chain`'s decoder, as a tuple of the schema
 /// string's fields, into each field's value by its name, in JSON-safe form.
-Map<String, Object?> decode(ProcessItem item) {
+Map<String, Object?> decode(({String schemaString, String data}) item) {
   final fields = schemaFields(item.schemaString);
   final tuple = AbiParameter(
     name: null,

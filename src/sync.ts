@@ -97,7 +97,7 @@ async function storePage(
 ): Promise<Cursor> {
   const { results } = await processAttestations(
     enginePath,
-    page.flatMap(({ data }) => (data === null ? [] : [{ schema: schema.schema_string, data }])),
+    page.flatMap(({ data, time }) => (data === null ? [] : [{ schema: schema.schema_string, data, time }])),
   );
   const processed = results.values();
   // Node carries the engine's result to the database unchanged. An EAS Scan offchain record takes its endpoint's
@@ -121,20 +121,22 @@ async function storePage(
        SELECT * FROM jsonb_to_recordset($1::jsonb) AS p(
          id text, attester text, recipient text, "refUID" text, revocable boolean,
          "revocationTime" bigint, "expirationTime" bigint, time bigint, txid text, data text,
-         lp_version text, srs text, location_type text, location jsonb, extras jsonb,
+         lp_version text, srs text, location_type text, location jsonb, "eventTimestamp" text, "eventTime" bigint, extras jsonb,
          geometry jsonb, "sourceSrid" integer, "locationValid" boolean, compliant boolean, issues jsonb,
          "dataHex" text, "signedPackage" text)
      ),
      stored AS (
        INSERT INTO records (chain_id, uid, schema_uid, type, source, attester, recipient, time, expiration_time,
-         revocation_time, ref_uid, revocable, tx_hash, lp_version, srs, location_type, location, extras, geom,
+         revocation_time, ref_uid, revocable, tx_hash, lp_version, srs, location_type, location, event_timestamp, event_time,
+         extras, geom,
          source_srid, data_hex, signed_package, signature_status, location_valid, compliant, issues, engine_version,
          rules_version)
        -- EAS Scan gives an offchain attestation an empty txid (design §4). Its signature is not verified in v1.
        SELECT $2, id, $3, CASE WHEN txid = '' THEN 'offchain' ELSE 'onchain' END, 'eas_scan', lower(attester),
          lower(recipient), to_timestamp(time), to_timestamp(nullif("expirationTime", 0)),
          to_timestamp(nullif("revocationTime", 0)), "refUID", revocable, nullif(txid, ''), lp_version, srs,
-         location_type, location, extras, ST_SetSRID(ST_GeomFromGeoJSON(geometry), 4326), "sourceSrid",
+         location_type, location, "eventTimestamp", to_timestamp("eventTime"), extras,
+         ST_SetSRID(ST_GeomFromGeoJSON(geometry), 4326), "sourceSrid",
          -- Where the engine gave none back, the raw data is filed by type: onchain in data_hex, offchain in signed_package.
          coalesce("dataHex", CASE WHEN txid <> '' THEN data END), coalesce("signedPackage", CASE WHEN txid = '' THEN data END),
          CASE WHEN txid = '' THEN 'not_verified' END, "locationValid",
@@ -152,6 +154,8 @@ async function storePage(
 /** The result an unfetchable attestation is stored with, the same shape as an undecodable one's (design §9.2). */
 const unfetchable: ProcessResult = {
   base: { lp_version: null, srs: null, location_type: null, location: null },
+  eventTimestamp: null,
+  eventTime: null,
   extras: {},
   geometry: null,
   sourceSrid: null,

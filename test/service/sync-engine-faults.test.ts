@@ -51,6 +51,8 @@ describe('an attestation the engine faults on', () => {
     srs: null,
     location_type: null,
     location: null,
+    event_timestamp: null,
+    event_time: null,
     extras: {},
     geometry: null,
     source_srid: null,

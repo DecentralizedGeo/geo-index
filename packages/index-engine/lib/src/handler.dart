@@ -84,6 +84,7 @@ Map<String, Object?> _processItem(Map item) {
     return processAttestation((
       schemaString: item['schema'] as String,
       data: item['data'] as String,
+      time: item['time'] as int,
     )).toJson();
   } catch (e) {
     // Errors too, as in `handle`.
