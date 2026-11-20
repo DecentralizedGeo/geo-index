@@ -1,15 +1,26 @@
 [tools]
 node = "24"
 pnpm = "11"
+dart = "3.11"
 
-[tasks.dev]
-run = "pnpm exec tsx watch src/index.ts"
+[tasks."engine:build"]
+description = "Compile the engine to packages/index-engine/build/lp_engine"
+dir = "packages/index-engine"
+run = ["dart pub get", "dart compile exe bin/lp_engine.dart -o build/lp_engine"]
 
 [tasks.test]
+description = "Run both seams' Vitest suites against the compiled engine"
+depends = ["engine:build"]
 run = "pnpm exec vitest run"
 
-[tasks.lint]
-run = "pnpm exec tsc --noEmit"
+[tasks.check]
+description = "The full required gate"
+run = [
+  "pnpm exec tsc --noEmit",
+  "cd packages/index-engine && dart pub get && dart analyze --fatal-infos && dart format --output=none --set-exit-if-changed . && dart test",
+  "mise run test",
+]
 
-[tasks.build]
-run = "pnpm exec tsc"
+[tasks.start]
+description = "Start the service"
+run = "node src/main.ts"

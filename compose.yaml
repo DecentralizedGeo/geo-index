@@ -1,0 +1,18 @@
+# PostGIS for development and tests. DB_PORT sets the host port, and
+# COMPOSE_PROJECT_NAME keeps one copy per worktree, so suites in separate
+# worktrees can run at the same time.
+services:
+  db:
+    image: postgis/postgis:17-3.5
+    environment:
+      POSTGRES_USER: geo_index
+      POSTGRES_PASSWORD: geo_index
+      POSTGRES_DB: geo_index
+    ports:
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
+    healthcheck:
+      # Over TCP, so it fails while the image's init scripts run on the socket only.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U geo_index -d geo_index"]
+      interval: 1s
+      timeout: 5s
+      retries: 60

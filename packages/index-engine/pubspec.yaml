@@ -1,0 +1,13 @@
+name: index_engine
+description: geo-index's engine, compiled to lp_engine. Speaks NDJSON commands on stdio.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.11.0
+
+dev_dependencies:
+  lints: ^6.1.0
+  test: ^1.25.0
+dependencies:
+  blockchain_utils: ^6.0.0

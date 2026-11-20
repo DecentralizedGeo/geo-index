@@ -1,0 +1,111 @@
+// The seam B harness: the service with a fresh database on the compose PostGIS,
+// the real engine binary, and every response checked against the service's own
+// OpenAPI document.
+import { randomUUID } from 'node:crypto';
+import { Ajv } from 'ajv';
+import pg from 'pg';
+import { buildApp } from '../../src/app.ts';
+import { type ChainConfig, readChainConfig } from '../../src/chains.ts';
+import { engineBinary } from './engine.ts';
+
+const serverUrl = `postgres://geo_index:geo_index@127.0.0.1:${process.env.DB_PORT ?? '5432'}`;
+
+/** The real chain config file. */
+export const configuredChains = readChainConfig();
+
+export interface ServiceOptions {
+  adminToken?: string;
+  /** The engine binary; the compiled engine by default. */
+  enginePath?: string;
+  /** The chain config to start with; the real config file by default. */
+  chains?: ChainConfig[];
+  /** Replaces each synced chain's EAS Scan URL, as a fake EAS Scan server does. */
+  easScanUrl?: (chain: ChainConfig) => string;
+}
+
+export interface Response {
+  status: number;
+  body: unknown;
+}
+
+export interface Service {
+  /**
+   * Calls a route by its OpenAPI path template and checks the response against
+   * the document. `url` sends that raw URL in place of the filled template. A
+   * path the document does not list must answer 404 with the documented error body.
+   */
+  request(
+    method: 'GET' | 'POST',
+    template: string,
+    options?: { params?: Record<string, string>; headers?: Record<string, string>; url?: string },
+  ): Promise<Response>;
+  /** Stops the service and starts it again on the same database. */
+  restart(options?: ServiceOptions): Promise<void>;
+  close(): Promise<void>;
+}
+
+export async function startService(options: ServiceOptions = {}): Promise<Service> {
+  const database = `geo_index_test_${randomUUID().replaceAll('-', '')}`;
+  await runOnMaintenanceDatabase(`CREATE DATABASE ${database}`);
+
+  const build = ({ adminToken, enginePath = engineBinary, chains = configuredChains, easScanUrl }: ServiceOptions) =>
+    buildApp({
+      databaseUrl: `${serverUrl}/${database}`,
+      enginePath,
+      adminToken,
+      chains: chains.map((chain) => (easScanUrl && chain.eas_scan_url ? { ...chain, eas_scan_url: easScanUrl(chain) } : chain)),
+    });
+  let app: Awaited<ReturnType<typeof build>>;
+  try {
+    app = await build(options);
+  } catch (error) {
+    await runOnMaintenanceDatabase(`DROP DATABASE ${database} WITH (FORCE)`);
+    throw error;
+  }
+
+  const document = (await app.inject({ method: 'GET', url: '/openapi.json' })).json();
+  const ajv = new Ajv({ strict: false });
+
+  return {
+    async request(method, template, { params = {}, headers = {}, url } = {}) {
+      const response = await app.inject({
+        method,
+        url: url ?? template.replace(/\{(\w+)\}/g, (_, name: string) => encodeURIComponent(params[name] ?? '')),
+        headers,
+      });
+      const body = response.body === '' ? undefined : response.json();
+      if (!document.paths?.[template]) {
+        if (response.statusCode !== 404 || !ajv.validate(document.components.schemas.ErrorBody, body)) {
+          throw new Error(`${method} ${template}, which the OpenAPI document does not list, answered ${response.statusCode} ${response.body}`);
+        }
+        return { status: response.statusCode, body };
+      }
+      const documented = document.paths?.[template]?.[method.toLowerCase()]?.responses?.[String(response.statusCode)];
+      if (!documented) throw new Error(`${method} ${template} answered ${response.statusCode}, which its OpenAPI document does not list`);
+      const schema = documented.content?.['application/json']?.schema;
+      if (schema && !ajv.validate(schema, body)) {
+        throw new Error(`${method} ${template} ${response.statusCode} does not match its OpenAPI document: ${ajv.errorsText()}`);
+      }
+      if (!schema && body !== undefined) throw new Error(`${method} ${template} ${response.statusCode} has a body its OpenAPI document does not describe`);
+      return { status: response.statusCode, body };
+    },
+    async restart(restartOptions = {}) {
+      await app.close();
+      app = await build(restartOptions);
+    },
+    async close() {
+      await app.close();
+      await runOnMaintenanceDatabase(`DROP DATABASE ${database} WITH (FORCE)`);
+    },
+  };
+}
+
+async function runOnMaintenanceDatabase(sql: string): Promise<void> {
+  const client = new pg.Client({ connectionString: `${serverUrl}/geo_index` });
+  await client.connect();
+  try {
+    await client.query(sql);
+  } finally {
+    await client.end();
+  }
+}
