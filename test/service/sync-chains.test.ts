@@ -104,6 +104,8 @@ describe('a chain a sync run does not sync', () => {
     expect((await service.request('POST', '/admin/sync', { url: `/admin/sync?schema=${schema}`, headers: bearer })).status).toBe(204);
 
     expect(await listedChain(baseSepolia)).toEqual(failed);
+    // Sepolia, the one chain the run synced, with one schema, is marked synced.
+    expect(await listedChain(sepolia)).toMatchObject({ last_synced_at: expect.any(Number), last_sync_error: null });
   });
 
   test('is not marked synced when it has no stored schema, even with its endpoint down', async () => {
