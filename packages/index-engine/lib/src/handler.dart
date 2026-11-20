@@ -59,7 +59,7 @@ Map<String, Object?> _run(Map<String, Object?> request) {
     case 'classify-schema':
       final input = request['input'] as Map<String, Object?>;
       return classifySchema((
-        schema: input['schema'] as String,
+        schemaString: input['schema'] as String,
         resolver: input['resolver'] as String,
         revocable: input['revocable'] as bool,
       )).toJson();

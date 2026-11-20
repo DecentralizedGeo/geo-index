@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:blockchain_utils/blockchain_utils.dart';
 
 /// A schema: the three inputs that define it.
-typedef Schema = ({String schema, String resolver, bool revocable});
+typedef Schema = ({String schemaString, String resolver, bool revocable});
 
 /// What `classify-schema` returns.
 class ClassifySchemaResult {
@@ -29,7 +29,7 @@ class ClassifySchemaResult {
 
 /// Classifies a schema by its field names (ADR 0004) and computes its UID.
 ClassifySchemaResult classifySchema(Schema schema) {
-  final names = fieldNames(schema.schema);
+  final names = fieldNames(schema.schemaString);
   final indexable =
       names.contains('srs') &&
       names.contains('location') &&
@@ -56,7 +56,7 @@ Set<String> fieldNames(String schema) => {
 /// `keccak256(abi.encodePacked(schema, resolver, revocable))`.
 String schemaUid(Schema schema) {
   final packed = Uint8List.fromList([
-    ...utf8.encode(schema.schema),
+    ...utf8.encode(schema.schemaString),
     ...BytesUtils.fromHexString(schema.resolver.substring(2)),
     if (schema.revocable) 1 else 0,
   ]);
