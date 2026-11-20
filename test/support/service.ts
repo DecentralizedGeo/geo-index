@@ -30,8 +30,16 @@ export interface Response {
 }
 
 export interface Service {
-  /** Calls a route by its OpenAPI path template and checks the response against the document. */
-  request(method: 'GET' | 'POST', template: string, options?: { params?: Record<string, string>; headers?: Record<string, string> }): Promise<Response>;
+  /**
+   * Calls a route by its OpenAPI path template and checks the response against
+   * the document. `url` sends that raw URL in place of the filled template. A
+   * path the document does not list must answer 404 with the documented error body.
+   */
+  request(
+    method: 'GET' | 'POST',
+    template: string,
+    options?: { params?: Record<string, string>; headers?: Record<string, string>; url?: string },
+  ): Promise<Response>;
   /** Stops the service and starts it again on the same database. */
   restart(options?: ServiceOptions): Promise<void>;
   close(): Promise<void>;
@@ -54,10 +62,19 @@ export async function startService(options: ServiceOptions = {}): Promise<Servic
   const ajv = new Ajv({ strict: false });
 
   return {
-    async request(method, template, { params = {}, headers = {} } = {}) {
-      const url = template.replace(/\{(\w+)\}/g, (_, name: string) => encodeURIComponent(params[name] ?? ''));
-      const response = await app.inject({ method, url, headers });
+    async request(method, template, { params = {}, headers = {}, url } = {}) {
+      const response = await app.inject({
+        method,
+        url: url ?? template.replace(/\{(\w+)\}/g, (_, name: string) => encodeURIComponent(params[name] ?? '')),
+        headers,
+      });
       const body = response.body === '' ? undefined : response.json();
+      if (!document.paths?.[template]) {
+        if (response.statusCode !== 404 || !ajv.validate(document.components.schemas.ErrorBody, body)) {
+          throw new Error(`${method} ${template}, which the OpenAPI document does not list, answered ${response.statusCode} ${response.body}`);
+        }
+        return { status: response.statusCode, body };
+      }
       const documented = document.paths?.[template]?.[method.toLowerCase()]?.responses?.[String(response.statusCode)];
       if (!documented) throw new Error(`${method} ${template} answered ${response.statusCode}, which its OpenAPI document does not list`);
       const schema = documented.content?.['application/json']?.schema;

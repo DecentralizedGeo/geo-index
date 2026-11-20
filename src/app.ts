@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import swagger from '@fastify/swagger';
-import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyError, type FastifyInstance, type FastifyReply } from 'fastify';
 import { type ChainConfig, loadChains } from './chains.ts';
 import { createPool, migrate } from './db.ts';
 import { discoverSchemas } from './discovery.ts';
@@ -19,7 +19,11 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   await migrate(pool);
   await loadChains(pool, options.chains);
 
-  const app = Fastify({ logger: options.logger ?? false });
+  const app = Fastify({
+    logger: options.logger ?? false,
+    // A URL Fastify cannot route, such as a bad percent-encoding or an over-long parameter.
+    frameworkErrors: (error, _request, reply: FastifyReply) => reply.code(400).send({ code: 'bad_request', message: error.message }),
+  });
   app.addHook('onClose', () => pool.end());
   app.setErrorHandler((error: FastifyError, request, reply) => {
     if (error.statusCode !== undefined && error.statusCode < 500) {
@@ -28,7 +32,15 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     request.log.error(error);
     return reply.code(500).send({ code: 'internal_error', message: 'Internal error.' });
   });
-  await app.register(swagger, { openapi: { openapi: '3.1.0', info: { title: 'geo-index', version: '0.1.0' } } });
+  app.setNotFoundHandler((_request, reply) => reply.code(404).send({ code: 'not_found', message: 'Not found.' }));
+  await app.register(swagger, {
+    openapi: {
+      openapi: '3.1.0',
+      info: { title: 'geo-index', version: '0.1.0' },
+      // Also the body of a 404 from a path the document does not list.
+      components: { schemas: { ErrorBody: errorBody } },
+    },
+  });
   app.get('/openapi.json', { schema: { hide: true } }, async () => app.swagger());
 
   app.get(
@@ -117,11 +129,11 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
 
 /** The body of every error response. */
 const errorBody = {
-  type: 'object',
+  type: 'object' as const,
   required: ['code', 'message'],
   additionalProperties: false,
-  properties: { code: { type: 'string' }, message: { type: 'string' } },
-} as const;
+  properties: { code: { type: 'string' as const }, message: { type: 'string' as const } },
+};
 
 /** Whether an Authorization header carries the secret, compared in constant time. */
 function isBearer(header: string | undefined, secret: string): boolean {
