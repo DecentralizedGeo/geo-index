@@ -12,6 +12,7 @@ Requests and responses recorded from live EAS Scan GraphQL endpoints, replayed b
 | `sepolia-proofmode-page-1.json` | The first attestation page sync asks Sepolia for on the ProofMode schema `0xde87be8a…`, from the cursor `(0, '')`, 2026-11-20: 30 onchain attestations. |
 | `sepolia-proofmode-page-2.json` | The next page, from the cursor at page 1's last attestation, 2026-11-20: 30 more. |
 | `sepolia-proofmode-page-3.json` | The next page, from the cursor at page 2's last attestation, 2026-11-20: 30 more. |
+| `optimism-legacy-page-1.json` | The first attestation page sync asks Optimism for on the legacy schema `0xba4171c9…`, from the cursor `(0, '')`, 2026-11-20: its 4 onchain attestations, all under `EPSG:3857` over degree values, one a GeoJSON `Point` and three text pairs. |
 | `sepolia-empty-attestation-page.json` | An attestation page for a Sepolia schema with no attestations (`0x1ca39632…`), 2026-11-20. The fake answers every attestation-page request it has no recording for with it. |
 | `base-sepolia-legacy-page-1.json` | The first attestation page sync asks Base Sepolia for on the legacy schema `0xba4171c9…`, from the cursor `(0, '')`, 2026-11-20: 30 onchain attestations. |
 | `base-sepolia-legacy-page-2.json` | The next page, from the cursor at page 1's last attestation, 2026-11-20: the last 11. Its sixth and seventh (`0xcac16c56…`, `0xc0dbe93e…`) hold 384 bytes written for another schema, which do not decode. |
@@ -30,7 +31,7 @@ Requests and responses recorded from live EAS Scan GraphQL endpoints, replayed b
 | `sepolia-0x85500e80-revoked.json` | The page of one sync asks Sepolia for on the schema `0x85500e80…` (`bool gm`), which the index does not hold, from the cursor `(1681428231, '')`, 2026-11-20: the attestation `0x6d53e442…`, whose `revocationTime` is 1681428276 and `expirationTime` 0. |
 | `ink-sepolia-502.html` | The body `https://ink-sepolia.easscan.org/graphql` answered with HTTP 502, 2026-11-20 (a maintenance page). The fake answers with it, as 502, for a chain a test tells to `fail`. |
 
-Each `<name>.request.json` beside a response is the body that was sent for it. Every response file is the body exactly as received, except the arranged files below. To re-record, send the request body to the endpoint and save what comes back.
+Each `<name>.request.json` beside a response is the body that was sent for it. Every response file is the body exactly as received, except the arranged files and the built files below. To re-record, send the request body to the endpoint and save what comes back.
 
 The attestation pages, arranged ones included, were re-recorded on 2026-11-20 when sync began asking for `txid`, and each arrangement below was applied again with the same cut; apart from `txid`, each response is the same as the first recording.
 
@@ -53,15 +54,6 @@ To serve a record whose `expiration_time` or `revocation_time` is set, `test/ser
 
 To sync a signed package from an endpoint whose chain its signed domain does not name (`chain_mismatch`, ADR 0005), `test/service/offchain.test.ts` has the fake answer Sepolia's requests for the ProofMode schema `0xde87be8a…` with `base-sepolia-proofmode-page-1.json` and `base-sepolia-proofmode-page-2.json`, byte for byte: the requests are the same on both chains, and Sepolia's schema page lists that schema too. No real mismatch is known: all 26 offchain packages on indexable schemas name their endpoint's chain ([offchain-verify](../../../docs/review/offchain-verify/result.ndjson)).
 
-## BUILT
-
-Each of these is a recorded response with attestation data **built** for a case no recorded attestation gives: unlike the arranged files, it holds data no one attested. Every other field, and every other attestation, is as received. Each built row's `data` is the recorded row's ABI data decoded against the ProofMode schema string, with its `location_type` and `location` replaced, and encoded again (viem `decodeAbiParameters` / `encodeAbiParameters`). QA on 2026-11-20 found none of the 1,742 attestations in [`samples.ndjson`](../../../docs/review/rules-vs-data/samples.ndjson) (every attestation on an indexable schema) whose record Postgres refuses.
-
-| File | What it is |
-|---|---|
-| `base-sepolia-proofmode-page-1-built-refused.json` | `base-sepolia-proofmode-page-1.json` (its request is the same), with a location Postgres refuses in its 2nd to 4th attestations: `0xb36b5213…` a point with a third coordinate under `geojson-point` (`{"type":"Point","coordinates":[-74.006,40.7128,10]}`), `0xf566a32a…` a GeoJSON `Feature` under `geojson` (`{"type":"Feature","geometry":{"type":"Point","coordinates":[-74.006,40.7128]},"properties":{}}`), and `0x71049081…` a point without coordinates under `geojson` (`{"type":"Point"}`). |
-| `base-sepolia-proofmode-page-1-built-infinite.json` | `base-sepolia-proofmode-page-1.json` (its request is the same), with a location the engine fails a whole `process` batch on in its 2nd attestation, `0xb36b5213…`: a point under `geojson-point` with a coordinate of `1e400` (`{"type":"Point","coordinates":[1e400,40.7128]}`), which the engine reads as Infinity and then cannot write back as JSON, so its process exits. QA found it on 2026-11-20. |
-
 ## Single attestations, for the engine tests
 
 Each is the answer to `<name>.request.json`, which asks one endpoint for one attestation's `data`, `time` and schema string. The engine's Dart tests and the Node-side binary suite send its schema string, `data` and `time`, as received, to `process`. An offchain attestation's `data` is its signed package, whose ABI data is in `sig.message.data`. Each was re-recorded on 2026-11-20 when `process` began taking the attestation's `time`; apart from `time`, each response is the same as the first recording.
@@ -78,3 +70,27 @@ Each is the answer to `<name>.request.json`, which asks one endpoint for one att
 | `base-legacy-undecodable-short.json` | `base.easscan.org` | A legacy attestation whose data is two bytes, `0x835f`: it does not decode ([rules-vs-data](../../../docs/review/rules-vs-data/undecoded.out)). |
 | `base-sepolia-legacy-undecodable.json` | `base-sepolia.easscan.org` | A legacy attestation whose 384 bytes of data were written for another schema: it does not decode. The same attestation is on `base-sepolia-legacy-page-2.json`. |
 | `sepolia-v0.1-stray-spaces.json` | `sepolia.easscan.org` | An attestation on the 0.1 schema `0xcb0405c0…`, whose string has a space after each comma: `uint8 specVersion` 1, `EPSG:4326`, `decimalDegrees`, a text pair. Recorded 2026-11-20. |
+| `optimism-legacy-3857-point.json` | `optimism.easscan.org` | A legacy attestation under `EPSG:3857` whose GeoJSON `Point` holds degrees. It is also the first attestation of `optimism-legacy-page-1.json`. |
+| `sepolia-legacy-wgs84-geojson.json` | `sepolia.easscan.org` | A legacy attestation whose `srs` is `WGS84`, `geojson`. |
+
+A read-only search of the EAS Scan endpoints that answered on 2026-11-20 found no attestation holding true projected values, and none whose `srs` is off the supported SRS list. The engine tests build those cases by ABI-encoding their own values.
+
+## Built, not recorded
+
+These responses are not recordings and hold invented values, each labelled BUILT. No real attestation holds true projected values or an `srs` off the supported SRS list, so the user allowed a built fixture for these two Seam B cases of #10 on 2026-11-20 (recorded on #10); and for the two cases of #8 below, also on 2026-11-20 (recorded on #8). A built file's name starts with `built-`.
+
+`built-base-sepolia-0x3902cc7b-srs-page.json` is built from `base-sepolia-0x3902cc7b-page-1.json`, the recorded first page of the real 0.2 schema `string lp_version,string srs,string location_type,string location` on Base Sepolia. `test/service/srs.test.ts` has the fake answer that page's recorded request with it. It holds the page's two `point` attestations, each as recorded (`attester`, `recipient`, `refUID`, `revocable`, the times, `txid`, and in `data` the `lp_version` `0.2` and the location type `point`) except for what this table lists, which was ABI-encoded back into `data`:
+
+| Recorded attestation | Built `id` | Built `srs` (recorded: `EPSG:4326`) | Built `location` (recorded: `{"type":"Point","coordinates":[-122.4194,37.7749]}`) |
+|---|---|---|---|
+| `0x6501e02b…` | `0x00…003857` | `EPSG:3857` | `{"type":"Point","coordinates":[-13627665.27,4547675.35]}`: the same place in Web Mercator metres. |
+| `0x4d534f51…` | `0x00…002263` | `EPSG:2263` | As recorded. |
+
+Neither built `id` is an attestation UID: no attestation hashes to it and neither is on any chain. The `txid` each keeps is the transaction of the recorded attestation it was built from, not of the built one.
+
+The two BUILT pages of #8 are `base-sepolia-proofmode-page-1.json` (its request is the same) with one or more attestations' `data` built: the recorded ABI data decoded against the ProofMode schema string, its `location_type` and `location` replaced, and encoded again (viem `decodeAbiParameters` / `encodeAbiParameters`). Every other field, and every other attestation, is as recorded, `id` included.
+
+| File | What it is |
+|---|---|
+| `built-base-sepolia-proofmode-page-1-refused.json` | BUILT. A location Postgres refused, as #4's location pass handed it on, in the 2nd to 4th attestations: `0xb36b5213…` a point with a third coordinate under `geojson-point` (`{"type":"Point","coordinates":[-74.006,40.7128,10]}`), `0xf566a32a…` a GeoJSON `Feature` under `geojson` (`{"type":"Feature","geometry":{"type":"Point","coordinates":[-74.006,40.7128]},"properties":{}}`), and `0x71049081…` a point without coordinates under `geojson` (`{"type":"Point"}`). Since #10 the engine faults on the Feature and the Point without coordinates itself; Postgres still refuses the point with a Z coordinate. QA on 2026-11-20 found none of the 1,742 attestations in [`samples.ndjson`](../../../docs/review/rules-vs-data/samples.ndjson) whose record Postgres refuses. Used by `test/service/sync-refused-row.test.ts`. |
+| `built-base-sepolia-proofmode-page-1-deep.json` | BUILT. A location the engine fails a whole `process` batch on, in the 2nd attestation `0xb36b5213…`: under `geojson`, a `GeometryCollection` nested 2,500 deep around the point `[-74.006,40.7128]`. The engine reads it, then overflows its stack writing the result back as JSON, outside its per-item guard, so its process exits. QA's inputs (a coordinate of `1e400`; nesting 20,000 deep) did that before #10; since #10 the engine faults on each alone. On the engine at #10 the window is narrow: 1,500 deep is read and written back, 4,000 deep faults alone. A later engine that stops failing the batch on it turns `test/service/sync-engine-faults.test.ts` red, and the input needs replacing. |

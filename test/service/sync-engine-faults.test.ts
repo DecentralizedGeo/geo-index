@@ -160,9 +160,9 @@ describe('an engine whose info reports another rule-set version', () => {
 });
 
 describe('an attestation the engine fails a whole batch on', () => {
-  // The built page (fixtures README, "BUILT"): Base Sepolia's ProofMode page 1, whose 2nd attestation's location
-  // has a coordinate of 1e400, which the engine reads as Infinity and then cannot write back.
-  const builtPage = 'base-sepolia-proofmode-page-1-built-infinite';
+  // The built page (fixtures README, "Built, not recorded"): Base Sepolia's ProofMode page 1, whose 2nd attestation's
+  // location is a GeometryCollection nested 2,500 deep, which the engine reads but then cannot write back.
+  const builtPage = 'built-base-sepolia-proofmode-page-1-deep';
   const crashing = '0xb36b521323939c8b9b713a3795b0c857856fd5d727963ca51cbf20ada1333fe9';
   const first = '0x5159fd2069e38ccd90030130bd63d31fb7b2899444fb099ed4b4fa637c73cbb1';
   const third = '0xf566a32ae62d4ff7a8c63624e8c27102bdf248b75964f6f0c4b9cc50214477f1';

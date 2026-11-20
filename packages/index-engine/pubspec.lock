@@ -122,7 +122,7 @@ packages:
     source: hosted
     version: "4.1.0"
   geobase:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: geobase
       sha256: "3a4e2eb17a7ab452dda78fb45ee498a3ab02469ded749a5f4a9abea21fc95919"

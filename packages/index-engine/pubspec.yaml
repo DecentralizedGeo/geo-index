@@ -12,5 +12,6 @@ dev_dependencies:
   test: ^1.25.0
 dependencies:
   blockchain_utils: ^6.0.0
+  geobase: ^1.5.0
   h3_ffi: 0.8.0
   on_chain: ^8.0.0

@@ -281,6 +281,8 @@ const fixtures = [
   'base-legacy-undecodable-short.json',
   'base-sepolia-legacy-undecodable.json',
   'sepolia-v0.1-stray-spaces.json',
+  'optimism-legacy-3857-point.json',
+  'sepolia-legacy-wgs84-geojson.json',
 ];
 
 void main() {
@@ -1144,9 +1146,44 @@ void main() {
       });
     }
 
+    // An `authority:code` shorthand off the supported SRS list: the design's
+    // example, and a spelling of EPSG:4326 the list does not accept.
+    for (final srs in ['EPSG:2263', 'epsg:4326']) {
+      test('claiming 0.2.0 with the shorthand srs "$srs", which does not '
+          'resolve, carries deprecated_srs after unsupported_srs', () {
+        final result = v02Record({'srs': srs});
+
+        expect(result['issues'], [
+          {'code': 'unsupported_srs', 'field': 'srs', 'detail': null},
+          {'code': 'deprecated_srs', 'field': 'srs', 'detail': null},
+        ]);
+        expect(result['locationValid'], true);
+        expect(result['compliant'], false);
+        expectInvariants(result);
+      });
+    }
+
+    test('claiming a version the rule set does not list, with a shorthand srs '
+        'that does not resolve, carries no deprecated_srs', () {
+      final result = v02Record({'lp_version': '1.0.0', 'srs': 'EPSG:2263'});
+
+      expect(complianceIssues(result), [
+        {'code': 'unknown_lp_version', 'field': 'lp_version', 'detail': null},
+      ]);
+      expectInvariants(result);
+    });
+
+    // A URN, an HTTPS URI, an HTTP URI off the supported SRS list (any HTTP
+    // URI is an identifier), and each shorthand the list resolves: EPSG:4326,
+    // CRS84, Web Mercator and a WGS84 UTM zone.
     for (final srs in [
       'urn:ogc:def:crs:OGC:1.3:CRS84',
       'https://www.opengis.net/def/crs/EPSG/0/4326',
+      'http://www.opengis.net/def/crs/EPSG/0/2263',
+      'EPSG:4326',
+      'CRS:84',
+      'EPSG:3857',
+      'EPSG:32633',
     ]) {
       test('claiming 0.2.0 with the srs "$srs" is compliant', () {
         final result = v02Record({'srs': srs});

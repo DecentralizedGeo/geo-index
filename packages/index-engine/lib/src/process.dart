@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:blockchain_utils/blockchain_utils.dart';
+import 'package:geobase/geobase.dart';
 import 'package:on_chain/on_chain.dart';
 // The decoder's address type is not exported from the main entry point.
 import 'package:on_chain/solidity/address/core.dart';
@@ -9,6 +10,7 @@ import 'compliance.dart';
 import 'event_time.dart';
 import 'rule_set.dart';
 import 'schema.dart';
+import 'srs.dart';
 
 /// A `process` item: an attestation's data, its schema string and its time in
 /// Unix seconds. The data is ABI hex, or the signed package of an offchain
@@ -159,14 +161,28 @@ ProcessResult processAttestation(ProcessItem item) {
   };
   final issues = <Issue>[];
 
-  // The location pass. GeoJSON is longitude first whatever the `srs` says,
-  // so it is already CRS84.
-  final locationValid = geoJsonLocationTypes.contains(base['location_type']);
-  if (!locationValid) {
+  // The location pass: resolve the `srs`, read the location by its type, and
+  // place it in CRS84.
+  final system = supportedSrs[base['srs']];
+  if (system == null) issues.add(const Issue('unsupported_srs', field: 'srs'));
+  final locationType = base['location_type'];
+  Geometry? geometry;
+  if (locationType is! String ||
+      !geoJsonLocationTypes.contains(locationType.toLowerCase())) {
     issues.add(
       const Issue('unrecognised_location_type', field: 'location_type'),
     );
+  } else if (system != null) {
+    // GeoJSON is x then y whatever the `srs` says.
+    final shape = GeometryBuilder.parse(
+      base['location'] as String,
+      format: GeoJSON.geometry,
+    );
+    geometry = _toCrs84(shape, system, issues);
   }
+  final locationValid = !issues.any(
+    (issue) => affects(issue.code) == Affects.locationValid,
+  );
 
   // The compliance pass.
   issues.addAll(compliancePass(schemaFields(item.schemaString), base));
@@ -182,8 +198,10 @@ ProcessResult processAttestation(ProcessItem item) {
     eventTimestamp: eventTimestamp,
     eventTime: eventTime,
     extras: extras,
-    geometry: locationValid ? jsonDecode(base['location'] as String) : null,
-    sourceSrid: 4326,
+    geometry: geometry == null
+        ? null
+        : jsonDecode(geometry.toText(format: GeoJSON.geometry)),
+    sourceSrid: system?.srid,
     locationValid: locationValid,
     compliant:
         locationValid &&
@@ -192,6 +210,31 @@ ProcessResult processAttestation(ProcessItem item) {
     package: package,
   );
 }
+
+/// Places [shape], whose positions are x then y in [system], in CRS84. Where
+/// it cannot, it records the issue that says why and gives no geometry.
+Geometry? _toCrs84(Geometry shape, SrsSystem system, List<Issue> issues) {
+  final projected = system.projected;
+  if (projected == null) return shape;
+  final box = shape.calculateBounds()!;
+  // Degrees transform without error to a point near 0°N 0°E, so they are
+  // caught first (O3).
+  if (_within(box, degreeRange)) {
+    issues.add(const Issue('srs_contradicts_values', field: 'srs'));
+    return null;
+  }
+  if (!_within(box, projected.bounds)) {
+    issues.add(const Issue('invalid_location', field: 'location'));
+    return null;
+  }
+  return shape.project(projected.toCrs84);
+}
+
+bool _within(Box box, Bounds bounds) =>
+    bounds.minX <= box.minX &&
+    box.maxX <= bounds.maxX &&
+    bounds.minY <= box.minY &&
+    box.maxY <= bounds.maxY;
 
 /// Reads data that is a signed package, as EAS Scan returns an offchain
 /// attestation's; null for ABI hex.

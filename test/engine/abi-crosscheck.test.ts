@@ -17,6 +17,8 @@ const fixtures = [
   'base-legacy-undecodable-short.json',
   'base-sepolia-legacy-undecodable.json',
   'sepolia-v0.1-stray-spaces.json',
+  'optimism-legacy-3857-point.json',
+  'sepolia-legacy-wgs84-geojson.json',
 ];
 
 function item(name: string): { schema: string; data: `0x${string}`; time: number } {
