@@ -54,6 +54,11 @@ export interface Service {
   restart(options?: ServiceOptions): Promise<void>;
   /** Drops the service's database while the service runs, so it can no longer reach it. */
   dropDatabase(): Promise<void>;
+  /**
+   * Ends, from another connection, each database session that holds an advisory
+   * lock on the service's database, as a database restart or failover does; returns how many.
+   */
+  terminateLockSessions(): Promise<number>;
   close(): Promise<void>;
 }
 
@@ -112,6 +117,13 @@ export async function startService(options: ServiceOptions = {}): Promise<Servic
     async dropDatabase() {
       await runOnMaintenanceDatabase(`DROP DATABASE ${database} WITH (FORCE)`);
     },
+    async terminateLockSessions() {
+      const { rowCount } = await runOnMaintenanceDatabase(
+        `SELECT pg_terminate_backend(l.pid) FROM pg_locks l JOIN pg_database d ON d.oid = l.database
+         WHERE l.locktype = 'advisory' AND l.granted AND d.datname = '${database}'`,
+      );
+      return rowCount ?? 0;
+    },
     async close() {
       await app.close();
       await runOnMaintenanceDatabase(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
@@ -119,11 +131,11 @@ export async function startService(options: ServiceOptions = {}): Promise<Servic
   };
 }
 
-async function runOnMaintenanceDatabase(sql: string): Promise<void> {
+async function runOnMaintenanceDatabase(sql: string): Promise<pg.QueryResult> {
   const client = new pg.Client({ connectionString: `${serverUrl}/geo_index` });
   await client.connect();
   try {
-    await client.query(sql);
+    return await client.query(sql);
   } finally {
     await client.end();
   }

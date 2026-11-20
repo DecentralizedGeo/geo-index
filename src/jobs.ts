@@ -10,20 +10,28 @@ export type JobName = 'discover' | 'sync' | 'reprocess';
  * the job is already in progress.
  *
  * The lock is held by a session of its own, which is kept for the whole run.
+ * When the database ends that session mid-run, the lock goes with it: the run
+ * fails with the session's error once it returns, and the broken session leaves the pool.
  */
 export async function runExclusively(pool: pg.Pool, job: JobName, run: () => Promise<void>): Promise<boolean> {
   const key = `geo-index ${job}`;
   const session = await pool.connect();
+  // Unheard, an error on the held session would stop the service.
+  let lost: Error | undefined;
+  session.on('error', (error) => {
+    lost ??= error;
+  });
   try {
     const { rows } = await session.query<{ locked: boolean }>('SELECT pg_try_advisory_lock(hashtext($1)) AS locked', [key]);
     if (!rows[0].locked) return false;
     try {
       await run();
     } finally {
-      await session.query('SELECT pg_advisory_unlock(hashtext($1))', [key]);
+      if (!lost) await session.query('SELECT pg_advisory_unlock(hashtext($1))', [key]);
     }
+    if (lost) throw lost;
     return true;
   } finally {
-    session.release();
+    session.release(lost);
   }
 }

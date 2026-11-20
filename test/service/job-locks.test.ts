@@ -231,3 +231,30 @@ describe('two concurrent reprocess triggers', () => {
     expect(second.body).toMatchObject({ code: 'run_in_progress' });
   });
 });
+
+describe('a run whose lock session the database ends', () => {
+  let easScan: FakeEasScan;
+  let service: Service;
+  beforeAll(async () => {
+    easScan = await startFakeEasScan({ [sepolia]: recorded('sepolia-schema-page.json') }, { [sepolia]: [proofModePage] });
+    service = await startService({ adminToken: 'the-admin-secret', easScanUrl: (chain) => easScan.urlFor(chain.chain_id) });
+    expect((await service.request('POST', '/admin/schema/discover', { headers: bearer })).status).toBe(204);
+  });
+  afterAll(async () => {
+    await service.close();
+    await easScan.close();
+  });
+
+  test('fails, and leaves the service up and the job free for its next run', async () => {
+    const sync = () => service.request('POST', '/admin/sync', { headers: bearer });
+
+    const { first } = await duringHeldRun(easScan, sync, async () => {
+      expect(await service.terminateLockSessions()).toBe(1);
+      return { status: 0, body: undefined };
+    });
+
+    expect(first.status).toBe(500);
+    expect((await sync()).status).toBe(204);
+    expect(await recordCount(service)).toBe(proofModeCount);
+  });
+});
