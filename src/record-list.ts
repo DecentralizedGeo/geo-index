@@ -80,7 +80,7 @@ const parseInstant = (value: string) =>
  * RFC 3339 instant, or a range `start/end` that holds both ends, either end
  * `..` to leave it open. Undefined for a value that is neither.
  */
-export function parseInterval(value: string): Interval | undefined {
+function parseInterval(value: string): Interval | undefined {
   const parts = value.split('/');
   if (parts.length > 2) return undefined;
   const [startText, endText = startText] = parts;
@@ -134,7 +134,7 @@ export interface ListPage {
 const encodeCursor = ({ time, uid, chain_id }: OrderKey) => Buffer.from(`${time}_${uid}_${chain_id}`).toString('base64url');
 
 /** The order key a cursor holds, or undefined for a cursor that no `next` link gave. */
-export function decodeCursor(cursor: string): OrderKey | undefined {
+function decodeCursor(cursor: string): OrderKey | undefined {
   const match = /^(\d{1,12})_(0x[0-9a-f]{64})_(\d{1,15})$/.exec(Buffer.from(cursor, 'base64url').toString());
   return match ? { time: Number(match[1]), uid: match[2], chain_id: Number(match[3]) } : undefined;
 }
@@ -209,4 +209,30 @@ export async function listRecords(pool: pg.Pool, query: ListQuery): Promise<List
   if (rows.length <= query.limit) return { features };
   const last = features.at(-1)!.properties;
   return { features, next: encodeCursor(changes ? { ...last, time: last.updated_at } : last) };
+}
+
+/** A list query's parameters, as the route schema reads them. */
+export type ListParameters = {
+  limit: number;
+  cursor?: string;
+  bbox?: string;
+  datetime?: string;
+  event_time?: string;
+  updated_since?: number;
+} & ListQuery['filters'];
+
+/** Reads a list query's parameters into the query layer's form, or gives the message of the 400 for a value it refuses. */
+export function readListQuery({ limit, cursor, bbox, datetime, event_time, updated_since, ...filters }: ListParameters): ListQuery | string {
+  const after = cursor === undefined ? undefined : decodeCursor(cursor);
+  if (cursor !== undefined && after === undefined) return 'This cursor is not one a next link gave.';
+  const intervals: Pick<ListQuery, IntervalFilter> = {};
+  for (const [name, value] of Object.entries({ datetime, event_time }) as [IntervalFilter, string | undefined][]) {
+    if (value === undefined) continue;
+    intervals[name] = parseInterval(value);
+    if (intervals[name] === undefined) return `${name} is not an RFC 3339 instant or range.`;
+  }
+  const box = bbox?.split(',').map(Number);
+  // A box of six numbers holds heights, which no geometry has: its horizontal box is the first two and the fourth and fifth.
+  const horizontal = box?.length === 6 ? [box[0], box[1], box[3], box[4]] : box;
+  return { filters, bbox: horizontal as Bbox | undefined, ...intervals, updated_since, limit, after };
 }
