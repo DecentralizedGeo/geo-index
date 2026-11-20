@@ -70,13 +70,25 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
                 type: 'array',
                 items: {
                   type: 'object',
-                  required: ['chain_id', 'name', 'testnet', 'synced'],
+                  required: [
+                    'chain_id', 'name', 'testnet', 'eas_address', 'schema_registry_address', 'eas_scan_url', 'explorer_url',
+                    'synced', 'last_synced_at', 'last_sync_error',
+                  ],
                   additionalProperties: false,
                   properties: {
                     chain_id: { type: 'integer' },
                     name: { type: 'string' },
                     testnet: { type: 'boolean' },
+                    eas_address: { type: 'string' },
+                    schema_registry_address: { type: 'string' },
+                    /** Null for a chain with no EAS Scan endpoint, which is not synced. */
+                    eas_scan_url: nullable('string'),
+                    explorer_url: { type: 'string' },
                     synced: { type: 'boolean' },
+                    /** When a sync run last finished this chain without error, in Unix seconds; null if never. */
+                    last_synced_at: nullable('integer'),
+                    /** The error of the last sync run that failed on this chain; null once a run succeeds. */
+                    last_sync_error: nullable('string'),
                   },
                 },
               },
@@ -87,7 +99,12 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       },
     },
     async () => {
-      const { rows } = await pool.query('SELECT chain_id, name, testnet, synced FROM chains ORDER BY chain_id');
+      const { rows } = await pool.query(
+        `SELECT chain_id, name, testnet, eas_address, schema_registry_address, eas_scan_url, explorer_url, synced,
+           -- float8, which pg reads as a number: the serializer does not coerce a bigint's string to a nullable integer.
+           extract(epoch FROM last_synced_at)::bigint::float8 AS last_synced_at, last_sync_error
+         FROM chains ORDER BY chain_id`,
+      );
       return { chains: rows };
     },
   );
@@ -170,10 +187,25 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       await discoverSchemas(pool, options.enginePath);
       return reply.code(204).send();
     });
-    admin.post('/admin/sync', { schema: { response: { 204: { type: 'null' }, ...adminResponses } } }, async (_request, reply) => {
-      await syncAttestations(pool, options.enginePath);
-      return reply.code(204).send();
-    });
+    admin.post(
+      '/admin/sync',
+      {
+        schema: {
+          // Each one narrows the run; with neither, it covers every synced chain and stored schema.
+          querystring: {
+            type: 'object',
+            properties: { chain: { type: 'integer' }, schema: { type: 'string' } },
+          },
+          response: { 204: { type: 'null' }, 400: errorBody, ...adminResponses },
+        },
+      },
+      async (request, reply) => {
+        const { chain, schema } = request.query as { chain?: number; schema?: string };
+        // Schema UIDs are stored as the engine writes them, in lowercase hex.
+        await syncAttestations(pool, options.enginePath, { chain, schema: schema?.toLowerCase() });
+        return reply.code(204).send();
+      },
+    );
   });
   return app;
 }
