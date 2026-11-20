@@ -6,6 +6,7 @@ import 'package:on_chain/on_chain.dart';
 // The decoder's address type is not exported from the main entry point.
 import 'package:on_chain/solidity/address/core.dart';
 
+import 'cells.dart';
 import 'compliance.dart';
 import 'event_time.dart';
 import 'location.dart';
@@ -186,6 +187,15 @@ ProcessResult processAttestation(ProcessItem item) {
       latitudeFirst: system?.latitudeFirst ?? true,
     );
     geometry = _place(shape, base['srs'], system, issues);
+  } else if (type == h3LocationType || type == geohashLocationType) {
+    // A cell is on the WGS84 globe whatever the `srs` says.
+    final read = type == h3LocationType
+        ? readH3(base['location'])
+        : readGeohash(base['location']);
+    if (read == null) {
+      issues.add(const Issue('invalid_location', field: 'location'));
+    }
+    geometry = read?.cell;
   } else {
     issues.add(
       const Issue('unrecognised_location_type', field: 'location_type'),

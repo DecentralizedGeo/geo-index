@@ -25,7 +25,7 @@ Run the full required gate (type-check, Dart analysis, formatting and tests, bot
 mise run check
 ```
 
-`mise run test` compiles the engine to `packages/index-engine/build/lp_engine`, with the H3 C library (`mise run engine:h3`, fetched from `uber/h3` and built with CMake) beside it as `libh3.so`, and runs the Vitest suites: `engine` runs the compiled binary, and `service` drives the HTTP routes against PostGIS, which it starts with `docker compose up --wait` and leaves running (`docker compose down` stops it). To run suites in several worktrees at once, give each its own `DB_PORT` (the database's host port, default 5432) and `COMPOSE_PROJECT_NAME`.
+`mise run test` compiles the engine to `packages/index-engine/build/lp_engine`, with the H3 C library (`mise run engine:h3`, fetched from `uber/h3` and built with CMake) beside it as `libh3.so`, and runs the Vitest suites: `engine` runs the compiled binary, and `service` drives the HTTP routes against PostGIS, which it starts with `docker compose up --wait` and leaves running (`docker compose down` stops it). The engine's Dart tests load that `libh3.so` from the build folder, so `dart test` needs `mise run engine:h3` first; `mise run check` runs it. To run suites in several worktrees at once, give each its own `DB_PORT` (the database's host port, default 5432) and `COMPOSE_PROJECT_NAME`.
 
 Start the service against the compose database:
 

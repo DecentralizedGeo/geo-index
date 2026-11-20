@@ -289,6 +289,8 @@ const fixtures = [
 ];
 
 void main() {
+  setUpAll(() => loadH3('build/libh3.so'));
+
   group('process', () {
     test('both invariants hold on every fixture', () {
       for (final name in fixtures) {
