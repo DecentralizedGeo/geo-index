@@ -402,6 +402,12 @@ void main() {
           'detail': null,
         },
         {'code': 'unknown_lp_version', 'field': 'lp_version', 'detail': null},
+        // GeoJSON text is in no listed version's registry.
+        {
+          'code': 'location_type_not_in_registry',
+          'field': 'location_type',
+          'detail': null,
+        },
       ]);
     });
 
@@ -748,6 +754,11 @@ void main() {
             'detail': null,
           },
           {'code': 'unknown_lp_version', 'field': 'lp_version', 'detail': null},
+          {
+            'code': 'location_type_not_in_registry',
+            'field': 'location_type',
+            'detail': null,
+          },
         ]);
         expectInvariants(result);
       });
@@ -1434,6 +1445,196 @@ void main() {
       expectInvariants(result);
     });
   });
+  // No real 0.1 attestation types its version `string` (all 22 hold a `uint8`
+  // version of 1), so none is compliant and none is recorded with these
+  // values. Each input is built: the values named in the case, ABI-encoded
+  // onto the 0.1 EAS appendix's schema string with `specVersion` typed
+  // `string`, as V1 requires. None is a recorded attestation.
+  group('the 0.1 rule set on a built record', () {
+    const v01Schema =
+        'string srs,string locationType,string location,string specVersion';
+    const v01Values = {
+      'srs': 'EPSG:4326',
+      'locationType': 'geojson-point',
+      'location': '{"type":"Point","coordinates":[-122.4194,37.7749]}',
+      'specVersion': '0.1',
+    };
+
+    /// A record on the 0.1 schema with the compliant values, but for
+    /// [changes].
+    Map<String, Object?> v01Record(Map<String, Object?> changes) => process({
+      'schema': v01Schema,
+      'time': compliantTime,
+      'data': encodeFields(v01Schema, {...v01Values, ...changes}),
+    });
+
+    for (final version in ['0.1', '0.1.0']) {
+      test('a record claiming $version, attested correctly, is compliant', () {
+        final result = v01Record({'specVersion': version});
+
+        expect(result['base'], {
+          'lp_version': version,
+          'srs': 'EPSG:4326',
+          'location_type': 'geojson-point',
+          'location': '{"type":"Point","coordinates":[-122.4194,37.7749]}',
+        });
+        expect(result['extras'], isEmpty);
+        expect(complianceIssues(result), isEmpty);
+        expect(result['compliant'], true);
+        expectInvariants(result);
+      });
+    }
+
+    test('claiming 0.1 with a shorthand srs that does not resolve is '
+        'compliant, with no geometry', () {
+      final result = v01Record({'srs': 'EPSG:2263'});
+
+      expect(result['issues'], [
+        {'code': 'unsupported_srs', 'field': 'srs', 'detail': null},
+      ]);
+      expect(result['geometry'], isNull);
+      expect(result['compliant'], true);
+      expectInvariants(result);
+    });
+
+    // The 0.1 Location types page writes a coordinate-decimal location as a
+    // text pair (V5): its example, and the same pair latitude first.
+    for (final (type, location) in [
+      ('coordinate-decimal+lon-lat', '-103.771556, 44.967243'),
+      ('coordinate-decimal+lat-lon', '44.967243, -103.771556'),
+    ]) {
+      test('claiming 0.1 with a $type text pair carries no compliance '
+          'issue', () {
+        final result = v01Record({'locationType': type, 'location': location});
+
+        expect(complianceIssues(result), isEmpty);
+        expectInvariants(result);
+      });
+    }
+  });
+
+  // A record with no version field, or one the rule set does not list, has its
+  // other base-field values checked against every listed version, with an
+  // issue only where all of them reject the value (ADR 0010). Real legacy
+  // records hold `gps` but none holds an off-list shorthand, so each input is
+  // built: the values named in the case, ABI-encoded onto the legacy schema
+  // `0xba4171c9…` or the 0.2 schema. None is a recorded attestation.
+  group('the every-listed-version rule on a built record', () {
+    /// A record on the legacy schema with the values of the recorded legacy
+    /// attestation `sepolia-legacy-geojson.json`, but for [changes].
+    Map<String, Object?> legacyRecord(Map<String, Object?> changes) => process({
+      'schema': legacySchema,
+      'time': compliantTime,
+      'data': encodeFields(legacySchema, {
+        'srs': 'EPSG:4326',
+        'locationType': 'geojson',
+        'location': '{"type":"Point","coordinates":[-0.1278,51.5074]}',
+        ...changes,
+      }),
+    });
+
+    test('a legacy record with the srs gps carries srs_not_an_identifier '
+        'beside missing_base_field', () {
+      final result = legacyRecord({'srs': 'gps'});
+
+      expect(complianceIssues(result), [
+        {'code': 'missing_base_field', 'field': 'lp_version', 'detail': null},
+        {'code': 'srs_not_an_identifier', 'field': 'srs', 'detail': null},
+      ]);
+      expect(result['locationValid'], true);
+      expect(result['geometry'], isNotNull);
+      expectInvariants(result);
+    });
+
+    test('a legacy record with the shorthand srs EPSG:2263, which 0.1 accepts, '
+        'carries no srs issue', () {
+      final result = legacyRecord({'srs': 'EPSG:2263'});
+
+      expect(complianceIssues(result), [
+        {'code': 'missing_base_field', 'field': 'lp_version', 'detail': null},
+      ]);
+      expectInvariants(result);
+    });
+
+    test('a legacy record with two faulty values carries every later issue '
+        'beside missing_base_field', () {
+      // `GeoJSON` is a spelling real legacy records use.
+      final result = legacyRecord({'srs': 'gps', 'locationType': 'GeoJSON'});
+
+      expect(complianceIssues(result), [
+        {'code': 'missing_base_field', 'field': 'lp_version', 'detail': null},
+        {'code': 'srs_not_an_identifier', 'field': 'srs', 'detail': null},
+        {
+          'code': 'location_type_not_in_registry',
+          'field': 'location_type',
+          'detail': null,
+        },
+      ]);
+      expectInvariants(result);
+    });
+
+    /// A record on the 0.2 schema claiming `1.0.0`, as ProofMode records do,
+    /// with the compliant values but for [changes].
+    Map<String, Object?> unlistedRecord(Map<String, Object?> changes) =>
+        process({
+          'schema': v02Schema,
+          'time': compliantTime,
+          'data': encodeFields(v02Schema, {
+            ...compliantValues,
+            'lp_version': '1.0.0',
+            ...changes,
+          }),
+        });
+
+    test('a record claiming 1.0.0 with two faulty values carries every later '
+        'issue beside unknown_lp_version', () {
+      final result = unlistedRecord({'srs': 'gps', 'location_type': 'GeoJSON'});
+
+      expect(complianceIssues(result), [
+        {'code': 'unknown_lp_version', 'field': 'lp_version', 'detail': null},
+        {'code': 'srs_not_an_identifier', 'field': 'srs', 'detail': null},
+        {
+          'code': 'location_type_not_in_registry',
+          'field': 'location_type',
+          'detail': null,
+        },
+      ]);
+      expectInvariants(result);
+    });
+
+    test('a record claiming 1.0.0 with a coordinate-decimal+lon-lat text pair, '
+        'which 0.1 accepts, carries no location_not_json_text', () {
+      final result = unlistedRecord({
+        'location_type': 'coordinate-decimal+lon-lat',
+        'location': '-103.771556, 44.967243',
+      });
+
+      expect(complianceIssues(result), [
+        {'code': 'unknown_lp_version', 'field': 'lp_version', 'detail': null},
+      ]);
+      expectInvariants(result);
+    });
+
+    test('a real 0.1 record has its uint8 version read, which no listed '
+        'version accepts, and its other values checked against every listed '
+        'version', () {
+      // `uint8 specVersion` 1, `EPSG:4326`, `decimalDegrees`.
+      final result = process(recordedItem('sepolia-v0.1-stray-spaces.json'));
+
+      expect(result['base'], containsPair('lp_version', '1'));
+      expect(result['extras'], isNot(contains('specVersion')));
+      expect(complianceIssues(result), [
+        {'code': 'unknown_lp_version', 'field': 'lp_version', 'detail': null},
+        {
+          'code': 'location_type_not_in_registry',
+          'field': 'location_type',
+          'detail': null,
+        },
+      ]);
+      expectInvariants(result);
+    });
+  });
+
   // Postgres cannot store U+0000 in text or JSON, and no real attestation on an
   // indexable schema is known to hold one, so each input is built here: the
   // recorded compliant 0.2.0 values ABI-encoded onto a real schema string with

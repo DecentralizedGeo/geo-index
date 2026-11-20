@@ -8,11 +8,7 @@ const schemaPageQuery =
   'query { schemata(where: { AND: [{ schema: { contains: "srs" } }, { schema: { contains: "location" } }] }, take: 300) { schema resolver revocable } }';
 
 export async function fetchSchemaPage(easScanUrl: string): Promise<Schema[]> {
-  const response = await fetch(`${easScanUrl}/graphql`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ query: schemaPageQuery }),
-  });
+  const response = await postWithRetry(easScanUrl, JSON.stringify({ query: schemaPageQuery }));
   const body = (await response.json()) as { data: { schemata: Schema[] } };
   return body.data.schemata;
 }
@@ -81,6 +77,30 @@ export async function fetchAttestationData(easScanUrl: string, uid: string): Pro
   const response = await postWithRetry(easScanUrl, JSON.stringify({ query: attestationDataQuery, variables: { id: uid } }));
   const body = (await response.json()) as { data: { attestation: { data: string } } };
   return body.data.attestation.data;
+}
+
+/** A revoked attestation as the revocation sweep reads it: its UID and when it was revoked, in Unix seconds. */
+export interface Revocation {
+  id: string;
+  revocationTime: number;
+}
+
+/** How many revocations a page holds, as many as an attestation page; a shorter page is the last. */
+export const revocationPageSize = 30;
+
+const revocationPageQuery = `query($schemaIds: [String!], $time: Int!, $id: String!) { attestations(where: { schemaId: { in: $schemaIds }, OR: [{ revocationTime: { gt: $time } }, { revocationTime: { equals: $time }, id: { gt: $id } }] }, orderBy: [{ revocationTime: asc }, { id: asc }], take: ${revocationPageSize}) { id revocationTime } }`;
+
+/**
+ * The revocations of attestations on the given schemas whose `(revocationTime,
+ * id)` pair is strictly after the cursor, in that order, one page (design §9.2).
+ */
+export async function fetchRevocationPage(easScanUrl: string, schemaUids: string[], cursor: Cursor): Promise<Revocation[]> {
+  const response = await postWithRetry(
+    easScanUrl,
+    JSON.stringify({ query: revocationPageQuery, variables: { schemaIds: schemaUids, time: cursor.time, id: cursor.id } }),
+  );
+  const body = (await response.json()) as { data: { attestations: Revocation[] } };
+  return body.data.attestations;
 }
 
 /** How many times a request is tried before its chain is given up on for the run. */

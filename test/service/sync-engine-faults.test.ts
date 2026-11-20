@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { engineInfo } from '../../src/engine.ts';
-import { engineBinary, markedAttestations, stubEngines } from '../support/engine.ts';
+import { engineBinary, markedAttestations, setApartAttestation, stubEngines } from '../support/engine.ts';
 import { type FakeEasScan, recorded, startFakeEasScan } from '../support/fake-eas-scan.ts';
 import { type Service, startService } from '../support/service.ts';
 
@@ -156,5 +156,53 @@ describe('an engine whose info reports another rule-set version', () => {
 
     expect(stub.rulesVersion).not.toBe(compiled.rulesVersion);
     expect(response.body).toMatchObject({ rules_version: stub.rulesVersion, engine_version: compiled.engineVersion });
+  });
+});
+
+describe('an attestation the engine fails a whole batch on', () => {
+  // The second attestation on Base Sepolia's recorded ProofMode page 1: the stub engine exits without answering a
+  // batch that holds it. No location is known that the compiled engine fails a whole batch on.
+  const crashing = setApartAttestation.uid;
+  const first = '0x5159fd2069e38ccd90030130bd63d31fb7b2899444fb099ed4b4fa637c73cbb1';
+  const third = '0xf566a32ae62d4ff7a8c63624e8c27102bdf248b75964f6f0c4b9cc50214477f1';
+  let easScan: FakeEasScan;
+  let service: Service;
+  beforeAll(async () => {
+    easScan = await startFakeEasScan({ [baseSepolia]: recorded('base-sepolia-schema-page.json') }, { [baseSepolia]: [setApartAttestation.page] });
+    service = await startService({
+      adminToken: 'the-admin-secret',
+      enginePath: stubEngines.failingBatch,
+      easScanUrl: (chain) => easScan.urlFor(chain.chain_id),
+    });
+    expect((await service.request('POST', '/admin/schema/discover', { headers: bearer })).status).toBe(204);
+    expect((await service.request('POST', '/admin/sync', { headers: bearer })).status).toBe(204);
+  });
+  afterAll(async () => {
+    await service.close();
+    await easScan.close();
+  });
+  const record = (uid: string) => service.request('GET', '/v1/record/{uid}', { params: { uid } });
+
+  test('is stored, after the batch is tried again and then sent item by item, as an engine_error record with no detail', async () => {
+    const recordedData = JSON.parse(recorded(`${setApartAttestation.page}.json`)).data.attestations.find(
+      (attestation: { id: string }) => attestation.id === crashing,
+    ).data;
+
+    const response = await record(crashing);
+
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({
+      location_type: null,
+      geometry: null,
+      location_valid: false,
+      compliant: false,
+      issues: [{ code: 'engine_error', field: null, detail: null }],
+      data_hex: recordedData,
+    });
+  });
+
+  test('does not stop its neighbours from being stored normally', async () => {
+    expect((await record(first)).body).toMatchObject({ location_type: 'geojson', location_valid: true });
+    expect((await record(third)).body).toMatchObject({ location_type: 'geojson-point', location_valid: true });
   });
 });

@@ -29,3 +29,17 @@ test.each([
     }),
   ]);
 });
+
+// QA's input of 2026-11-20: the engine at #10 read this location, then overflowed its stack writing the result back,
+// outside its per-item guard, so a whole batch failed on it. A GeometryCollection is not a kind the index maps.
+test('the compiled engine finds a GeometryCollection nested 2,500 deep not location-valid, and answers its batch', async () => {
+  const nested = `${'{"type":"GeometryCollection","geometries":['.repeat(2500)}{"type":"Point","coordinates":[-74.006,40.7128]}${']}'.repeat(2500)}`;
+  const item = (location: string) => ({ schema, data: encodeAbiParameters(parseAbiParameters(schema), ['0.2.0', crs84, 'geojson', location]), time });
+
+  const { results } = await processAttestations(engineBinary, [item(nested), item('{"type":"Point","coordinates":[-74.006,40.7128]}')]);
+
+  expect(results).toEqual([
+    expect.objectContaining({ geometry: null, locationValid: false, issues: [{ code: 'invalid_location', field: 'location', detail: null }] }),
+    expect.objectContaining({ geometry: { type: 'Point', coordinates: [-74.006, 40.7128] }, locationValid: true, issues: [] }),
+  ]);
+});

@@ -1,6 +1,7 @@
 import type pg from 'pg';
 import { type Attestation, type Cursor, fetchAttestationPage } from './eas-scan.ts';
-import { engineInfo, type InfoResult, type ProcessError, type ProcessResult, processAttestations } from './engine.ts';
+import { engineInfo, type InfoResult, type ProcessResult, processAttestations } from './engine.ts';
+import { sweepRevocations } from './revocations.ts';
 
 /** Which part of the index a sync run covers: every synced chain and stored schema, or only those named. */
 export interface SyncScope {
@@ -32,6 +33,7 @@ export async function syncAttestations(pool: pg.Pool, enginePath: string, scope:
   for (const chain of chains) {
     try {
       if (!(await syncChain(pool, enginePath, info, chain, scope.schema ?? null))) continue;
+      await sweepRevocations(pool, chain);
       await pool.query('UPDATE chains SET last_synced_at = now(), last_sync_error = NULL WHERE chain_id = $1', [chain.chain_id]);
     } catch (error) {
       await recordSyncError(pool, chain.chain_id, error);
@@ -58,11 +60,17 @@ export async function infoBeforeRun(
   }
 }
 
-async function recordSyncError(pool: pg.Pool, chainId: string, error: unknown): Promise<void> {
+/** Records a chain's error as its last sync error, which `GET /v1/chain/list` shows. */
+export async function recordSyncError(pool: pg.Pool, chainId: string, error: unknown): Promise<void> {
   await pool.query('UPDATE chains SET last_sync_error = $2 WHERE chain_id = $1', [chainId, (error as Error).message]);
 }
 
-/** Syncs every stored schema on one chain, or only the given one; returns whether the chain had any to sync. */
+/**
+ * Syncs every stored indexable schema on one chain, or only the given one;
+ * returns whether the chain had any stored schema in scope, indexable or not,
+ * since the revocation sweep still covers a schema a later rule set no longer
+ * finds indexable (ADR 0004).
+ */
 async function syncChain(
   pool: pg.Pool,
   enginePath: string,
@@ -74,10 +82,11 @@ async function syncChain(
     chain_id: string;
     uid: string;
     schema_string: string;
+    indexable: boolean;
     cursor_time: string | null;
     cursor_id: string | null;
   }>(
-    `SELECT sc.chain_id, s.uid, s.schema_string,
+    `SELECT sc.chain_id, s.uid, s.schema_string, s.indexable,
        extract(epoch FROM st.cursor_time)::bigint AS cursor_time, st.cursor_id
      FROM schema_chains sc
      JOIN schemas s ON s.uid = sc.uid
@@ -87,6 +96,7 @@ async function syncChain(
     [chain.chain_id, schemaUid],
   );
   for (const schema of schemas) {
+    if (!schema.indexable) continue;
     let cursor: Cursor = { time: Number(schema.cursor_time ?? 0), id: schema.cursor_id ?? '' };
     for (;;) {
       const { attestations, size } = await fetchAttestationPage(chain.eas_scan_url, schema.uid, cursor);
@@ -100,7 +110,10 @@ async function syncChain(
 
 /**
  * Processes one page and stores its records, under the run's engine and rule-set
- * versions, and the cursor after it; returns that cursor.
+ * versions, and the cursor after it; returns that cursor. When Postgres refuses
+ * the page, each record is stored alone with the cursor at it, and one it
+ * refuses is stored as an `engine_error` record in its place, so that one
+ * attestation cannot block its schema.
  */
 async function storePage(
   pool: pg.Pool,
@@ -119,10 +132,32 @@ async function storePage(
   // could not return the data of goes to no engine: Node stores it with unfetchable_data (design §9.2).
   const records = page.map((attestation) => {
     const result = attestation.data === null ? unfetchable : processed.next().value!;
-    if ('error' in result) return { ...attestation, ...engineErrorRecord(result) };
+    if ('error' in result) return { ...attestation, ...engineErrorRecord(result.error.code) };
     return { ...attestation, ...result.base, ...withChainCheck(result, schema.chain_id) };
   });
   const last = page[page.length - 1];
+  try {
+    await storeRecords(pool, info, schema, records, last);
+  } catch {
+    for (const [i, record] of records.entries()) {
+      try {
+        await storeRecords(pool, info, schema, [record], page[i]);
+      } catch {
+        await storeRecords(pool, info, schema, [{ ...page[i], ...engineErrorRecord(null) }], page[i]);
+      }
+    }
+  }
+  return { time: last.timeCreated, id: last.id };
+}
+
+/** Stores records, and the cursor at the given attestation, in one statement. */
+async function storeRecords(
+  pool: pg.Pool,
+  info: InfoResult,
+  schema: { chain_id: string; uid: string },
+  records: object[],
+  cursorAt: Attestation,
+): Promise<void> {
   await pool.query(
     `WITH page AS (
        SELECT * FROM jsonb_to_recordset($1::jsonb) AS p(
@@ -153,9 +188,8 @@ async function storePage(
      )
      INSERT INTO sync_state (chain_id, schema_uid, cursor_time, cursor_id) VALUES ($2, $3, to_timestamp($6), $7)
      ON CONFLICT (chain_id, schema_uid) DO UPDATE SET cursor_time = excluded.cursor_time, cursor_id = excluded.cursor_id`,
-    [JSON.stringify(records), schema.chain_id, schema.uid, info.engineVersion, info.rulesVersion, last.timeCreated, last.id],
+    [JSON.stringify(records), schema.chain_id, schema.uid, info.engineVersion, info.rulesVersion, cursorAt.timeCreated, cursorAt.id],
   );
-  return { time: last.timeCreated, id: last.id };
 }
 
 /**
@@ -183,14 +217,15 @@ const unfetchable: ProcessResult = {
 
 /**
  * What is stored for an attestation the engine faulted on (ADR 0003; design
- * §7.1): no base fields, extras or geometry, both flags false, and one
- * `engine_error` issue whose detail is the engine's error code.
+ * §7.1), or whose record Postgres refused: no base fields, extras or geometry,
+ * both flags false, and one `engine_error` issue whose detail is the engine's
+ * error code, null when there is none.
  */
-function engineErrorRecord(fault: ProcessError) {
+function engineErrorRecord(code: string | null) {
   return {
     extras: {},
     locationValid: false,
     compliant: false,
-    issues: [{ code: 'engine_error', field: null, detail: fault.error.code }],
+    issues: [{ code: 'engine_error', field: null, detail: code }],
   };
 }

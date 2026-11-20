@@ -290,9 +290,12 @@ void main() {
       expect(result['geometry'], point);
       expect(result['locationValid'], true);
       expect(result['compliant'], false);
+      // A legacy record: no version field, and a location type no listed
+      // version's registry has.
       expect(result['issues'], [
         issue('location_wrapped_in_feature', 'location'),
         issue('missing_base_field', 'lp_version'),
+        issue('location_type_not_in_registry', 'location_type'),
       ]);
       expectInvariants(result);
     });
@@ -751,7 +754,12 @@ void main() {
       expect(result['sourceSrid'], 4326);
       expect(result['locationValid'], true);
       expect(result['compliant'], false);
-      expect(result['issues'], [issue('missing_base_field', 'lp_version')]);
+      // A legacy record: no version field, and `LineString` is a reading for
+      // geometry only, in no listed version's registry.
+      expect(result['issues'], [
+        issue('missing_base_field', 'lp_version'),
+        issue('location_type_not_in_registry', 'location_type'),
+      ]);
       expectInvariants(result);
     });
 
@@ -802,9 +810,12 @@ void main() {
       expect(result['geometry'], null);
       expect(result['locationValid'], false);
       expect(result['compliant'], false);
+      // Its version is not listed, and no listed version takes a
+      // `geojson-point` that is not JSON text.
       expect(result['issues'], [
         issue('invalid_location', 'location'),
         issue('unknown_lp_version', 'lp_version'),
+        issue('location_not_json_text', 'location'),
       ]);
       expectInvariants(result);
     });

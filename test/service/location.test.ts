@@ -46,9 +46,12 @@ test('a record whose location is a GeoJSON LineString is served with a CRS84 lin
     geometry: { type: 'LineString', coordinates: [[-73.845978, 40.970437], [-74.790802, 40.845892]] },
     source_srid: 4326,
     location_valid: true,
-    // A legacy record: it has no version field.
+    // A legacy record: it has no version field, and `LineString` is in no listed version's registry.
     compliant: false,
-    issues: [expect.objectContaining({ code: 'missing_base_field', field: 'lp_version', affects: 'compliant' })],
+    issues: [
+      expect.objectContaining({ code: 'missing_base_field', field: 'lp_version', affects: 'compliant' }),
+      expect.objectContaining({ code: 'location_type_not_in_registry', field: 'location_type', affects: 'compliant' }),
+    ],
   });
 });
 
@@ -91,6 +94,7 @@ test('a record whose location does not parse as its type is served with invalid_
     issues: [
       expect.objectContaining({ code: 'invalid_location', field: 'location', affects: 'location_valid' }),
       expect.objectContaining({ code: 'unknown_lp_version', field: 'lp_version', affects: 'compliant' }),
+      expect.objectContaining({ code: 'location_not_json_text', field: 'location', affects: 'compliant' }),
     ],
   });
 });

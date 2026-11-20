@@ -30,27 +30,50 @@ List<Issue> compliancePass(
   if (mixesBaseFieldNames(names)) {
     issues.add(const Issue('mixed_base_field_names'));
   }
-  // A record is judged by the rules of the version it claims, on the base
-  // fields that have a value (design §7.3).
+  // A record is judged by the rules of the version it claims. One that claims
+  // no listed version is judged by those of every listed version, with an
+  // issue only where all of them reject the value (design §7.3, ADR 0010).
   if (spec != null) {
-    final srs = base['srs'];
-    if (srs != null && !isSrsIdentifier(srs)) {
-      issues.add(const Issue('srs_not_an_identifier', field: 'srs'));
-    } else if (isSrsShorthand(srs) && !supportedSrs.containsKey(srs)) {
-      // Shorthand is accepted where it resolves on the supported SRS list.
-      issues.add(const Issue('deprecated_srs', field: 'srs'));
-    }
-    final locationType = base['location_type'];
-    if (locationType != null) {
-      if (!spec.locationTypes.contains(locationType)) {
-        issues.add(
-          const Issue('location_type_not_in_registry', field: 'location_type'),
-        );
-      } else if (!spec.textLocationTypes.contains(locationType) &&
-          fields.contains((type: 'string', name: 'location')) &&
-          !_isJsonText(base['location'] as String)) {
-        issues.add(const Issue('location_not_json_text', field: 'location'));
-      }
+    issues.addAll(_valueIssues(spec, fields, base));
+  } else {
+    final [first, ...rest] = [
+      for (final spec in listedVersions) _valueIssues(spec, fields, base),
+    ];
+    issues.addAll(
+      first.where(
+        (issue) =>
+            rest.every((other) => other.any((o) => o.code == issue.code)),
+      ),
+    );
+  }
+  return issues;
+}
+
+/// The issues [spec]'s value rules find on the base fields that have a value.
+List<Issue> _valueIssues(
+  SpecVersion spec,
+  List<({String type, String name})> fields,
+  Map<String, Object?> base,
+) {
+  final issues = <Issue>[];
+  final srs = base['srs'];
+  if (srs != null && !isSrsIdentifier(srs)) {
+    issues.add(const Issue('srs_not_an_identifier', field: 'srs'));
+  } else if (spec.shorthandMustResolve &&
+      isSrsShorthand(srs) &&
+      !supportedSrs.containsKey(srs)) {
+    issues.add(const Issue('deprecated_srs', field: 'srs'));
+  }
+  final locationType = base['location_type'];
+  if (locationType != null) {
+    if (!spec.locationTypes.contains(locationType)) {
+      issues.add(
+        const Issue('location_type_not_in_registry', field: 'location_type'),
+      );
+    } else if (!spec.textLocationTypes.contains(locationType) &&
+        fields.contains((type: 'string', name: 'location')) &&
+        !_isJsonText(base['location'] as String)) {
+      issues.add(const Issue('location_not_json_text', field: 'location'));
     }
   }
   return issues;
