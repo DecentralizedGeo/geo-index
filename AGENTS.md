@@ -1,3 +1,11 @@
+## Required gate
+
+`mise run check` is the full required gate: every commit passes it.
+
+## Coding standards
+
+Before writing or reviewing code, read `CODING_STANDARDS.md`: scope (YAGNI), contracts, tests.
+
 ## Agent skills
 
 ### Issue tracker
@@ -10,7 +18,7 @@ The seven default triage labels, each label string equal to its role name. See `
 
 ### Domain docs
 
-Single-context: one `GLOSSARY.md` at the repo root, and ADRs in `docs/adr/` once the first one is written. See `docs/agents/domain.md`.
+Single-context: one `GLOSSARY.md` at the repo root, and ADRs in `docs/adr/`. See `docs/agents/domain.md`.
 
 ### External peers
 
