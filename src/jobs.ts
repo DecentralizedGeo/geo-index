@@ -18,9 +18,10 @@ export async function runExclusively(pool: pg.Pool, job: JobName, run: () => Pro
   const session = await pool.connect();
   // Unheard, an error on the held session would stop the service.
   let lost: Error | undefined;
-  session.on('error', (error) => {
+  const onError = (error: Error) => {
     lost ??= error;
-  });
+  };
+  session.on('error', onError);
   try {
     const { rows } = await session.query<{ locked: boolean }>('SELECT pg_try_advisory_lock(hashtext($1)) AS locked', [key]);
     if (!rows[0].locked) return false;
@@ -32,6 +33,8 @@ export async function runExclusively(pool: pg.Pool, job: JobName, run: () => Pro
     if (lost) throw lost;
     return true;
   } finally {
+    // A healthy session goes back to the pool, which listens to it again; a lost one is discarded, still heard.
+    if (!lost) session.off('error', onError);
     session.release(lost);
   }
 }

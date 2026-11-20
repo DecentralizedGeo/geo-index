@@ -258,3 +258,27 @@ describe('a run whose lock session the database ends', () => {
     expect(await recordCount(service)).toBe(proofModeCount);
   });
 });
+
+describe('many runs of one job', () => {
+  let service: Service;
+  beforeAll(async () => {
+    service = await startService({ adminToken: 'the-admin-secret' });
+  });
+  afterAll(async () => {
+    await service.close();
+  });
+
+  test('leave no listener behind on the pooled session that holds the lock', async () => {
+    const warnings: string[] = [];
+    const onWarning = (warning: Error) => warnings.push(warning.name);
+    process.on('warning', onWarning);
+    try {
+      // Node warns once an emitter holds more than ten listeners for one event.
+      for (let run = 0; run < 12; run++) expect((await syncOfBaseSepolia(service)()).status).toBe(204);
+      await setTimeout(10);
+    } finally {
+      process.off('warning', onWarning);
+    }
+    expect(warnings).not.toContain('MaxListenersExceededWarning');
+  });
+});
