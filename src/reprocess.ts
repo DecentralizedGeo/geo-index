@@ -67,6 +67,17 @@ async function reprocessBatch(pool: pg.Pool, enginePath: string, info: InfoResul
     if ('error' in result) return [];
     return [{ chain_id: stored.chain_id, uid: stored.uid, data: stored.data, ...result.base, ...withChainCheck(result, stored.chain_id) }];
   });
+  // When Postgres refuses the batch, each record is stored alone, and one it refuses keeps what is stored, as one the
+  // engine faults on does, so that one record cannot stop the run.
+  try {
+    await storeResults(pool, info, records);
+  } catch {
+    for (const record of records) await storeResults(pool, info, [record]).catch(() => {});
+  }
+}
+
+/** Stores reprocessed records' results under the run's engine and rule-set versions, in one statement. */
+async function storeResults(pool: pg.Pool, info: InfoResult, records: object[]): Promise<void> {
   await pool.query(
     `UPDATE records r SET lp_version = n.lp_version, srs = n.srs, location_type = n.location_type, location = n.location,
        event_timestamp = n.event_timestamp, event_time = n.event_time, extras = n.extras, geom = n.geom, source_srid = n.source_srid, location_valid = n.location_valid, compliant = n.compliant,

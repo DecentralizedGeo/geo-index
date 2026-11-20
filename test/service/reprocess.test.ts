@@ -1,7 +1,7 @@
 import { setTimeout } from 'node:timers/promises';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { engineInfo } from '../../src/engine.ts';
-import { markedAttestations, stubEngines } from '../support/engine.ts';
+import { engineBinary, markedAttestations, setApartAttestation, stubEngines } from '../support/engine.ts';
 import { type FakeEasScan, recorded, startFakeEasScan } from '../support/fake-eas-scan.ts';
 import { type Service, type ServiceOptions, startService } from '../support/service.ts';
 
@@ -257,6 +257,40 @@ describe('a reprocess under an engine that faults on a good record', () => {
     expect(before).toMatchObject({ location_type: 'geojson', location_valid: true });
     expect(before.issues).not.toContainEqual(expect.objectContaining({ code: 'engine_error' }));
     expect((await record(markedAttestations.onchain.uid)).body).toEqual(before);
+  });
+});
+
+describe('a reprocess whose result for one record Postgres refuses', () => {
+  let easScan: FakeEasScan;
+  let service: Service;
+  let before: Record;
+  // The first and third attestations on Base Sepolia's recorded ProofMode page 1, around the set-apart one.
+  const others = ['0x5159fd2069e38ccd90030130bd63d31fb7b2899444fb099ed4b4fa637c73cbb1', '0xf566a32ae62d4ff7a8c63624e8c27102bdf248b75964f6f0c4b9cc50214477f1'];
+  beforeAll(async () => {
+    easScan = await startFakeEasScan({ [baseSepolia]: recorded('base-sepolia-schema-page.json') }, { [baseSepolia]: [setApartAttestation.page] });
+    const options: ServiceOptions = { adminToken: 'the-admin-secret', easScanUrl: (chain) => easScan.urlFor(chain.chain_id) };
+    // Stored first under another rule set, so that a record the reprocess stores shows the compiled engine's.
+    service = await startService({ ...options, enginePath: stubEngines.otherRulesVersion });
+    expect((await service.request('POST', '/admin/schema/discover', { headers: bearer })).status).toBe(204);
+    expect((await service.request('POST', '/admin/sync', { headers: bearer })).status).toBe(204);
+    before = (await record(setApartAttestation.uid)).body as Record;
+    // Then reprocessed under an engine whose geometry for the set-apart attestation Postgres refuses.
+    await service.restart({ ...options, enginePath: stubEngines.refusedGeometry });
+  });
+  afterAll(async () => {
+    await service.close();
+    await easScan.close();
+  });
+  const record = (uid: string) => service.request('GET', '/v1/record/{uid}', { params: { uid } });
+
+  test('keeps that record as stored, and stores the rest of its batch', async () => {
+    const { rulesVersion } = await engineInfo(engineBinary);
+
+    expect((await service.request('POST', '/admin/reprocess', { headers: bearer })).status).toBe(204);
+
+    expect(before).toMatchObject({ location_valid: true, rules_version: `${rulesVersion}-next` });
+    expect((await record(setApartAttestation.uid)).body).toEqual(before);
+    for (const uid of others) expect((await record(uid)).body).toMatchObject({ location_valid: true, rules_version: rulesVersion });
   });
 });
 
