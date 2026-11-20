@@ -29,20 +29,24 @@ List<Issue> compliancePass(
   if (mixesBaseFieldNames(names)) {
     issues.add(const Issue('mixed_base_field_names'));
   }
-  // A record is judged by the rules of the version it claims.
+  // A record is judged by the rules of the version it claims, on the base
+  // fields that have a value (design §7.3).
   if (spec != null) {
-    if (!isSrsIdentifier(base['srs'])) {
+    final srs = base['srs'];
+    if (srs != null && !isSrsIdentifier(srs)) {
       issues.add(const Issue('srs_not_an_identifier', field: 'srs'));
     }
     final locationType = base['location_type'];
-    if (!spec.locationTypes.contains(locationType)) {
-      issues.add(
-        const Issue('location_type_not_in_registry', field: 'location_type'),
-      );
-    } else if (!spec.textLocationTypes.contains(locationType) &&
-        fields.contains((type: 'string', name: 'location')) &&
-        !_isJsonText(base['location'] as String)) {
-      issues.add(const Issue('location_not_json_text', field: 'location'));
+    if (locationType != null) {
+      if (!spec.locationTypes.contains(locationType)) {
+        issues.add(
+          const Issue('location_type_not_in_registry', field: 'location_type'),
+        );
+      } else if (!spec.textLocationTypes.contains(locationType) &&
+          fields.contains((type: 'string', name: 'location')) &&
+          !_isJsonText(base['location'] as String)) {
+        issues.add(const Issue('location_not_json_text', field: 'location'));
+      }
     }
   }
   return issues;

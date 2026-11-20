@@ -1284,6 +1284,47 @@ void main() {
       expectInvariants(result);
     });
 
+    test('claiming 0.2.0 on a schema with no location-type field under any '
+        'name misses a base field, and no value rule runs on the absent '
+        'value', () {
+      // The 0.2 schema without its location_type field.
+      const schema = 'string lp_version,string srs,string location';
+
+      final result = process({
+        'schema': schema,
+        'time': compliantTime,
+        'data': encodeFields(schema, compliantValues),
+      });
+
+      expect(complianceIssues(result), [
+        {
+          'code': 'missing_base_field',
+          'field': 'location_type',
+          'detail': null,
+        },
+      ]);
+      expect(result['compliant'], false);
+      expectInvariants(result);
+    });
+
+    test('claiming 0.2.0 on a schema with no srs field under any name misses '
+        'a base field, and no value rule runs on the absent value', () {
+      // The 0.2 schema without its srs field.
+      const schema = 'string lp_version,string location_type,string location';
+
+      final result = process({
+        'schema': schema,
+        'time': compliantTime,
+        'data': encodeFields(schema, compliantValues),
+      });
+
+      expect(complianceIssues(result), [
+        {'code': 'missing_base_field', 'field': 'srs', 'detail': null},
+      ]);
+      expect(result['compliant'], false);
+      expectInvariants(result);
+    });
+
     for (final version in ['0.2', '0.2.0']) {
       test('claiming $version with two faults carries both issues, not only '
           'the first', () {
