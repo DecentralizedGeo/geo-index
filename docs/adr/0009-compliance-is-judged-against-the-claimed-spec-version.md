@@ -17,7 +17,7 @@ A record is compliant when it passes every check of the spec version that its `l
 ## Consequences
 
 - Supporting a new spec version is a rule-set change: its version string, its field names, its location type registry and its value rules. A record that claimed the version before then is not compliant until a reprocess under the new rule set.
-- The same value can be compliant in one record and not in another. `EPSG:2263` is compliant under 0.1, which accepts any `authority:code`, and not under 0.2.0, which accepts only shorthand that resolves.
+- The same value can be compliant in one record and not in another. `EPSG:2263` is compliant under 0.1, which accepts any `authority:code`, and not under 0.2.0, which accepts a URI or URN and, for now, only the shorthand that resolves on the supported SRS list.
 - `compliant` does not say which version a record complies with. A consumer that wants only one version filters on `lp_version` as well.
 - No JSON Schema is used for 0.1 or 0.2.0 until the spec's JSON Schemas are hardened. The rules are written by hand in the rule set, from the spec's text and the decisions recorded in the design.
 - Where the 0.1 spec contradicts itself, the rule set picks one reading (V0 to V8 in the compliance rule draft). A `specVersion` typed `uint8` is not compliant. Every 0.1 attestation found onchain has one, so no 0.1 record is compliant today.
