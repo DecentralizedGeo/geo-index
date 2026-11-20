@@ -7,7 +7,7 @@ The user went through every call that section 18 lists as made by Claude and not
 
 ## Approved as following from an existing decision
 
-Lines are design lines.
+Lines are design lines as of commit `507ca7d`; later edits have moved them.
 
 - **699:** degrees under EPSG:3857 are detected by every coordinate lying within ±180 and ±90. Follows from O3.
 - **700:** the issue codes `srs_not_an_identifier`, `srs_contradicts_values` and `axis_order_unknown`. Follow from O3, O5 and the srs-code decision at 649.
@@ -18,7 +18,7 @@ Lines are design lines.
 - **707:** the issue-code table and its invariant. Follows from the issue lookup table decision (316).
 - **708**, every item:
   - an issue's `detail` and `GET /v1/issue/list`
-  - `invalid_lp_version` only on 0.2 records. Superseded on 2026-11-19: the code is replaced by `unknown_lp_version` and `lp_version_schema_mismatch`, raised on 0.1 and 0.2 records ([ADR 0009](../adr/0009-compliance-is-judged-against-the-claimed-spec-version.md))
+  - `invalid_lp_version` only on 0.2 records. Superseded on 2026-11-19: the code is replaced by `unknown_lp_version` and `missing_base_field`, raised on 0.1 and 0.2 records ([ADR 0009](../adr/0009-compliance-is-judged-against-the-claimed-spec-version.md))
   - `location_wrapped_in_feature` and `axis_order_differs_from_srs`
   - the revocation cursor pair and its overlap
   - a reprocess never overwrites a good record with an `engine_error` one

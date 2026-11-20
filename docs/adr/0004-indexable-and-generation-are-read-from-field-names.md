@@ -21,6 +21,6 @@ A schema whose names mix generations still gets the generation this rule gives. 
 
 ## Consequences
 
-- Generation does not block indexing, but it bounds compliance: legacy records are never compliant, and a record is compliant only if its schema's generation matches the version it claims ([ADR 0009](0009-compliance-is-judged-against-the-claimed-spec-version.md)).
+- Generation tells the engine which field names to read. Compliance is checked on each record, against the version it claims ([ADR 0009](0009-compliance-is-judged-against-the-claimed-spec-version.md)). A legacy record has no version field, so it is never compliant.
 - There are 12 real schemas with `location` and `locationType` but no `srs`, holding 39 attestations between them. They are not indexed.
 - A later rule set can stop a stored schema from qualifying. Its records are kept and served, the revocation sweep still covers them, and syncing of new attestations stops.

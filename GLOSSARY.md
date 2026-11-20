@@ -47,7 +47,7 @@ Fetching revocations from EAS Scan for attestations the index holds records of, 
 Running the engine again over stored records: after the engine or the rule set changes, or to retry a record that could not be fetched, decoded or processed. In v2 it also verifies stored signed packages.
 
 **Ingestion**:
-Storing a record for an attestation, whether it came by sync or by direct submission.
+Bringing schemas and attestations into the index: discovery, sync and direct submission.
 
 ### Attestations and records
 
@@ -88,7 +88,7 @@ _Avoid_: type (unqualified)
 Which coordinate of a location comes first, longitude or latitude. The location type fixes it, except for `wkt`, where the SRS does, and a text pair, where only the numbers can prove it.
 
 **Text pair**:
-A location written as two numbers in text, under a location type that does not fix their order. The index derives a geometry only when the numbers prove the order.
+A location written as two numbers in text. Under a location type that does not fix their order, the index derives a geometry only when the numbers prove the order.
 
 **SRS**:
 The attested value of a record's `srs` base field. For a location that holds coordinates, it names the spatial reference system they are written in. An `h3` or `geohash` location is a cell whose system the encoding fixes, and an address has none, so for these the SRS does not affect the geometry. An SRS never names a system the location is to be transformed into.
@@ -121,7 +121,7 @@ _Avoid_: valid (unqualified). Use "invalid" only to mean not location-valid, nev
 Said of a record the index has a geometry for, whether or not it is revoked. List queries return only mappable records unless the caller asks otherwise. It is read from the geometry, not stored as a flag.
 
 **Compliant**:
-Said of a record that conforms to the Location Protocol spec version it claims, where that version is one the rule set lists: its schema has that version's field names, with the base fields typed as that version requires, and all four of its base-field values are compliant. A record stays compliant when a newer spec version is released. Legacy records are never compliant, and neither is a record that is not location-valid. It describes form, never whether the claim is true.
+Said of a record that passes every check of the Location Protocol spec version it claims, where that version is one the rule set lists: its base fields are present under that version's names, their values are written as that version requires and are compliant, and the record is location-valid. A record stays compliant when a newer spec version is released. Legacy records, which have no version field, are never compliant. It describes form, never whether the claim is true.
 Also said of a single base-field value (a compliant `srs`, a compliant location type) that meets the rule for its field in the record's claimed version, as the rule set applies it. A record is compliant only if all four of its base-field values are. Where the spec leaves a rule to implementers, as with whether shorthand `srs` codes are accepted, the rule set decides.
 _Avoid_: valid, verified, trusted
 
@@ -130,14 +130,14 @@ One of the two judgements the index records about a record: location-valid and c
 _Avoid_: flag for other true-or-false facts, such as testnet or revocable
 
 **Version**:
-The attested value of a record's `lp_version` base field (a 0.1 schema's `specVersion`, read under the same name), naming the spec version the attestation claims. A record is judged for compliance against the version it claims. The rule set lists the versions it can judge, 0.1 and 0.2.0 today, each tied to the JSON Schema the spec publishes for that version. A version it does not list is unknown, and a record claiming one is not compliant until the rule set adds that version.
+The attested value of a record's `lp_version` base field (a 0.1 schema's `specVersion`, read under the same name), naming the spec version the attestation claims. A record is judged for compliance against the version it claims. The rule set lists the versions it can judge, 0.1 and 0.2.0 today, each with a reference to the JSON Schema the spec publishes for that version. A version it does not list is unknown. A record claiming one is not compliant until the rule set adds that version and the record is reprocessed.
 _Avoid_: generation (that word is for schemas), invalid version
 
 **Location type registry**:
-The spec's list of location types, which can differ between spec versions. A location type is compliant only if it is in the registry of the record's claimed version; the rule set counts `coordinate-decimal+lat-lon` as in the 0.2 registry ahead of the spec change.
+The spec's list of location types, which can differ between spec versions. A location type is compliant only if it is in the registry of the record's claimed version; the rule set counts `coordinate-decimal+lat-lon` as in the 0.2.0 registry ahead of the spec change.
 
 **Raw data**:
-A record's attestation data exactly as the index received it, before decoding: ABI-encoded data for an onchain attestation, the signed package for an offchain one. It is kept so that anyone can re-verify the record.
+A record's attestation data exactly as the index received it, ABI-encoded, before decoding. An offchain record also keeps its signed package. Both are kept so that anyone can re-verify the record.
 
 **Signed package**:
 The JSON object that carries an offchain attestation together with its signature and signer, as EAS tools produce it.
@@ -196,11 +196,11 @@ Said of a schema whose string has fields named exactly `srs`, `location`, and `l
 _Avoid_: compliant (that word is for records and their base-field values), approved, whitelisted
 
 **Generation**:
-Which era of Location Protocol field names a schema uses: legacy (before the spec), 0.1 or 0.2, with a new one only when a spec version renames fields. Every indexable schema has exactly one. It never blocks indexing, but it bounds compliance: legacy records are never compliant, and a record is compliant only if its schema's generation matches the version it claims.
+Which era of Location Protocol field names a schema uses: legacy (before the spec), 0.1 or 0.2, with a new one only when a spec version renames fields. Every indexable schema has exactly one. It tells the index which field names to read. It never blocks indexing and does not decide compliance on its own; a legacy schema has no version field, so its records are never compliant.
 _Avoid_: tier, version (that word is for the attested `lp_version`)
 
 **Problem**:
-One way a schema deviates from its generation's spec. A problem never blocks indexing; some problems rule out compliance for the schema's records.
+One way a schema departs from the spec, such as a base field that is not a `string`. A problem never blocks indexing. Only mixed-generation names stops a schema's records from being compliant; every other departure shows up in each record's own checks.
 
 **Origin**:
 How the index first learned of a schema: found on EAS Scan, or registered with the index. It never changes.
@@ -214,7 +214,7 @@ Said of a schema that exists in a chain's EAS schema registry.
 
 **Registered with the index**:
 Said of a schema whose three inputs were submitted to geo-index directly. It says nothing about any chain.
-_Avoid_: registered (unqualified)
+_Avoid_: registered (unqualified), except as the `origin` value `registered`
 
 ### Read API
 
@@ -230,6 +230,6 @@ A set of records the read API serves as one layer: every record, or every record
 - A **Schema** has one UID on every chain, so its **Collection** spans chains.
 - A **Record** has at most one **Geometry**. A record that is not **location-valid** has none.
 - A **Record** that is not **location-valid** is never **compliant**.
-- The spec's validation flow tests a record's **Base fields** first, then tests its **Location** against its **Location type**. **Location-valid** is the second test. The first test is part of what makes a record **compliant**, which needs both to pass. The rule set applies both tests more strictly than the flow does, and records every failure as an **Issue** rather than stopping at the first.
-- A **Record** is judged against the **Version** it claims, and its **Schema**'s **Generation** must match that version.
+- Every **Record** goes through two passes. The first runs the spec's validation flow, strictly, for the **Version** the record claims, and decides **compliant**. The second judges, leniently, whether its **Location** gives a valid **Geometry** for its **Location type**, and decides **location-valid**. The second always runs, even when the first stops early at a missing base field or an unknown version.
+- A **Schema**'s **Generation** says which field names to read; the **Version** a record claims says which rules judge it.
 - Every false **Flag** is explained by at least one **Issue**: a record that is not location-valid carries one that affects location-valid, and a location-valid record that is not compliant carries one that affects compliant.
