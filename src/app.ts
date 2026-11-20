@@ -52,7 +52,12 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   await app.register(swagger, {
     openapi: {
       openapi: '3.1.0',
-      info: { title: 'geo-index', version: '0.1.0' },
+      info: {
+        title: 'geo-index',
+        version: '0.1.0',
+        description:
+          'Everything in the index is public and permanent: it mirrors attestations that are already public, and there is no takedown or hiding.',
+      },
       // Also the body of a 404 from a path the document does not list.
       components: { schemas: { ErrorBody: errorBody } },
     },
@@ -322,6 +327,14 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
             datetime: { type: 'string' },
             /** Event time, as `datetime`. */
             event_time: { type: 'string' },
+            updated_since: {
+              type: 'integer',
+              description:
+                'Unix seconds: keeps the records whose `updated_at` is at or after this second, oldest change first, revoked records included. ' +
+                'A consumer pulls again from an overlap before the latest `updated_at` it holds and upserts each record by its id, since a record ' +
+                'stored late can fall behind its position. It pulls with `has_geometry=any` to hear of a record that lost its geometry or ' +
+                'stopped being location-valid, which the default leaves out.',
+            },
             limit: { type: 'integer', minimum: 1, maximum: 1000, default: 100 },
             /** Opaque: the `next` link of the page before carries it. */
             cursor: { type: 'string' },
@@ -333,8 +346,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       },
     },
     async (request, reply) => {
-      const { limit, cursor, bbox, datetime, event_time, ...filters } = request.query as {
+      const { limit, cursor, bbox, datetime, event_time, updated_since, ...filters } = request.query as {
         limit: number;
+        updated_since?: number;
         cursor?: string;
         bbox?: string;
         datetime?: string;
@@ -352,6 +366,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         filters,
         bbox: bbox?.split(',').map(Number) as Bbox | undefined,
         ...intervals,
+        updated_since,
         limit,
         after,
       });
