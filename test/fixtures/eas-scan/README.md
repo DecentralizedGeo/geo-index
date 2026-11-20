@@ -21,7 +21,7 @@ Each is the answer to `<name>.request.json`, which asks one endpoint for one att
 
 | File | Endpoint, 2026-11-20 | What it is |
 |---|---|---|
-| `base-sepolia-proofmode-offchain.json` | `base-sepolia.easscan.org` | The ProofMode reference fixture (design §4): offchain, `lp_version` `1.0.0`, `urn:ogc:def:crs:EPSG::4326`, bare `geojson`, a point in longitude-latitude order, an event timestamp in milliseconds. |
+| `base-sepolia-proofmode-offchain.json` | `base-sepolia.easscan.org` | The stand-in for the ProofMode reference fixture (design §4), accepted by the user on 2026-11-20 (#4): the attestation the user supplied is signed for Sepolia and is not in the repo, and this one is signed for Base Sepolia. Offchain, `lp_version` `1.0.0`, `urn:ogc:def:crs:EPSG::4326`, bare `geojson`, a point in longitude-latitude order, an event timestamp in milliseconds. |
 | `base-sepolia-proofmode-offchain-shifted.json` | `base-sepolia.easscan.org` | A ProofMode offchain attestation with its fields shifted: the GeoJSON is in `location_type` and the event timestamp in `location`. |
 | `sepolia-v0.2.0-geojson-point.json` | `sepolia.easscan.org` | `lp_version` `0.2.0`, CRS84, `geojson-point`. |
 | `base-sepolia-v0.2-point.json` | `base-sepolia.easscan.org` | `lp_version` `0.2`, `EPSG:4326`, `point`. |
