@@ -214,5 +214,41 @@ void main() {
         ],
       });
     });
+
+    test('an item the engine faults on gets an error entry, and the rest of '
+        'its batch their results', () {
+      // An offchain attestation's data as EAS Scan returns it: its signed
+      // package, which this engine cannot read.
+      final offchain =
+          jsonDecode(
+                File(
+                  '../../test/fixtures/eas-scan/base-sepolia-proofmode-offchain.json',
+                ).readAsStringSync(),
+              )['data']['attestation']
+              as Map<String, Object?>;
+      final response = handle({
+        'id': 'p2',
+        'cmd': 'process',
+        'input': {
+          'items': [
+            {
+              'schema': (offchain['schema'] as Map<String, Object?>)['schema'],
+              'data': offchain['data'],
+            },
+            recordedItem('sepolia-legacy-geojson.json'),
+          ],
+        },
+      });
+
+      expect(response['ok'], true, reason: '$response');
+      final results =
+          (response['result'] as Map<String, Object?>)['results'] as List;
+      expect(results, [
+        {
+          'error': {'code': 'LP_ENGINE_FAULT', 'message': isA<String>()},
+        },
+        process(recordedItem('sepolia-legacy-geojson.json')),
+      ]);
+    });
   });
 }
