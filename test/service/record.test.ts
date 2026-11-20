@@ -147,7 +147,8 @@ test('an attestation whose location is not a string is served in full, its locat
     location_valid: false,
     compliant: false,
     issues: [
-      { ...issue('unrecognised_location_type'), field: 'location_type', detail: null },
+      // An integer array: its scale and order are not in the record (O4).
+      { ...issue('invalid_location'), field: 'location', detail: null },
       { ...issue('missing_base_field'), field: 'lp_version', detail: null },
     ],
     source_srid: 4326,
