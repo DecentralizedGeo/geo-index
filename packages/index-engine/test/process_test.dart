@@ -276,13 +276,16 @@ const fixtures = [
   'sepolia-v0.2.0-geojson-point.json',
   'base-sepolia-v0.2-point.json',
   'sepolia-legacy-geojson.json',
-  // A compliant version over a location the location pass does not read.
   'base-sepolia-v0.2-polygon.json',
   'base-legacy-undecodable-short.json',
   'base-sepolia-legacy-undecodable.json',
   'sepolia-v0.1-stray-spaces.json',
   'optimism-legacy-3857-point.json',
   'sepolia-legacy-wgs84-geojson.json',
+  'sepolia-legacy-linestring.json',
+  'sepolia-v0.2-point-not-geojson.json',
+  'sepolia-0x935eea8a-feature-collection.json',
+  'celo-legacy-geojson-feature.json',
 ];
 
 void main() {

@@ -29,6 +29,8 @@ Requests and responses recorded from live EAS Scan GraphQL endpoints, replayed b
 | `sepolia-0x5894dbce-after-second.json` | The page of 30 from the cursor at that second attestation, 2026-11-20: the last 22. |
 | `sepolia-0x585218e1-expiring.json` | The page of one sync asks Sepolia for on the schema `0x585218e1…` (`bytes32 investorId, bytes32[] instrumentIds, uint64[] instrumentExpiryTimestamps`), which the index does not hold, from the cursor `(1737992857, '')`, 2026-11-20: the attestation `0xc00fc2fb…`, whose `expirationTime` is 1775340000 and `revocationTime` 0. |
 | `sepolia-0x85500e80-revoked.json` | The page of one sync asks Sepolia for on the schema `0x85500e80…` (`bool gm`), which the index does not hold, from the cursor `(1681428231, '')`, 2026-11-20: the attestation `0x6d53e442…`, whose `revocationTime` is 1681428276 and `expirationTime` 0. |
+| `sepolia-0x3902cc7b-page-1.json` | The first attestation page sync asks Sepolia for on the 0.2 schema `0x3902cc7b…`, from the cursor `(0, '')`, 2026-11-20: all 24 of its attestations, onchain, claiming `1.0.0` under CRS84. 6 are `geojson-point` locations, of which the first 5 hold the text `test-location-<n>`, not GeoJSON; the other 18 are `address` locations. Its first is `sepolia-v0.2-point-not-geojson.json`'s attestation. |
+| `sepolia-legacy-after-0xd8282b9d.json` | The page of 30 sync would ask Sepolia for on the legacy schema `0xba4171c9…` from the cursor at its attestation `0xd8282b9d…` (`timeCreated` 1760749058), 2026-11-20: 30 onchain attestations, the first of them `0xb423c84b…`, the one real attestation whose location is a GeoJSON `LineString`, which is also `sepolia-legacy-linestring.json`'s. The others hold polygons and points, some under `EPSG:3857`, and `coordinate-decimal+lat-lon` text pairs. |
 | `ink-sepolia-502.html` | The body `https://ink-sepolia.easscan.org/graphql` answered with HTTP 502, 2026-11-20 (a maintenance page). The fake answers with it, as 502, for a chain a test tells to `fail`. |
 
 Each `<name>.request.json` beside a response is the body that was sent for it. Every response file is the body exactly as received, except the arranged files and the one built file below. To re-record, send the request body to the endpoint and save what comes back.
@@ -40,6 +42,8 @@ The attestation pages, arranged ones included, were re-recorded on 2026-11-20 wh
 Each of these is a recorded response with entries removed, or cut off, to set up a case the live data does not give directly. Nothing in them is invented: every entry left is as received.
 
 One arrangement is not a file. To put one UID on two chains (ADR 0005), `test/service/record.test.ts` has the fake answer Sepolia's request for the legacy schema `0xba4171c9…` from the cursor `(0, '')` with `base-sepolia-legacy-page-1.json`, byte for byte: the request is the same on both chains, and Sepolia's schema page lists that schema too. No real UID was found on two chains: on 2026-11-20 each of the 1,742 attestation UIDs in [`samples.ndjson`](../../../docs/review/rules-vs-data/samples.ndjson) (every attestation on an indexable schema, fetched 2026-11-18) was looked up on all 17 synced chains' endpoints, read-only, and none was on a second chain. Polygon Amoy, Scroll Sepolia and Ink Sepolia answered every lookup with an error page, and 8 of the 9 lookups on Sepolia failed, so those four chains were only partly checked.
+
+To sync the one real `LineString` attestation, which is not on the first page of its schema, `test/service/location.test.ts` has the fake answer Sepolia's request for the legacy schema `0xba4171c9…` from the cursor `(0, '')` (the same request as `base-sepolia-legacy-page-1.request.json`) with `sepolia-legacy-after-0xd8282b9d.json`, byte for byte: Sepolia's own later page of that schema, which starts at that attestation. This too is not a file.
 
 | File | What it is |
 |---|---|
@@ -72,8 +76,12 @@ Each is the answer to `<name>.request.json`, which asks one endpoint for one att
 | `sepolia-v0.1-stray-spaces.json` | `sepolia.easscan.org` | An attestation on the 0.1 schema `0xcb0405c0…`, whose string has a space after each comma: `uint8 specVersion` 1, `EPSG:4326`, `decimalDegrees`, a text pair. Recorded 2026-11-20. |
 | `optimism-legacy-3857-point.json` | `optimism.easscan.org` | A legacy attestation under `EPSG:3857` whose GeoJSON `Point` holds degrees. It is also the first attestation of `optimism-legacy-page-1.json`. |
 | `sepolia-legacy-wgs84-geojson.json` | `sepolia.easscan.org` | A legacy attestation whose `srs` is `WGS84`, `geojson`. |
+| `sepolia-legacy-linestring.json` | `sepolia.easscan.org` | The one real attestation whose location is a line (`0xb423c84b…`): legacy, `EPSG:4326`, `LineString`, a GeoJSON `LineString`. |
+| `sepolia-v0.2-point-not-geojson.json` | `sepolia.easscan.org` | An attestation on the 0.2 schema `0x3902cc7b…` (`0x21faed32…`): `lp_version` `1.0.0`, CRS84, `geojson-point`, whose location is the text `test-location-1773585853748`. |
+| `sepolia-0x935eea8a-feature-collection.json` | `sepolia.easscan.org` | The one real attestation whose location is a GeoJSON FeatureCollection (`0x0b223b57…`, on the legacy-generation schema `0x935eea8a…`): `EPSG:4326`, `geojson-polygon`. |
+| `celo-legacy-geojson-feature.json` | `celo.easscan.org` | The one real attestation whose location type is `geojson-feature` (`0xbf6e2023…`): legacy, `EPSG:4326`, a GeoJSON Feature around a `Point`. |
 
-A read-only search of the EAS Scan endpoints that answered on 2026-11-20 found no attestation holding true projected values, and none whose `srs` is off the supported SRS list. The engine tests build those cases by ABI-encoding their own values.
+A read-only search of the EAS Scan endpoints that answered on 2026-11-20 found no attestation holding true projected values, and none whose `srs` is off the supported SRS list. No real attestation has a `wkt` location either ([rules-vs-data](../../../docs/review/2026-11-18-rules-vs-data.md)). The engine tests build those cases by ABI-encoding their own values.
 
 ## Built, not recorded
 
