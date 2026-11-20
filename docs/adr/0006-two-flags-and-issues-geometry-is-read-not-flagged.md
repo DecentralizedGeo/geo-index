@@ -1,6 +1,7 @@
 ---
 status: accepted
-date: 2026-11-18
+date_accepted: 2026-11-19
+last_updated: 2026-11-19
 ---
 
 # Records carry two flags and their issues; whether a record has a geometry is read, not flagged
@@ -15,5 +16,5 @@ Each record carries two flags: location-valid, which is the index's only judgeme
 
 ## Consequences
 
-- Records that are location-valid but have no geometry are hidden by default. These are addresses, text pairs whose axis order is not proven, and `EPSG:3857` over degree values: 343 records on today's data.
+- Records that are location-valid but have no geometry are hidden by default. On today's data these are 343 records: addresses, text pairs whose axis order is not proven, and `EPSG:3857` over degree values. An unsupported SRS or degrees under a UTM zone also leave a record with no geometry.
 - A consumer of `updated_since` must ask with `has_geometry=any` to learn of a record that lost its geometry on a reprocess. The public documentation has to say so.

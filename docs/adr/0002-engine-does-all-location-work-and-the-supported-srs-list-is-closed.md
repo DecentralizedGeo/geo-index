@@ -1,9 +1,10 @@
 ---
 status: accepted
-date: 2026-11-19
+date_accepted: 2026-11-19
+last_updated: 2026-11-19
 ---
 
-# The engine does all location work against a closed SRS list
+# The engine does all location work, and the supported SRS list is closed
 
 The engine turns a record's location into its geometry, start to finish. It resolves the SRS against the supported SRS list, parses the location with one strict parser per location type, applies the axis-order rule, checks the coordinates against the system's bounds, and transforms the result to EPSG:4326 with `geobase`. PostGIS only stores geometry and answers spatial queries. Node raises no issue about a location. The supported SRS list is closed: EPSG:4326, CRS84, EPSG:3857 and the 120 WGS84 UTM zones. We chose this because a closed list lets one Dart library do every transform the index needs. That puts the whole path from attested values to geometry in one place, which can later move into `location_protocol`. It also removes the per-record transform, the savepoint around it, and the location issues Node would otherwise have raised.
 

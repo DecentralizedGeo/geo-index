@@ -1,6 +1,7 @@
 ---
 status: accepted
-date: 2026-11-18
+date_accepted: 2026-11-19
+last_updated: 2026-11-19
 ---
 
 # Indexable and generation are read from field names alone

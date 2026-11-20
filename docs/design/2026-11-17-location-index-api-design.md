@@ -361,7 +361,7 @@ Postgres with PostGIS. Names are indicative.
 **`schemas`**: pk `uid` (agreed by the user). A schema UID is a hash of the schema string, resolver and revocable flag and does not include the chain, so one entry describes the schema wherever it is used. The schema string is always stored next to the UID.
 - `schema_string`, `resolver`, `revocable`
 - `indexable`, `generation`, `field_map` (jsonb), `problems` (jsonb), `rules_version` (the rule set it was last classified under)
-- `origin`, descriptive only: `eas_scan` (found by discovery), `registry` (v2: looked up when a submission named it) or `submitted` (v2: registered with the index)
+- `origin`, descriptive only: `eas_scan` (found on EAS Scan, by discovery or by the lookup for a submitted attestation) or `registered` (v2: registered with the index). It records how the index first learned of the schema and never changes.
 - `first_seen_at`
 
 Only indexable schemas are stored **(my call)**. `indexable` exists for one case: a later rule set under which a stored schema no longer qualifies. Its entry and its records are kept and still served as before, its collection remains, `GET /v1/schema/list` shows it with `indexable` false, and syncing of new attestations stops. The revocation sweep still covers it, so its records keep receiving revocations.
@@ -394,12 +394,12 @@ How a record with a good schema but bad values is stored (the user asked for thi
 
 Decided by the user: there is no approval. A schema that is indexable is indexed.
 
-- A discovery run queries each synced chain's EAS Scan endpoint for schemas whose string contains both `srs` and `location`, sends each schema string to `classify-schema`, and stores the indexable ones. They start syncing on the next run. The research's second filter, for schemas without `srs`, is dropped **(my call)**: under the agreed rule those are never indexable.
+- A discovery run queries each synced chain's EAS Scan endpoint for schemas whose string contains both `srs` and `location`, sends each schema string to `classify-schema`, and stores the indexable ones. They start syncing on the next run. A schema it finds that is already stored, such as one registered with the index and later registered onchain with the same three inputs, keeps its entry and its `origin`, and gains a `schema_chains` entry for that chain (decided by the user, 2026-11-19). A schema registered onchain with any input changed has a different UID and is a separate schema. The research's second filter, for schemas without `srs`, is dropped **(my call)**: under the agreed rule those are never indexable.
 - A known consequence of the agreed rule: 12 real schemas with `location` and `locationType` but no `srs` (39 attestations, all holding coordinates) are not indexed.
 - Discovery runs daily and on demand. A run with a new `rules_version` reclassifies every stored schema and starts discovery again from an empty cursor, so that a schema the old rules kept out is seen again **(my call)**.
 - The catalogue will contain empty and junk schemas (six `test_` schemas, one with the impossible type `unit8`). `GET /v1/schema/list` shows each schema's record count and can filter to schemas that have records **(my call)**.
 
-**Registering a schema with the index (asked for by the user; v2).** `POST /v1/schema/register` takes the three inputs that define a schema: `{ "schema": "string lp_version,...", "resolver": "0x…", "revocable": true }`. The engine computes the UID and classifies the schema. An indexable one is stored with `origin = submitted` and the response returns its UID; one that is not indexable returns `422 schema_not_indexable`. A repeat returns the existing entry.
+**Registering a schema with the index (asked for by the user; v2).** `POST /v1/schema/register` takes the three inputs that define a schema: `{ "schema": "string lp_version,...", "resolver": "0x…", "revocable": true }`. The engine computes the UID and classifies the schema. An indexable one is stored with `origin = registered` and the response returns its UID; one that is not indexable returns `422 schema_not_indexable`. A repeat returns the existing entry.
 
 - Routes are named by the user: `/v1/schema/register` and `/v1/schema/list`, so each says what it does and more can be added under `/v1/schema/`.
 - An offchain attestation for any supported chain (Sepolia, say) can be submitted against a schema that is registered with the index only. Verifying the signature does not involve the schema registry, and decoding only needs the string. For EAS Scan to display the same attestation, the schema must also be registered onchain on that chain.
@@ -436,7 +436,7 @@ Requests retry with backoff. A chain whose EAS Scan endpoint is down is skipped 
 1. Enforce a body size limit and a per-IP rate limit. No account or API key is needed, and the index does not track who submits: the signature on the attestation is the identity (decided by the user).
 2. `verify-offchain`. A failure returns `422` with the verification code.
 3. Find the schema, in this order: the `schemas` table (which includes schemas registered with the index); then a lookup of the schema UID on EAS Scan for the attestation's chain, then for the other synced chains. If it is in none of them, return `422 schema_unknown` with a pointer to `POST /v1/schema/register`. (The index has no RPC client, so "registered onchain" is established through EAS Scan.)
-4. `classify-schema` on a newly found schema. Not indexable returns `422 schema_not_indexable` and stores nothing. Otherwise the schema is stored automatically.
+4. `classify-schema` on a newly found schema. Not indexable returns `422 schema_not_indexable` and stores nothing. Otherwise the schema is stored automatically, with `origin = eas_scan`.
 5. `process`. The record is stored whatever its flags, and the issues are returned in the response.
 6. Insert with `type = offchain`, `source = geo_index`, `signature_status = verified`. A repeat of the same `(chain_id, uid)` returns `200` with the existing record and never creates a duplicate; a new one returns `201`. If the existing record came from EAS Scan and was not yet verified, its `signature_status` becomes `verified` and its `source` stays `eas_scan`.
 
@@ -690,6 +690,8 @@ Not yet checked, and for the spike: `geobase`'s transforms against PROJ; the exa
 - **`h3` and `geohash` get their geometry whatever the `srs`.** D7's "no geometry" applies to location types that hold coordinates (7.3).
 - **An `srs` names the system a location's coordinates are written in, never a system to transform into.** Geometry is stored and served in CRS84. A spatial query that needs metres, such as a radius search, converts the stored geometry for that query, never each record's attested `srs`. No such query is designed yet.
 - **The discovery route is `POST /admin/schema/discover`** (10.3).
+- **A schema's `origin` has two values,** `eas_scan` and `registered` (8). A schema looked up on EAS Scan for a submitted attestation is `eas_scan`, as discovery would have found it there too; the separate `registry` value is dropped, and `submitted` is renamed `registered`.
+- **Discovery finding a stored schema** keeps its entry and `origin`, and adds a `schema_chains` entry for the chain it was found on (9.1).
 - **Every call listed in section 18 is approved** ([record](../review/2026-11-19-section-18-approvals.md)).
 
 ## 18. Calls Claude made in this revision

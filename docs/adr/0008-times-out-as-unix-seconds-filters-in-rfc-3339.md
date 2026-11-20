@@ -1,6 +1,7 @@
 ---
 status: accepted
-date: 2026-11-19
+date_accepted: 2026-11-19
+last_updated: 2026-11-19
 ---
 
 # Responses give times in Unix seconds; time filters take RFC 3339
@@ -9,8 +10,8 @@ Every time in a response is an integer in Unix seconds, so that all times read t
 
 ## Considered options
 
-- **RFC 3339 throughout.** First chosen for event time, and reversed on 2026-11-19 after the dashboard research.
+- **RFC 3339 for event time in responses.** First chosen, and reversed on 2026-11-19 after the dashboard research, so that all times read the same way.
 
 ## Consequences
 
-- A client writes RFC 3339 in a `datetime` or `event_time` filter and reads Unix seconds back. The public documentation has to say so.
+- A client writes RFC 3339 in a `datetime` or `event_time` filter and reads Unix seconds back.

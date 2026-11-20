@@ -1,6 +1,7 @@
 ---
 status: accepted
-date: 2026-11-19
+date_accepted: 2026-11-19
+last_updated: 2026-11-19
 ---
 
 # Compliance is judged against the spec version a record claims

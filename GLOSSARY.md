@@ -15,7 +15,7 @@ The external service the index reads attestations and schemas from, one endpoint
 _Avoid_: indexer, EAS indexer
 
 **The engine**:
-The part of the index that holds all Location Protocol knowledge: it decodes attestation data, classifies schemas and validates records. Nothing outside it defines compliance.
+The part of the index that holds all Location Protocol knowledge: it decodes attestation data, classifies schemas, validates records, derives geometry and (in v2) verifies offchain signatures. Nothing outside it defines compliance.
 _Avoid_: indexer, validator
 
 ### Actions
@@ -29,7 +29,7 @@ Judge a record's location and its conformance to the Location Protocol spec. Val
 _Avoid_: verify
 
 **Check**:
-Verify and validate an attestation without storing it.
+Verify and validate an attestation without storing it. The range check and bounds check are steps of validating a location, not this action.
 
 ### Operations
 
@@ -44,7 +44,10 @@ Fetching new attestations on indexable schemas from EAS Scan and storing a recor
 Fetching revocations from EAS Scan for attestations the index holds records of, and marking those records revoked.
 
 **Reprocess**:
-Running the engine again over stored records, after the engine or the rule set changes.
+Running the engine again over stored records: after the engine or the rule set changes, or to retry a record that could not be fetched, decoded or processed. In v2 it also verifies stored signed packages.
+
+**Ingestion**:
+Storing a record for an attestation, whether it came by sync or by direct submission.
 
 ### Attestations and records
 
@@ -71,7 +74,7 @@ _Avoid_: prover, creator (that word is for schemas)
 When the attestation was made: its block time if onchain, the time its signer wrote if offchain.
 
 **Revoked**:
-Said of a record whose attestation has been revoked. A revoked record is kept; list queries leave it out unless the caller asks otherwise.
+Said of a record whose attestation the index knows to be revoked. The index learns of revocations only from EAS Scan, so a revoked offchain attestation that EAS Scan does not report still shows as live. A revoked record is kept; list queries leave it out unless the caller asks otherwise.
 
 **Location**:
 The attested value of a record's `location` base field, in whatever form its location type says. It is what location-valid judges.
@@ -80,6 +83,12 @@ _Avoid_: geometry (for the attested value)
 **Location type**:
 The attested value of a record's `location_type` base field: the name of the form the location is written in, such as `geojson-point` or `h3`. The stated location type is the authority for how the location is read.
 _Avoid_: type (unqualified)
+
+**Axis order**:
+Which coordinate of a location comes first, longitude or latitude. The location type fixes it, except for `wkt`, where the SRS does, and a text pair, where only the numbers can prove it.
+
+**Text pair**:
+A location written as two numbers in text, under a location type that does not fix their order. The index derives a geometry only when the numbers prove the order.
 
 **SRS**:
 The attested value of a record's `srs` base field. For a location that holds coordinates, it names the spatial reference system they are written in. An `h3` or `geohash` location is a cell whose system the encoding fixes, and an address has none, so for these the SRS does not affect the geometry. An SRS never names a system the location is to be transformed into.
@@ -113,7 +122,7 @@ Said of a record the index has a geometry for, whether or not it is revoked. Lis
 
 **Compliant**:
 Said of a record that conforms to the Location Protocol spec version it claims, where that version is one the rule set lists: its schema has that version's field names, with the base fields typed as that version requires, and all four of its base-field values are compliant. A record stays compliant when a newer spec version is released. Legacy records are never compliant, and neither is a record that is not location-valid. It describes form, never whether the claim is true.
-Also said of a single base-field value (a compliant `srs`, a compliant location type) that meets the rule for its field in the record's claimed version, as the rule set applies it. A record is compliant only if all four of its base-field values are. Where the spec leaves a rule to implementers, as with which `srs` forms are accepted, the rule set decides.
+Also said of a single base-field value (a compliant `srs`, a compliant location type) that meets the rule for its field in the record's claimed version, as the rule set applies it. A record is compliant only if all four of its base-field values are. Where the spec leaves a rule to implementers, as with whether shorthand `srs` codes are accepted, the rule set decides.
 _Avoid_: valid, verified, trusted
 
 **Flag**:
@@ -126,6 +135,9 @@ _Avoid_: generation (that word is for schemas), invalid version
 
 **Location type registry**:
 The spec's list of location types, which can differ between spec versions. A location type is compliant only if it is in the registry of the record's claimed version; the rule set counts `coordinate-decimal+lat-lon` as in the 0.2 registry ahead of the spec change.
+
+**Raw data**:
+A record's attestation data exactly as the index received it, before decoding: ABI-encoded data for an onchain attestation, the signed package for an offchain one. It is kept so that anyone can re-verify the record.
 
 **Signed package**:
 The JSON object that carries an offchain attestation together with its signature and signer, as EAS tools produce it.
@@ -162,10 +174,10 @@ The engine failing on one attestation, as opposed to reporting on it. The record
 When the attested event happened, as opposed to when the attestation was made. The index derives it from the event timestamp.
 
 **Issue lookup table**:
-The table that maps each issue code to its message and to the flag it affects. A record stores issue codes; the table gives their meaning.
+The table that maps each issue code to its message and to the flag it affects. A record stores each issue's code, the field it concerns and any detail; the table gives the code's meaning.
 
 **Testnet**:
-Said of a chain, and of every record on it, that is a test network and not a main network.
+Said of a chain, and of every record on it, that is a test network and not mainnet.
 
 **Supported chain**:
 A chain the index knows: it is listed, and an offchain attestation for it can be accepted. Not every supported chain is synced.
@@ -191,7 +203,7 @@ _Avoid_: tier, version (that word is for the attested `lp_version`)
 One way a schema deviates from its generation's spec. A problem never blocks indexing; some problems rule out compliance for the schema's records.
 
 **Origin**:
-How the index first learned of a schema: found on EAS Scan, looked up for a submission, or registered with the index.
+How the index first learned of a schema: found on EAS Scan, or registered with the index. It never changes.
 _Avoid_: source (that word is for records)
 
 **Rule set**:
@@ -206,6 +218,9 @@ _Avoid_: registered (unqualified)
 
 ### Read API
 
+**List query**:
+A read-API request that returns many records, through a collection or the REST list route, as opposed to fetching one record by its UID.
+
 **Collection**:
 A set of records the read API serves as one layer: every record, or every record on one schema across all chains.
 
@@ -215,6 +230,6 @@ A set of records the read API serves as one layer: every record, or every record
 - A **Schema** has one UID on every chain, so its **Collection** spans chains.
 - A **Record** has at most one **Geometry**. A record that is not **location-valid** has none.
 - A **Record** that is not **location-valid** is never **compliant**.
-- The spec's validation flow checks a record's **Base fields** first, then checks its **Location** against its **Location type**. **Location-valid** is the second check. The first check is part of what makes a record **compliant**, which needs both to pass. The rule set applies both checks more strictly than the flow does, and records every failure as an **Issue** rather than stopping at the first.
+- The spec's validation flow tests a record's **Base fields** first, then tests its **Location** against its **Location type**. **Location-valid** is the second test. The first test is part of what makes a record **compliant**, which needs both to pass. The rule set applies both tests more strictly than the flow does, and records every failure as an **Issue** rather than stopping at the first.
 - A **Record** is judged against the **Version** it claims, and its **Schema**'s **Generation** must match that version.
 - Every false **Flag** is explained by at least one **Issue**: a record that is not location-valid carries one that affects location-valid, and a location-valid record that is not compliant carries one that affects compliant.
