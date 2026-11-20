@@ -6,7 +6,9 @@ import 'package:on_chain/on_chain.dart';
 // The decoder's address type is not exported from the main entry point.
 import 'package:on_chain/solidity/address/core.dart';
 
+import 'cells.dart';
 import 'compliance.dart';
+import 'coordinates.dart';
 import 'event_time.dart';
 import 'location.dart';
 import 'rule_set.dart';
@@ -169,23 +171,71 @@ ProcessResult processAttestation(ProcessItem item) {
   if (system == null) issues.add(const Issue('unsupported_srs', field: 'srs'));
   final locationType = base['location_type'];
   final type = locationType is String ? locationType.toLowerCase() : null;
+  // A location held in `bytes` is read as the UTF-8 text it holds (O4).
+  final location =
+      schemaFields(
+        item.schemaString,
+      ).contains((type: 'bytes', name: 'location'))
+      ? _utf8Text(base['location'] as String)
+      : base['location'];
   // The location is parsed whether or not its `srs` resolves.
   Geometry? geometry;
   if (geoJsonLocationTypes.containsKey(type)) {
-    final read = parseGeoJson(base['location'], geoJsonLocationTypes[type]);
+    final read = parseGeoJson(location, geoJsonLocationTypes[type]);
     if (read != null && read.wrapped) {
       issues.add(const Issue('location_wrapped_in_feature', field: 'location'));
     }
     // GeoJSON is x then y whatever the `srs` says.
     geometry = _place(read?.shape, base['srs'], system, issues);
+    if (read != null) _noteAxisOrder(false, base['srs'], system, issues);
   } else if (type == wktLocationType) {
     // The axis order of WKT is the one its `srs` defines, and latitude first
     // where the `srs` does not resolve.
     final shape = parseWkt(
-      base['location'],
+      location,
       latitudeFirst: system?.latitudeFirst ?? true,
     );
     geometry = _place(shape, base['srs'], system, issues);
+  } else if (type == h3LocationType || type == geohashLocationType) {
+    // A cell is on the WGS84 globe whatever the `srs` says.
+    final read = type == h3LocationType
+        ? readH3(location)
+        : readGeohash(location);
+    if (read == null) {
+      issues.add(const Issue('invalid_location', field: 'location'));
+    }
+    geometry = read?.cell;
+  } else if (pairLocationTypes.containsKey(type)) {
+    geometry = _placePair(
+      parsePair(location),
+      pairLocationTypes[type],
+      base['srs'],
+      system,
+      issues,
+    );
+  } else if (type == pairArrayLocationType) {
+    geometry = _placePair(
+      parsePairArray(location),
+      false,
+      base['srs'],
+      system,
+      issues,
+    );
+  } else if (type == scaledCoordinatesLocationType) {
+    // x is the longitude (D21).
+    geometry = _placePair(
+      parseScaledCoordinates(location),
+      false,
+      base['srs'],
+      system,
+      issues,
+    );
+  } else if (type == addressLocationType) {
+    // Location-valid when not blank (D19), with no geometry until geocoding
+    // exists.
+    if (location is! String || location.trim().isEmpty) {
+      issues.add(const Issue('invalid_location', field: 'location'));
+    }
   } else {
     issues.add(
       const Issue('unrecognised_location_type', field: 'location_type'),
@@ -249,6 +299,64 @@ Geometry? _place(
   return system == null ? null : shape;
 }
 
+/// Records `axis_order_differs_from_srs` where a location type that puts
+/// latitude first or not, as [latitudeFirst] says, is under an `srs`
+/// identifier whose degree axes are in the other order (D8).
+void _noteAxisOrder(
+  bool latitudeFirst,
+  Object? srs,
+  SrsSystem? system,
+  List<Issue> issues,
+) {
+  if (system != null &&
+      system.projected == null &&
+      isSrsIdentifier(srs) &&
+      system.latitudeFirst != latitudeFirst) {
+    issues.add(const Issue('axis_order_differs_from_srs', field: 'srs'));
+  }
+}
+
+/// Judges a coordinate pair, latitude first where [latitudeFirst] says so,
+/// and places it. Where that is null, only the numbers can prove the order
+/// (O5).
+Geometry? _placePair(
+  (double, double)? pair,
+  bool? latitudeFirst,
+  Object? srs,
+  SrsSystem? system,
+  List<Issue> issues,
+) {
+  if (pair == null) return _place(null, srs, system, issues);
+  final (a, b) = pair;
+  // A value above 90 can only be the longitude. The index never guesses.
+  // Two equal values are the same point in either order.
+  if (latitudeFirst == null && a.abs() <= 90 && b.abs() <= 90 && a != b) {
+    issues.add(const Issue('axis_order_unknown', field: 'location'));
+    return null;
+  }
+  final position = (latitudeFirst ?? b.abs() > 90) ? [b, a] : [a, b];
+  final geometry = _placeDegrees(Point.build(position), srs, system, issues);
+  if (latitudeFirst != null) {
+    _noteAxisOrder(latitudeFirst, srs, system, issues);
+  }
+  return geometry;
+}
+
+/// Judges a location of a type that is degrees by definition, longitude
+/// first, and places it: its range is checked whatever the `srs` (D16).
+Geometry? _placeDegrees(
+  Point point,
+  Object? srs,
+  SrsSystem? system,
+  List<Issue> issues,
+) {
+  if (!_within(point.calculateBounds(), degreeRange)) {
+    issues.add(const Issue('invalid_location', field: 'location'));
+    return null;
+  }
+  return _place(point, srs, system, issues);
+}
+
 /// Places [shape], whose positions are x then y in the [projected] system, in
 /// CRS84. Where it cannot, it records the issue that says why and gives no
 /// geometry.
@@ -276,6 +384,16 @@ bool _within(Box box, Bounds bounds) =>
     box.maxX <= bounds.maxX &&
     bounds.minY <= box.minY &&
     box.maxY <= bounds.maxY;
+
+/// The text that bytes, as `0x` hex, hold as UTF-8, or null when they hold
+/// none.
+String? _utf8Text(String hex) {
+  try {
+    return utf8.decode(BytesUtils.fromHexString(hex));
+  } on FormatException {
+    return null;
+  }
+}
 
 /// Reads data that is a signed package, as EAS Scan returns an offchain
 /// attestation's; null for ABI hex.

@@ -69,6 +69,8 @@ test('a synced attestation is served in full: its raw data, tx_hash, lower-cased
     location_valid: true,
     compliant: false,
     issues: [
+      // GeoJSON is longitude first under an EPSG:4326 identifier (D8).
+      { ...info.issues.find((kind) => kind.code === 'axis_order_differs_from_srs'), field: 'srs', detail: null },
       { ...info.issues.find((kind) => kind.code === 'unknown_lp_version'), field: 'lp_version', detail: null },
       {
         ...info.issues.find((kind) => kind.code === 'event_timestamp_read_as_milliseconds'),

@@ -1,5 +1,5 @@
 /// The rule set's version. Bump it whenever a rule changes.
-const rulesVersion = '6';
+const rulesVersion = '8';
 
 /// The spec versions the rule set lists.
 const specVersions = ['0.1', '0.2.0'];
@@ -25,9 +25,55 @@ const geoJsonLocationTypes = <String, String?>{
   'geojson-feature': null,
 };
 
+/// The location types the location pass reads as a coordinate pair, whatever
+/// their letter case (O4, O5), each with whether its name puts latitude
+/// first, or null where only the numbers can prove the order.
+const pairLocationTypes = <String, bool?>{
+  'coordinate-decimal+lon-lat': false,
+  'coordinate-decimal+lat-lon': true,
+  'decimaldegrees<string>': null,
+  'decimaldegrees': null,
+  'coordinate-decimal': null,
+};
+
+/// The location type the location pass reads as a `string[]` of two numbers,
+/// longitude first, whatever its letter case (O4).
+const pairArrayLocationType = 'coordinate-decimal/lon-lat';
+
+/// The location type the location pass reads as the spec's
+/// `scaledCoordinates`, whatever its letter case (D21).
+const scaledCoordinatesLocationType = 'scaledcoordinates';
+
+/// The location type the location pass reads as a street address, whatever
+/// its letter case. The engine gives an address no geometry (design §7.3).
+const addressLocationType = 'address';
+
 /// The location type the location pass reads as WKT, whatever its letter case
 /// (O4).
 const wktLocationType = 'wkt';
+
+/// The location type the location pass reads as a geohash, whatever its
+/// letter case (O4).
+const geohashLocationType = 'geohash';
+
+/// How many of a geohash's characters its geometry is drawn from (design §14).
+/// A geohash of any length is location-valid (D17), but past 12 characters,
+/// a cell about 4 cm by 2 cm, the rectangle is too small to tell from a point,
+/// and past about 20 it collapses to one. The characters after the 12th are
+/// ignored.
+const geohashPrecisionCap = 12;
+
+/// The location type the location pass reads as an H3 cell index, whatever
+/// its letter case (O4). Its geometry is the cell's boundary, with these
+/// choices (design §14):
+///
+/// - An index that fits the pattern (D22) but is not a real cell is
+///   location-valid, with no geometry and no issue.
+/// - A boundary that crosses the antimeridian is cut there into a
+///   multipolygon of the parts either side of it, as RFC 7946 asks, and one
+///   that circles a pole is a polygon closed along the pole. Where an edge
+///   meets the antimeridian is found along the edge, in degrees.
+const h3LocationType = 'h3';
 
 /// A range of x and y values, ends included.
 typedef Bounds = ({double minX, double maxX, double minY, double maxY});

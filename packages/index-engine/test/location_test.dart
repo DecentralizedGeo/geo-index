@@ -294,6 +294,7 @@ void main() {
       // version's registry has.
       expect(result['issues'], [
         issue('location_wrapped_in_feature', 'location'),
+        issue('axis_order_differs_from_srs', 'srs'),
         issue('missing_base_field', 'lp_version'),
         issue('location_type_not_in_registry', 'location_type'),
       ]);
@@ -354,6 +355,10 @@ void main() {
       test('finds ($x, $y) under $srs '
           '${inRange ? 'in range' : 'out of range'}', () {
         final result = built({'srs': srs, 'location': pointAt(x, y)});
+        // GeoJSON, longitude first, under an EPSG:4326 identifier (D8).
+        final axisOrder = [
+          if (srs == 'EPSG:4326') issue('axis_order_differs_from_srs', 'srs'),
+        ];
 
         expect(result['locationValid'], inRange);
         if (inRange) {
@@ -361,11 +366,12 @@ void main() {
             'type': 'Point',
             'coordinates': [x, y],
           });
-          expect(result['issues'], isEmpty);
+          expect(result['issues'], axisOrder);
         } else {
           expect(result['geometry'], null);
           expect(locationIssues(result), [
             issue('invalid_location', 'location'),
+            ...axisOrder,
           ]);
         }
         expectInvariants(result);
@@ -755,8 +761,10 @@ void main() {
       expect(result['locationValid'], true);
       expect(result['compliant'], false);
       // A legacy record: no version field, and `LineString` is a reading for
-      // geometry only, in no listed version's registry.
+      // geometry only, in no listed version's registry. GeoJSON is longitude
+      // first under EPSG:4326 (D8).
       expect(result['issues'], [
+        issue('axis_order_differs_from_srs', 'srs'),
         issue('missing_base_field', 'lp_version'),
         issue('location_type_not_in_registry', 'location_type'),
       ]);
@@ -791,7 +799,8 @@ void main() {
       expect(result['sourceSrid'], 4326);
       expect(result['locationValid'], true);
       expect(result['compliant'], true);
-      expect(result['issues'], isEmpty);
+      // GeoJSON is longitude first under EPSG:4326 (D8).
+      expect(result['issues'], [issue('axis_order_differs_from_srs', 'srs')]);
       expectInvariants(result);
     });
 

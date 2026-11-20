@@ -49,6 +49,8 @@ test('a record whose location is a GeoJSON LineString is served with a CRS84 lin
     // A legacy record: it has no version field, and `LineString` is in no listed version's registry.
     compliant: false,
     issues: [
+      // GeoJSON is longitude first under EPSG:4326 (D8).
+      expect.objectContaining({ code: 'axis_order_differs_from_srs', field: 'srs', affects: 'none' }),
       expect.objectContaining({ code: 'missing_base_field', field: 'lp_version', affects: 'compliant' }),
       expect.objectContaining({ code: 'location_type_not_in_registry', field: 'location_type', affects: 'compliant' }),
     ],
@@ -73,7 +75,8 @@ test('a record whose location is a GeoJSON Polygon is served with a CRS84 polygo
     source_srid: 4326,
     location_valid: true,
     compliant: true,
-    issues: [],
+    // GeoJSON is longitude first under EPSG:4326 (D8).
+    issues: [expect.objectContaining({ code: 'axis_order_differs_from_srs', field: 'srs', affects: 'none' })],
   });
 });
 

@@ -54,6 +54,20 @@ Map<String, Map<String, Object?>> recordedPageItems(
   };
 }
 
+/// The 1,742 attestations of the 2026-11-18 rules-vs-data review as raw data,
+/// built by `tool/build_rules_vs_data_sample.dart`: `schemas` maps each schema
+/// UID to its string, and each of `attestations` has its chain id, schema UID,
+/// UID, time, whether it is offchain, and its ABI data.
+Map<String, Object?> rulesVsDataSample() => jsonDecode(
+  utf8.decode(
+    gzip.decode(
+      File(
+        '../../test/fixtures/rules-vs-data/sample.json.gz',
+      ).readAsBytesSync(),
+    ),
+  ),
+);
+
 /// An item's ABI data: its data, or a signed package's `sig.message.data`.
 String abiData(Map<String, Object?> item) {
   final data = item['data'] as String;
@@ -289,10 +303,39 @@ const fixtures = [
 ];
 
 void main() {
+  setUpAll(() => loadH3('build/libh3.so'));
+
   group('process', () {
     test('both invariants hold on every fixture', () {
       for (final name in fixtures) {
         expectInvariants(process(recordedItem(name)));
+      }
+    });
+
+    test('both invariants hold on every attestation of the rules-vs-data '
+        'sample', () {
+      final sample = rulesVsDataSample();
+      final schemas = (sample['schemas'] as Map).cast<String, String>();
+      final attestations = (sample['attestations'] as List).cast<Map>();
+      final response = handle({
+        'id': 'p1',
+        'cmd': 'process',
+        'input': {
+          'items': [
+            for (final attestation in attestations)
+              {
+                'schema': schemas[attestation['schema']],
+                'data': attestation['data'],
+                'time': attestation['time'],
+              },
+          ],
+        },
+      });
+      final results = (response['result'] as Map)['results'] as List;
+      expect(results, hasLength(1742));
+      for (final (i, result) in results.cast<Map<String, Object?>>().indexed) {
+        expect(result, isNot(contains('error')), reason: '${attestations[i]}');
+        expectInvariants(result);
       }
     });
 
@@ -332,6 +375,11 @@ void main() {
         'locationValid': true,
         'compliant': false,
         'issues': [
+          {
+            'code': 'axis_order_differs_from_srs',
+            'field': 'srs',
+            'detail': null,
+          },
           {'code': 'unknown_lp_version', 'field': 'lp_version', 'detail': null},
           {
             'code': 'event_timestamp_read_as_milliseconds',
@@ -376,6 +424,11 @@ void main() {
         'locationValid': true,
         'compliant': false,
         'issues': [
+          {
+            'code': 'axis_order_differs_from_srs',
+            'field': 'srs',
+            'detail': null,
+          },
           {'code': 'missing_base_field', 'field': 'lp_version', 'detail': null},
         ],
         'dataHex': abiData(item),
@@ -462,7 +515,13 @@ void main() {
         'sourceSrid': 4326,
         'locationValid': true,
         'compliant': true,
-        'issues': <Object?>[],
+        'issues': [
+          {
+            'code': 'axis_order_differs_from_srs',
+            'field': 'srs',
+            'detail': null,
+          },
+        ],
       });
     });
 
@@ -672,6 +731,11 @@ void main() {
         expect(result['eventTime'], 1748871151);
         expect(result['extras'], isNot(contains('eventTimestamp')));
         expect(result['issues'], [
+          {
+            'code': 'axis_order_differs_from_srs',
+            'field': 'srs',
+            'detail': null,
+          },
           {'code': 'missing_base_field', 'field': 'lp_version', 'detail': null},
         ]);
         expectInvariants(result);
@@ -1076,6 +1140,11 @@ void main() {
         'locationValid': true,
         'compliant': false,
         'issues': [
+          {
+            'code': 'axis_order_differs_from_srs',
+            'field': 'srs',
+            'detail': null,
+          },
           {'code': 'missing_base_field', 'field': 'lp_version', 'detail': null},
         ],
       });

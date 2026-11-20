@@ -248,7 +248,7 @@ test('a list record carries the attestation, its base fields as attested, its fl
         signature_status: 'not_verified',
         location_valid: true,
         compliant: false,
-        issues: ['unknown_lp_version', 'event_timestamp_read_as_milliseconds'],
+        issues: ['axis_order_differs_from_srs', 'unknown_lp_version', 'event_timestamp_read_as_milliseconds'],
         ingested_at: expect.any(Number),
         updated_at: expect.any(Number),
       },
