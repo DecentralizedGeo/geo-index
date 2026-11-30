@@ -46,3 +46,7 @@ docker compose up --build --detach --wait
 ```
 
 `scripts/smoke.sh` does that and passes only when `GET /health` reports the database and the engine up; CI runs it beside `mise run check`. The admin routes need `Authorization: Bearer <ADMIN_TOKEN>` and are off when `ADMIN_TOKEN` is unset.
+
+## Deployment
+
+The live service runs on Coolify from the `production` branch, using `compose.prod.yaml`. [docs/deploy.md](docs/deploy.md) covers setup, releasing and rollback.

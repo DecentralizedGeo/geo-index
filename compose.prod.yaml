@@ -1,0 +1,35 @@
+# The production stack, as Coolify deploys it from the `production` branch
+# (docs/deploy.md): the service built from the Dockerfile, and PostGIS on a
+# named volume. No host ports are published; Coolify's proxy ends TLS for the
+# service's domain and forwards to port 3000. Set POSTGRES_PASSWORD and
+# ADMIN_TOKEN in Coolify's environment variables.
+services:
+  geo-index:
+    build: .
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://geo_index:${POSTGRES_PASSWORD:?}@db:5432/geo_index
+      ADMIN_TOKEN: ${ADMIN_TOKEN:?}
+      # Behind Coolify's proxy, so links take the forwarded https scheme and host.
+      TRUST_PROXY: "true"
+    depends_on:
+      db:
+        condition: service_healthy
+  db:
+    image: postgis/postgis:17-3.5
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: geo_index
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: geo_index
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      # Over TCP, so it fails while the image's init scripts run on the socket only.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U geo_index -d geo_index"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+
+volumes:
+  db-data:
