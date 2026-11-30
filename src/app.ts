@@ -722,6 +722,7 @@ const listParameters = {
     maximum: 253402300799,
     description:
       'Unix seconds: keeps the records whose `updated_at` is at or after this second, oldest change first, revoked records included. ' +
+      'A record revoked since the last pull appears again, with its `revocation_time` set. ' +
       'A consumer pulls again from an overlap before the latest `updated_at` it holds and upserts each record by its id, since a record ' +
       'stored late can fall behind its position. It pulls with `has_geometry=any` to hear of a record that lost its geometry or ' +
       'stopped being location-valid, which the default leaves out.',

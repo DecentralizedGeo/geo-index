@@ -746,6 +746,33 @@ void main() {
   // Recorded attestations (fixtures README, "Single attestations"): a line and
   // a polygon, and two locations that are not what their type names.
   group('a real record', () {
+    // The two recorded pages the service tests sync for #17 (fixtures README,
+    // "Recorded pages"): GeoJSON that is not GeoJSON, `address` locations and
+    // a `1.0.0` claim on one; the one real line, EPSG:3857 points and polygons
+    // and lat-lon text pairs on the other. Few of these attestations are in
+    // the rules-vs-data sample.
+    for (final (page, schemaUid, count) in [
+      (
+        'sepolia-0x3902cc7b-page-1.json',
+        '0x3902cc7b8e415eb1ed9ac496431c31c88023cdbde0821cbb81195a8bcf74fffd',
+        24,
+      ),
+      (
+        'sepolia-legacy-after-0xd8282b9d.json',
+        '0xba4171c92572b1e4f241d044c32cdf083be9fd946b8766977558ca6378c824e2',
+        30,
+      ),
+    ]) {
+      test('both invariants hold on every attestation of $page', () {
+        final items = recordedPageItems(page, schemaUid);
+
+        expect(items, hasLength(count));
+        for (final item in items.values) {
+          expectInvariants(process(item));
+        }
+      });
+    }
+
     test('whose location is a LineString under "LineString" is mapped as a '
         'line', () {
       final result = process(recordedItem('sepolia-legacy-linestring.json'));
