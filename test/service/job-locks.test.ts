@@ -303,3 +303,36 @@ describe('the scheduled jobs on a fresh index', () => {
     await vi.waitFor(async () => expect(await recordCount(service)).toBe(proofModeCount), { timeout: 10_000 });
   });
 });
+
+describe('a service closed while its first discovery is under way', () => {
+  let easScan: FakeEasScan;
+  let service: Service;
+  const options = (): ServiceOptions => ({ adminToken: 'the-admin-secret', easScanUrl: (chain) => easScan.urlFor(chain.chain_id) });
+  beforeAll(async () => {
+    easScan = await startFakeEasScan({ [sepolia]: recorded('sepolia-schema-page.json') }, { [sepolia]: [proofModePage] });
+    service = await startService(options());
+  });
+  afterAll(async () => {
+    await service.close();
+    await easScan.close();
+  });
+
+  test('starts none of its other scheduled jobs once discovery returns', async () => {
+    const logs: string[] = [];
+    const failedJobs = () => logs.map((line) => JSON.parse(line) as { job?: string }).flatMap(({ job }) => (job === undefined ? [] : [job]));
+    const hold = easScan.hold();
+    await service.restart({ ...options(), schedule: { discover: hour, sync: hour, reprocess: hour }, logs });
+    expect(await Promise.race([hold.reached.then(() => true), setTimeout(5_000, false)]), 'discovery reaches EAS Scan').toBe(true);
+
+    // Closing waits for discovery's lock session, so discovery is let through once the close has begun.
+    const closing = service.restart(options());
+    await setTimeout(100);
+    hold.release();
+    await closing;
+
+    // Discovery, finishing against the closed service, fails; the jobs after it would fail a moment later.
+    await vi.waitFor(() => expect(failedJobs()).toContain('discover'), { timeout: 5_000 });
+    await setTimeout(200);
+    expect(failedJobs()).toEqual(['discover']);
+  });
+});
