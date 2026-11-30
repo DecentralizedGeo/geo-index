@@ -36,7 +36,12 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const jobs = {
     discover: () => runExclusively(pool, 'discover', () => discoverSchemas(pool, options.enginePath)),
     sync: (scope: SyncScope = {}) => runExclusively(pool, 'sync', () => syncAttestations(pool, options.enginePath, scope)),
-    reprocess: () => runExclusively(pool, 'reprocess', () => reprocessRecords(pool, options.enginePath)),
+    reprocess: () =>
+      runExclusively(pool, 'reprocess', () =>
+        reprocessRecords(pool, options.enginePath, ({ chain_id, uid }, error) =>
+          app.log.warn({ err: error, chain_id, uid }, 'reprocess could not store this record, which keeps its stored result'),
+        ),
+      ),
   };
 
   const app = Fastify({
