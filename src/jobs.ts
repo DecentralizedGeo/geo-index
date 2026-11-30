@@ -1,0 +1,40 @@
+import type pg from 'pg';
+
+/** The jobs that keep the index current: each has an admin trigger and a timer. */
+export type JobName = 'discover' | 'sync' | 'reprocess';
+
+/**
+ * Runs a job under its Postgres advisory lock (design §6), so that two runs of
+ * one job never overlap, whether on this instance or on another one sharing the
+ * database. Returns whether it ran: false, having run nothing, when a run of
+ * the job is already in progress.
+ *
+ * The lock is held by a session of its own, which is kept for the whole run.
+ * When the database ends that session mid-run, the lock goes with it: the run
+ * fails with the session's error once it returns, and the broken session leaves the pool.
+ */
+export async function runExclusively(pool: pg.Pool, job: JobName, run: () => Promise<void>): Promise<boolean> {
+  const key = `geo-index ${job}`;
+  const session = await pool.connect();
+  // Unheard, an error on the held session would stop the service.
+  let lost: Error | undefined;
+  const onError = (error: Error) => {
+    lost ??= error;
+  };
+  session.on('error', onError);
+  try {
+    const { rows } = await session.query<{ locked: boolean }>('SELECT pg_try_advisory_lock(hashtext($1)) AS locked', [key]);
+    if (!rows[0].locked) return false;
+    try {
+      await run();
+    } finally {
+      if (!lost) await session.query('SELECT pg_advisory_unlock(hashtext($1))', [key]);
+    }
+    if (lost) throw lost;
+    return true;
+  } finally {
+    // A healthy session goes back to the pool, which listens to it again; a lost one is discarded, still heard.
+    if (!lost) session.off('error', onError);
+    session.release(lost);
+  }
+}

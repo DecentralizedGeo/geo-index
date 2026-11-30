@@ -1,1 +1,1 @@
-{"query":"query { schemata(where: { AND: [{ schema: { contains: \"srs\" } }, { schema: { contains: \"location\" } }] }, take: 300) { schema resolver revocable } }"}
+{"query":"query($skip: Int!) { schemata(where: { AND: [{ schema: { contains: \"srs\" } }, { schema: { contains: \"location\" } }] }, orderBy: [{ id: asc }], skip: $skip, take: 300) { schema resolver revocable } }","variables":{"skip":0}}

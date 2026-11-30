@@ -1,7 +1,16 @@
-# PostGIS for development and tests. DB_PORT sets the host port, and
-# COMPOSE_PROJECT_NAME keeps one copy per worktree, so suites in separate
-# worktrees can run at the same time.
+# PostGIS for development and tests, and the service built from the Dockerfile.
+# DB_PORT and SERVICE_PORT set the host ports, and COMPOSE_PROJECT_NAME keeps
+# one copy per worktree, so stacks in separate worktrees can run at the same time.
 services:
+  geo-index:
+    build: .
+    environment:
+      DATABASE_URL: postgres://geo_index:geo_index@db:5432/geo_index
+    ports:
+      - "127.0.0.1:${SERVICE_PORT:-3000}:3000"
+    depends_on:
+      db:
+        condition: service_healthy
   db:
     image: postgis/postgis:17-3.5
     environment:

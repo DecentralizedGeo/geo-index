@@ -6,9 +6,10 @@ import { Ajv } from 'ajv';
 import pg from 'pg';
 import { buildApp } from '../../src/app.ts';
 import { type ChainConfig, readChainConfig } from '../../src/chains.ts';
+import type { Schedule } from '../../src/scheduler.ts';
 import { engineBinary } from './engine.ts';
 
-const serverUrl = `postgres://geo_index:geo_index@127.0.0.1:${process.env.DB_PORT ?? '5432'}`;
+export const serverUrl = `postgres://geo_index:geo_index@127.0.0.1:${process.env.DB_PORT ?? '5432'}`;
 
 /** The real chain config file. */
 export const configuredChains = readChainConfig();
@@ -21,11 +22,23 @@ export interface ServiceOptions {
   chains?: ChainConfig[];
   /** Replaces each synced chain's EAS Scan URL, as a fake EAS Scan server does. */
   easScanUrl?: (chain: ChainConfig) => string;
+  /** The jobs to run on timers; none by default. */
+  schedule?: Schedule;
+  /** Whether to trust a proxy's X-Forwarded-* headers; off by default. */
+  trustProxy?: boolean;
+  /** Collects the service's log, one JSON line per entry as it writes them; no log by default. */
+  logs?: string[];
 }
 
 export interface Response {
   status: number;
   body: unknown;
+}
+
+/** What a test reads of an OpenAPI document. */
+export interface OpenApiDocument {
+  info: { description?: string };
+  paths: Record<string, Record<string, { parameters?: { name: string; in: string; description?: string }[] }>>;
 }
 
 export interface Service {
@@ -39,8 +52,17 @@ export interface Service {
     template: string,
     options?: { params?: Record<string, string>; headers?: Record<string, string>; url?: string },
   ): Promise<Response>;
+  /** The service's OpenAPI document, its public API documentation. */
+  document: OpenApiDocument;
   /** Stops the service and starts it again on the same database. */
   restart(options?: ServiceOptions): Promise<void>;
+  /** Drops the service's database while the service runs, so it can no longer reach it. */
+  dropDatabase(): Promise<void>;
+  /**
+   * Ends, from another connection, each database session that holds an advisory
+   * lock on the service's database, as a database restart or failover does; returns how many.
+   */
+  terminateLockSessions(): Promise<number>;
   close(): Promise<void>;
 }
 
@@ -48,8 +70,11 @@ export async function startService(options: ServiceOptions = {}): Promise<Servic
   const database = `geo_index_test_${randomUUID().replaceAll('-', '')}`;
   await runOnMaintenanceDatabase(`CREATE DATABASE ${database}`);
 
-  const build = ({ adminToken, enginePath = engineBinary, chains = configuredChains, easScanUrl }: ServiceOptions) =>
+  const build = ({ adminToken, enginePath = engineBinary, chains = configuredChains, easScanUrl, schedule, trustProxy, logs }: ServiceOptions) =>
     buildApp({
+      schedule,
+      trustProxy,
+      logger: logs && { stream: { write: (line: string) => void logs.push(line) } },
       databaseUrl: `${serverUrl}/${database}`,
       enginePath,
       adminToken,
@@ -67,6 +92,7 @@ export async function startService(options: ServiceOptions = {}): Promise<Servic
   const ajv = new Ajv({ strict: false });
 
   return {
+    document,
     async request(method, template, { params = {}, headers = {}, url } = {}) {
       const response = await app.inject({
         method,
@@ -82,7 +108,8 @@ export async function startService(options: ServiceOptions = {}): Promise<Servic
       }
       const documented = document.paths?.[template]?.[method.toLowerCase()]?.responses?.[String(response.statusCode)];
       if (!documented) throw new Error(`${method} ${template} answered ${response.statusCode}, which its OpenAPI document does not list`);
-      const schema = documented.content?.['application/json']?.schema;
+      // The schema documented for the media type the response has.
+      const schema = documented.content?.[String(response.headers['content-type']).split(';')[0]]?.schema;
       if (schema && !ajv.validate(schema, body)) {
         throw new Error(`${method} ${template} ${response.statusCode} does not match its OpenAPI document: ${ajv.errorsText()}`);
       }
@@ -93,18 +120,28 @@ export async function startService(options: ServiceOptions = {}): Promise<Servic
       await app.close();
       app = await build(restartOptions);
     },
+    async dropDatabase() {
+      await runOnMaintenanceDatabase(`DROP DATABASE ${database} WITH (FORCE)`);
+    },
+    async terminateLockSessions() {
+      const { rowCount } = await runOnMaintenanceDatabase(
+        `SELECT pg_terminate_backend(l.pid) FROM pg_locks l JOIN pg_database d ON d.oid = l.database
+         WHERE l.locktype = 'advisory' AND l.granted AND d.datname = '${database}'`,
+      );
+      return rowCount ?? 0;
+    },
     async close() {
       await app.close();
-      await runOnMaintenanceDatabase(`DROP DATABASE ${database} WITH (FORCE)`);
+      await runOnMaintenanceDatabase(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
     },
   };
 }
 
-async function runOnMaintenanceDatabase(sql: string): Promise<void> {
+async function runOnMaintenanceDatabase(sql: string): Promise<pg.QueryResult> {
   const client = new pg.Client({ connectionString: `${serverUrl}/geo_index` });
   await client.connect();
   try {
-    await client.query(sql);
+    return await client.query(sql);
   } finally {
     await client.end();
   }

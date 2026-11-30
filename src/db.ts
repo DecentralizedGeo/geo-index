@@ -3,7 +3,11 @@ import pg from 'pg';
 
 /** A pool whose sessions all run in UTC (design §8). */
 export function createPool(databaseUrl: string): pg.Pool {
-  return new pg.Pool({ connectionString: databaseUrl, options: '-c TimeZone=UTC' });
+  const pool = new pg.Pool({ connectionString: databaseUrl, options: '-c TimeZone=UTC' });
+  // An idle connection the database closes is dropped from the pool, and the
+  // next query reports the outage. Unheard, the error would stop the service.
+  pool.on('error', () => {});
+  return pool;
 }
 
 const migrationsDir = new URL('../migrations/', import.meta.url);
