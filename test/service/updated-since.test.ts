@@ -158,4 +158,5 @@ test('the public documentation says the index is permanent, and how a consumer p
   expect(updatedSince?.description).toMatch(/overlap/);
   expect(updatedSince?.description).toMatch(/upsert/);
   expect(updatedSince?.description).toMatch(/has_geometry=any/);
+  expect(updatedSince?.description).toMatch(/`revocation_time`/);
 });
