@@ -264,6 +264,7 @@ describe('a reprocess whose result for one record Postgres refuses', () => {
   let easScan: FakeEasScan;
   let service: Service;
   let before: Record;
+  const logs: string[] = [];
   // The first and third attestations on Base Sepolia's recorded ProofMode page 1, around the set-apart one.
   const others = ['0x5159fd2069e38ccd90030130bd63d31fb7b2899444fb099ed4b4fa637c73cbb1', '0xf566a32ae62d4ff7a8c63624e8c27102bdf248b75964f6f0c4b9cc50214477f1'];
   beforeAll(async () => {
@@ -275,7 +276,7 @@ describe('a reprocess whose result for one record Postgres refuses', () => {
     expect((await service.request('POST', '/admin/sync', { headers: bearer })).status).toBe(204);
     before = (await record(setApartAttestation.uid)).body as Record;
     // Then reprocessed under an engine whose geometry for the set-apart attestation Postgres refuses.
-    await service.restart({ ...options, enginePath: stubEngines.refusedGeometry });
+    await service.restart({ ...options, enginePath: stubEngines.refusedGeometry, logs });
   });
   afterAll(async () => {
     await service.close();
@@ -291,6 +292,14 @@ describe('a reprocess whose result for one record Postgres refuses', () => {
     expect(before).toMatchObject({ location_valid: true, rules_version: `${rulesVersion}-next` });
     expect((await record(setApartAttestation.uid)).body).toEqual(before);
     for (const uid of others) expect((await record(uid)).body).toMatchObject({ location_valid: true, rules_version: rulesVersion });
+  });
+
+  test('logs the record it could not store, by chain and uid', () => {
+    const entries = logs.map((line) => JSON.parse(line) as { chain_id?: string; uid?: string; msg: string });
+
+    expect(entries.filter((entry) => entry.uid !== undefined)).toEqual([
+      expect.objectContaining({ chain_id: String(baseSepolia), uid: setApartAttestation.uid, msg: expect.stringMatching(/could not store/) }),
+    ]);
   });
 });
 

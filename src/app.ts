@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import swagger from '@fastify/swagger';
-import Fastify, { type FastifyError, type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
+import Fastify, { type FastifyError, type FastifyInstance, type FastifyReply, type FastifyRequest, type FastifyServerOptions } from 'fastify';
 import { type ChainConfig, checkChainConfig, loadChains } from './chains.ts';
 import { createPool, migrate } from './db.ts';
 import { discoverSchemas } from './discovery.ts';
@@ -21,7 +21,8 @@ export interface AppOptions {
   schedule?: Schedule;
   /** Whether to trust a proxy's X-Forwarded-* headers, as the scheme and host of the links the service writes; off by default. */
   trustProxy?: boolean;
-  logger?: boolean;
+  /** Fastify's logger: true to log to stdout, or its options; no log by default. */
+  logger?: FastifyServerOptions['logger'];
 }
 
 /** Migrates the database, loads the chain config, and builds the HTTP service. */
@@ -35,7 +36,12 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const jobs = {
     discover: () => runExclusively(pool, 'discover', () => discoverSchemas(pool, options.enginePath)),
     sync: (scope: SyncScope = {}) => runExclusively(pool, 'sync', () => syncAttestations(pool, options.enginePath, scope)),
-    reprocess: () => runExclusively(pool, 'reprocess', () => reprocessRecords(pool, options.enginePath)),
+    reprocess: () =>
+      runExclusively(pool, 'reprocess', () =>
+        reprocessRecords(pool, options.enginePath, ({ chain_id, uid }, error) =>
+          app.log.warn({ err: error, chain_id, uid }, 'reprocess could not store this record, which keeps its stored result'),
+        ),
+      ),
   };
 
   const app = Fastify({
@@ -514,7 +520,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     });
   });
 
-  const stopScheduler = startScheduler(options.schedule ?? {}, jobs, (error) => app.log.error(error));
+  const stopScheduler = startScheduler(options.schedule ?? {}, jobs, (job, error) =>
+    app.log.error({ err: error, job }, `the scheduled ${job} run failed`),
+  );
   // The timers stop before the pool they use closes.
   app.addHook('onClose', async () => {
     stopScheduler();

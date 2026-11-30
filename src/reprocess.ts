@@ -3,6 +3,9 @@ import { fetchAttestationData, pageSize } from './eas-scan.ts';
 import { type InfoResult, processAttestations } from './engine.ts';
 import { infoBeforeRun, withChainCheck } from './sync.ts';
 
+/** Hears of a record a reprocess could not store, and why. */
+export type RefusedRecordLog = (record: { chain_id: string; uid: string }, error: unknown) => void;
+
 /** A stored record as a reprocess reads it. */
 interface StoredRecord {
   chain_id: string;
@@ -22,9 +25,10 @@ interface StoredRecord {
  * run's engine and rule-set versions. A record's `updated_at` moves only when
  * its result differs from the stored one (design §8). A run whose engine does
  * not answer `info` does not start, and each synced chain shows the error, as
- * for sync.
+ * for sync. A record whose result Postgres refuses keeps what is stored, and is
+ * passed to `log` with the error.
  */
-export async function reprocessRecords(pool: pg.Pool, enginePath: string): Promise<void> {
+export async function reprocessRecords(pool: pg.Pool, enginePath: string, log: RefusedRecordLog): Promise<void> {
   const { rows: chains } = await pool.query<{ chain_id: string }>('SELECT chain_id FROM chains WHERE synced');
   const info = await infoBeforeRun(pool, enginePath, chains);
   if (info === undefined) return;
@@ -38,14 +42,14 @@ export async function reprocessRecords(pool: pg.Pool, enginePath: string): Promi
        WHERE (r.chain_id, r.uid) > ($1, $2) ORDER BY r.chain_id, r.uid LIMIT $3`,
       [after.chain_id, after.uid, pageSize],
     );
-    await reprocessBatch(pool, enginePath, info, rows);
+    await reprocessBatch(pool, enginePath, info, rows, log);
     if (rows.length < pageSize) return;
     after = rows[rows.length - 1];
   }
 }
 
 /** Processes one batch of stored records and stores their results. */
-async function reprocessBatch(pool: pg.Pool, enginePath: string, info: InfoResult, batch: StoredRecord[]): Promise<void> {
+async function reprocessBatch(pool: pg.Pool, enginePath: string, info: InfoResult, batch: StoredRecord[], log: RefusedRecordLog): Promise<void> {
   // A record stored with unfetchable_data has no data: it is fetched again, alone, and processed if the fetch now
   // succeeds (design §9.2). One whose fetch fails again stays as stored, and the run goes on past it.
   const ready: (StoredRecord & { data: string })[] = [];
@@ -65,11 +69,12 @@ async function reprocessBatch(pool: pg.Pool, enginePath: string, info: InfoResul
     return [{ chain_id: stored.chain_id, uid: stored.uid, data: stored.data, ...result.base, ...withChainCheck(result, stored.chain_id) }];
   });
   // When Postgres refuses the batch, each record is stored alone, and one it refuses keeps what is stored, as one the
-  // engine faults on does, so that one record cannot stop the run.
+  // engine faults on does, so that one record cannot stop the run. Each one refused is logged, since it stays on the
+  // rules it was stored under.
   try {
     await storeResults(pool, info, records);
   } catch {
-    for (const record of records) await storeResults(pool, info, [record]).catch(() => {});
+    for (const record of records) await storeResults(pool, info, [record]).catch((error: unknown) => log(record, error));
   }
 }
 

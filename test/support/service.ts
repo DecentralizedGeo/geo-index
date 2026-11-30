@@ -26,6 +26,8 @@ export interface ServiceOptions {
   schedule?: Schedule;
   /** Whether to trust a proxy's X-Forwarded-* headers; off by default. */
   trustProxy?: boolean;
+  /** Collects the service's log, one JSON line per entry as it writes them; no log by default. */
+  logs?: string[];
 }
 
 export interface Response {
@@ -68,10 +70,11 @@ export async function startService(options: ServiceOptions = {}): Promise<Servic
   const database = `geo_index_test_${randomUUID().replaceAll('-', '')}`;
   await runOnMaintenanceDatabase(`CREATE DATABASE ${database}`);
 
-  const build = ({ adminToken, enginePath = engineBinary, chains = configuredChains, easScanUrl, schedule, trustProxy }: ServiceOptions) =>
+  const build = ({ adminToken, enginePath = engineBinary, chains = configuredChains, easScanUrl, schedule, trustProxy, logs }: ServiceOptions) =>
     buildApp({
       schedule,
       trustProxy,
+      logger: logs && { stream: { write: (line: string) => void logs.push(line) } },
       databaseUrl: `${serverUrl}/${database}`,
       enginePath,
       adminToken,
