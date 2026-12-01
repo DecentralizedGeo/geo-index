@@ -34,12 +34,14 @@ git push --force-with-lease origin <commit>:production
 The repository is public, so Coolify clones it over HTTPS with no key or GitHub App.
 
 1. **Point DNS at the server.** Add an `A` record for `indexer` pointing at the VPS's public IPv4 address, and wait until `dig +short indexer.decentralizedgeo.org` returns it. Let's Encrypt needs it to issue the certificate.
-2. **Create the resource.** In the project and environment of your choice: **+ New → Public Repository**, repository `https://github.com/DecentralizedGeo/geo-index`, branch `production`, build pack **Docker Compose**, compose file `/compose.prod.yaml`.
-3. **Set the domain.** On the `geo-index` service, set Domains to `https://indexer.decentralizedgeo.org:3000`. The `:3000` tells Coolify which container port to route to; the public URL stays on 443.
+2. **Create the resource.** In the project and environment of your choice: **+ New → Public Repository**. The form reads only the default branch, so enter the repository as `https://github.com/DecentralizedGeo/geo-index/tree/production` and press **Check Repository**: Branch then shows `production`. Keep build pack **Docker Compose**, base directory `/`, and pick `compose.prod.yaml` as the compose file. The scan selects `compose.yaml` by default, which is the development stack.
+3. **Set the domain.** Under **Manage Domains → Add domain**: service `geo-index`, protocol `https`, domain `indexer.decentralizedgeo.org`, port `3000` (type it; the greyed `3000` is only a placeholder). Leave Path empty, since the service serves its routes from the root.
 4. **Leave Coolify's own health check off.** The image's `HEALTHCHECK` probes `GET /health` from inside the container.
-5. **Set the secrets** under Environment Variables. Both are required, and the deploy fails while either is unset.
+5. **Set the secrets** under Environment Variables, in the Production rows. Both are required, and the deploy fails while either is unset. On each, turn **Buildtime** off and leave **Runtime** on: the image build doesn't need them.
    - `POSTGRES_PASSWORD`: letters and digits only, since it is placed in a connection URL. `openssl rand -hex 32` makes one.
-   - `ADMIN_TOKEN`: the bearer secret for the admin routes. `openssl rand -hex 32` again.
+   - `ADMIN_TOKEN`: the bearer secret for the admin routes. `openssl rand -hex 32` again, kept in a password manager.
+
+   Leave the rest as they are: Coolify manages `SERVICE_URL_*` and `SERVICE_FQDN_*`, and `compose.prod.yaml` sets the others. The **Preview deployments** rows can stay empty, since a Public Repository resource gets no pull request webhooks. If they are ever filled, give them their own values, never the production ones: a preview runs a pull request's code.
 6. **Deploy.** The first build compiles the Dart engine and the H3 C library, so it takes several minutes.
 
 PostGIS reads `POSTGRES_PASSWORD` only when its volume is first created. To change the password later, change it in the database too (`ALTER USER geo_index PASSWORD '…'`), or reset the database.
