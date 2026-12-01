@@ -1,5 +1,20 @@
 name: ci
-on: push
+# Pull requests are checked at their head, and main after each merge. Branch
+# pushes without a PR, and the production branch (which only fast-forwards to
+# commits main already passed), do not run. Changes that touch only Markdown or
+# docs/ skip CI; if main ever requires these checks, drop paths-ignore from
+# pull_request, or a docs-only PR waits on a check that never starts.
+on:
+  pull_request:
+    paths-ignore: ["**.md", "docs/**"]
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
+  workflow_dispatch:
+# A newer push to the same PR cancels its running checks; runs on main finish.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 permissions:
   contents: read
 jobs:
