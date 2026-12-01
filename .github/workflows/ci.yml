@@ -28,6 +28,11 @@ jobs:
       - run: mise run check
   smoke:
     runs-on: ubuntu-latest
+    env:
+      # Adds the CI-only layer cache and health interval; compose.yaml and the Dockerfile stay as Coolify builds them.
+      COMPOSE_FILE: compose.yaml:compose.ci.yaml
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Exposes ACTIONS_RUNTIME_TOKEN and the cache URL to later steps, which compose's build needs for the gha cache.
+      - uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
       - run: scripts/smoke.sh
