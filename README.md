@@ -9,8 +9,6 @@ Query geospatial records from any blockchain network that follows the base data 
 
 It is a Node/TypeScript server on PostGIS. Protocol logic lives in the [`location_protocol`](https://github.com/DecentralizedGeo/location-protocol-dart) Dart library, compiled to a native engine.
 
-See the [design](docs/design/2026-11-17-location-index-api-design.md), the [glossary](GLOSSARY.md) and [docs/](docs/README.md).
-
 ## Development
 
 Requires [mise](https://mise.jdx.dev/) (pins Node, pnpm, Dart and CMake), a C compiler, git and Docker with Compose.
@@ -48,3 +46,7 @@ The OpenAPI document is at `/openapi.json` and `GET /health` reports whether the
 ## Deployment
 
 The live service runs on Coolify from the `production` branch. See [docs/deploy.md](docs/deploy.md).
+
+## Glossary
+
+The project's terms are defined in [GLOSSARY.md](GLOSSARY.md).
