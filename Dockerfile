@@ -6,7 +6,8 @@ FROM dart:3.11.5 AS engine
 RUN apt-get update && apt-get install -y --no-install-recommends cmake build-essential git ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /engine
-COPY packages/index-engine/tool tool
+# Only the H3 build script, so edits to the other tools do not rebuild H3.
+COPY packages/index-engine/tool/build_h3.sh tool/build_h3.sh
 RUN tool/build_h3.sh build
 COPY packages/index-engine/pubspec.yaml packages/index-engine/pubspec.lock ./
 RUN dart pub get --enforce-lockfile
@@ -23,11 +24,13 @@ RUN pnpm install --prod --frozen-lockfile
 FROM node:24-slim
 WORKDIR /app
 COPY --from=deps /app/node_modules node_modules
+# The engine before the service's own files, so a change to those reuses the
+# engine layer without the engine stage.
+COPY --from=engine /engine/build/lp_engine /engine/build/libh3.so engine/
 COPY package.json ./
 COPY config config
 COPY migrations migrations
 COPY src src
-COPY --from=engine /engine/build/lp_engine /engine/build/libh3.so engine/
 ENV ENGINE_PATH=/app/engine/lp_engine
 USER node
 EXPOSE 3000

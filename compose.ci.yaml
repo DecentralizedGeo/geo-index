@@ -1,0 +1,14 @@
+# CI-only additions to compose.yaml, which the smoke job applies through
+# COMPOSE_FILE. The image's layers are cached in the GitHub Actions cache: max
+# mode keeps the engine stage's layers too, and a cache service failure does
+# not fail the build. The service's health is checked every second while it
+# starts, in place of the 5s default; compose needs the start period, the
+# image's 30s, beside it.
+services:
+  geo-index:
+    build:
+      cache_from: ["type=gha,scope=smoke"]
+      cache_to: ["type=gha,scope=smoke,mode=max,ignore-error=true"]
+    healthcheck:
+      start_period: 30s
+      start_interval: 1s
