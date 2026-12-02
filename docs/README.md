@@ -1,11 +1,12 @@
 # geo-index docs
 
-The project is in its design phase. The design was approved on 2026-11-17 and revised after review on 2026-11-18; the revision has not been re-approved, and there is no implementation plan yet.
-
-| Doc | What it is |
+| Folder | What it holds |
 |---|---|
-| [design/2026-11-17-location-index-api-design.md](design/2026-11-17-location-index-api-design.md) | The design for the service: a schema-agnostic Location Protocol index built around a Dart engine. v1 ingests from EAS Scan and serves a read API; offchain intake is v2. |
-| [research/2026-11-17-schema-agnostic-redesign.md](research/2026-11-17-schema-agnostic-redesign.md) | The research that led here: how deep the single-schema coupling goes in astral-api and astral-sdk, the three onchain generations of the spec, and how EAS schema discovery works in practice. Copied from astral-api. |
-| [research/eas-crawl/](research/eas-crawl/) | Data and scripts from that research's crawl of the EAS indexers. |
-| [research/2026-11-18-rpc-ingestion-route.md](research/2026-11-18-rpc-ingestion-route.md) | A deferred idea, tested on real data: reading onchain attestations straight from the chain over RPC, for chains EAS Scan does not serve. Scripts and output are in [research/rpc-route/](research/rpc-route/). |
-| [review/](review/) | The 2026-11-18 design review: a cold read, the rules tested against real data, the compliance rule draft with the spec author's answers, a verification run over real offchain signatures, a second adversarial review of the revised design, and [the changes to make to the spec and the Dart library](review/2026-11-18-spec-and-library-changes.md). |
+| [design/](design/) | The design for the service: a schema-agnostic Location Protocol index built around a Dart engine, ingesting from EAS Scan and serving a read API. |
+| [adr/](adr/) | Architecture decision records: one file per settled decision, with its reasoning. |
+| [diagrams/](diagrams/) | Diagrams of the index's data model: its tables, how a record is validated and how its state changes, and which routes read and write which columns. |
+| [research/](research/) | Investigations that shaped the design, such as schema discovery on EAS, the engine, Node and PostGIS split, and ingesting over RPC. Data and scripts sit in subfolders beside the write-ups. |
+| [review/](review/) | Reviews of the design before it was built: cold reads, adversarial reviews, the compliance rules tested against real data, and the changes it asks of the spec and the Dart library. |
+| [agents/](agents/) | Configuration for coding agents: the issue tracker, triage labels, domain docs and cross-model review. |
+
+[deploy.md](deploy.md) covers deploying to Coolify, releasing and rollback.
