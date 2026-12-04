@@ -1,6 +1,7 @@
 ---
-status: proposed
+status: accepted
 date_proposed: 2026-12-04
+date_accepted: 2026-12-04
 last_updated: 2026-12-04
 ---
 

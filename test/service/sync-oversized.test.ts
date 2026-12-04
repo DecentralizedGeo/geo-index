@@ -94,7 +94,6 @@ describe('an attestation every response carrying its data is cut off', () => {
       srs: null,
       location_type: null,
       location: null,
-      event_timestamp: null,
       event_time: null,
       extras: {},
       geometry: null,

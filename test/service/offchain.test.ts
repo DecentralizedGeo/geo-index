@@ -57,9 +57,9 @@ test('an offchain attestation synced from EAS Scan is served in full under its e
     srs: 'urn:ogc:def:crs:EPSG::4326',
     location_type: 'geojson',
     location: '{"type":"Point","coordinates":[-122.084,37.421998333333335]}',
-    event_timestamp: '1794952795591',
     event_time: 1794952795,
     extras: {
+      event_timestamp: '1794952795591',
       recipe_type: '["ProofMode"]',
       recipe_payload: '["bafybeicjmf7zlue7bnjswxxr6rrcylws6vjeggefhkbza4abde6zyu25b4"]',
       media_type: '["jpg"]',
@@ -77,7 +77,7 @@ test('an offchain attestation synced from EAS Scan is served in full under its e
       { ...info.issues.find((kind) => kind.code === 'axis_order_differs_from_srs'), field: 'srs', detail: null },
       { ...info.issues.find((kind) => kind.code === 'unknown_lp_version'), field: 'lp_version', detail: null },
       {
-        ...info.issues.find((kind) => kind.code === 'event_timestamp_read_as_milliseconds'),
+        ...info.issues.find((kind) => kind.code === 'event_time_read_as_milliseconds'),
         field: 'event_timestamp',
         detail: null,
       },

@@ -137,7 +137,7 @@ export async function startService(options: ServiceOptions = {}): Promise<Servic
   };
 }
 
-async function runOnMaintenanceDatabase(sql: string): Promise<pg.QueryResult> {
+export async function runOnMaintenanceDatabase(sql: string): Promise<pg.QueryResult> {
   const client = new pg.Client({ connectionString: `${serverUrl}/geo_index` });
   await client.connect();
   try {

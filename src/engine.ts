@@ -32,18 +32,16 @@ export interface ClassifySchemaResult {
   uid: string;
   indexable: boolean;
   generation: 'legacy' | '0.1' | '0.2' | null;
-  /** From each base field's current name, and `event_timestamp`, to the schema's own name for it, for each one the schema has. */
-  fieldMap: Partial<Record<'lp_version' | 'srs' | 'location_type' | 'location' | 'event_timestamp', string>>;
+  /** From each base field's current name to the schema's own name for it, for each one the schema has. */
+  fieldMap: Partial<Record<'lp_version' | 'srs' | 'location_type' | 'location', string>>;
   /** The schema's problem codes. */
   problems: string[];
 }
 
-/** A `process` item: an attestation's data, ABI hex or an offchain attestation's signed package, its schema string and its time. */
+/** A `process` item: an attestation's data, ABI hex or an offchain attestation's signed package, and its schema string. */
 export interface ProcessItem {
   schema: string;
   data: string;
-  /** The attestation's time in Unix seconds, which bounds a plausible event time. */
-  time: number;
 }
 
 /** One finding about a record; the issue lookup table gives its message and the flag it affects. */
@@ -57,11 +55,12 @@ export interface Issue {
 export interface ProcessResult {
   /** The four base fields under their current names, as attested. */
   base: { lp_version: string | null; srs: string | null; location_type: string | null; location: string | string[] | null };
-  /** The event timestamp as attested, a decimal string, or null when the schema has none. */
-  eventTimestamp: string | null;
-  /** The event time derived from the event timestamp, in Unix seconds, or null. */
+  /** The event time read from the record's event-time fields (ADR 0011), in Unix seconds, or null when none gives one. */
   eventTime: number | null;
-  /** Every other decoded field by the schema's own name: integers as decimal strings, bytes and addresses as lower-case hex. */
+  /**
+   * Every decoded field but the base fields, by the schema's own name, event-time fields included: integers as decimal
+   * strings, bytes and addresses as lower-case hex.
+   */
   extras: Record<string, unknown>;
   /** GeoJSON in CRS84, or null when none is derived. */
   geometry: { type: string; coordinates: unknown } | null;

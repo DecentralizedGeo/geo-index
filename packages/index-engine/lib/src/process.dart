@@ -15,10 +15,9 @@ import 'rule_set.dart';
 import 'schema.dart';
 import 'srs.dart';
 
-/// A `process` item: an attestation's data, its schema string and its time in
-/// Unix seconds. The data is ABI hex, or the signed package of an offchain
-/// attestation.
-typedef ProcessItem = ({String schemaString, String data, int time});
+/// A `process` item: an attestation's data and its schema string. The data is
+/// ABI hex, or the signed package of an offchain attestation.
+typedef ProcessItem = ({String schemaString, String data});
 
 /// What `process` returns about a signed package: the package exactly as
 /// received, the ABI data in its `sig.message.data`, and the chain id its
@@ -53,7 +52,6 @@ class Issue {
 class ProcessResult {
   const ProcessResult({
     required this.base,
-    required this.eventTimestamp,
     required this.eventTime,
     required this.extras,
     required this.geometry,
@@ -67,15 +65,12 @@ class ProcessResult {
   /// The four base fields, under their current names, as attested.
   final Map<String, Object?> base;
 
-  /// The event timestamp as attested, a decimal string, or null when the
-  /// schema has none.
-  final String? eventTimestamp;
-
-  /// The event time derived from the event timestamp, in Unix seconds, or
-  /// null.
+  /// The event time read from the record's event-time fields, in Unix seconds,
+  /// or null when none gives one.
   final int? eventTime;
 
-  /// Every other decoded field, by the schema's own name, in JSON-safe form.
+  /// Every decoded field but the base fields, by the schema's own name, in
+  /// JSON-safe form. The event-time fields are among them, as attested.
   final Map<String, Object?> extras;
 
   /// GeoJSON in CRS84, or null when none is derived.
@@ -92,7 +87,6 @@ class ProcessResult {
 
   Map<String, Object?> toJson() => {
     'base': base,
-    'eventTimestamp': eventTimestamp,
     'eventTime': eventTime,
     'extras': extras,
     'geometry': geometry,
@@ -128,7 +122,6 @@ ProcessResult processAttestation(ProcessItem item) {
         'location_type': null,
         'location': null,
       },
-      eventTimestamp: null,
       eventTime: null,
       extras: {},
       geometry: null,
@@ -148,16 +141,9 @@ ProcessResult processAttestation(ProcessItem item) {
     'location_type': values['location_type'] ?? values['locationType'],
     'location': values['location'],
   };
-  // The event timestamp is carried beside the base fields, under one name,
-  // from the field the schema's field map names as one.
-  final eventTimestampName = eventTimestampField(
-    schemaFields(item.schemaString),
-  );
-  final eventTimestamp = values[eventTimestampName] as String?;
   final extras = {
     for (final MapEntry(key: name, :value) in values.entries)
-      if (!_baseFieldNames.contains(name) && name != eventTimestampName)
-        name: value,
+      if (!_baseFieldNames.contains(name)) name: value,
   };
   final issues = <Issue>[];
 
@@ -252,14 +238,13 @@ ProcessResult processAttestation(ProcessItem item) {
   issues.addAll(compliancePass(schemaFields(item.schemaString), base));
 
   final (:eventTime, issues: eventTimeIssues) = readEventTime(
-    eventTimestamp,
-    attestationTime: item.time,
+    schemaFields(item.schemaString),
+    values,
   );
   issues.addAll(eventTimeIssues);
 
   return ProcessResult(
     base: base,
-    eventTimestamp: eventTimestamp,
     eventTime: eventTime,
     extras: extras,
     geometry: geometry == null

@@ -71,7 +71,6 @@ test('an attestation whose data does not decode is stored and served with its ra
     srs: null,
     location_type: null,
     location: null,
-    event_timestamp: null,
     event_time: null,
     extras: {},
     geometry: null,
@@ -129,9 +128,9 @@ test('an attestation whose location is not a string is served in full, its locat
     srs: 'EPSG:4326',
     location_type: 'scaledCoordinates',
     location: ['28377200', '81570700'],
-    event_timestamp: '1747366798',
     event_time: 1747366798,
     extras: {
+      eventTimestamp: '1747366798',
       recipeType: 'qrCode',
       recipePayload: [
         '0x553246736447566b58312b7a6f44383352394239586f6856672b757541762f7a75664d506d2b6b4c4d61542b66714367334a763076797a5a4b6c627a6b786e35665357766e6239773646645a75415a3561504172714e6c4f72486c626976463974514669494262656770413d',
