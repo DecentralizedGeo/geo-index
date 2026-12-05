@@ -147,5 +147,7 @@ final _dateShape = RegExp(
   r'(Z|[+-](\d{2}):?(\d{2}))?)?$',
 );
 
-/// What joins the two ends of a date range, after upper-casing.
-final _rangeSeparator = RegExp(r'\s*[~/]\s*|\s+TO\s+');
+/// What joins the two ends of a date range, after upper-casing. A hyphen
+/// joins them only with a space on each side, since a date's own hyphens never
+/// have one.
+final _rangeSeparator = RegExp(r'\s*[~/]\s*|\s+(?:TO|-)\s+');

@@ -757,6 +757,12 @@ void main() {
         ('2025-10-31/2025-11-02', 'date_range'),
         ('2025-10-31T14:00Z to 2025-11-02', 'date_range'),
         ('2025-10-06 ~ 2025-10-06', 'date_range'),
+        // A hyphen joins a range only with a space on each side: a date's own
+        // hyphens never have one.
+        ('2025-01-01T10:00Z - 2025-01-01T12:00Z', 'date_range'),
+        ('2025-08-04 - 2025-10-22', 'date_range'),
+        ('2025-08-04-2025-10-22', 'unknown_format'),
+        ('2025-08-04 - soon', 'unknown_format'),
       ]) {
         test('"$input" is not read, with event_time_unreadable '
             '($detail)', () {
