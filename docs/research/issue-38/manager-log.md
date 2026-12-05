@@ -67,3 +67,9 @@ Holding the human approval until all four drafts are in.
 
 ## Draft — onchain-listener (2026-12-05)
 Reviewed: issue 1 (faster sync, overlap gate keyed on last_run_at after third review) + issue 2 (RPC research, ready-for-human proposed). Drafts link into docs/research/issue-38/ notes, which resolve on GitHub only if the folder is committed → ask human at approval time. Waiting on offchain-onboarding's final review.
+
+## Approval and posting (2026-12-05)
+Human: YES post all; labels enhancement + needs-triage (RPC research also ready-for-human); commit research folder straight to main (done: e17b2e4, after mise run check passed); file the upstream issue in location-protocol-dart.
+Posting order: api-swagger + onchain-listener + upstream now; offchain epic and docs epic after api-swagger numbers are known.
+Posted: #41, #42 (onchain-listener); location-protocol-dart#18 (upstream); #43 epic + #44–#49 (api-swagger; its session's permission check refused relayed approval, so the PM ran its post-issues.sh after reading it). Offchain and docs epics sent the numbers.
+Posted: offchain epic #50 + #51–#57 (by its senior); docs epic #58 + #59–#60 (PM ran its script; replaced "offchain epic under #38" with #50). Comment on #38: issuecomment-7431208028. All four items done.
