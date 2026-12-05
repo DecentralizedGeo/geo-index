@@ -61,16 +61,56 @@ void main() {
           ('srs_contradicts_values', 'none'),
           ('axis_order_unknown', 'none'),
           ('axis_order_differs_from_srs', 'none'),
-          ('event_timestamp_read_as_milliseconds', 'none'),
-          ('event_timestamp_read_as_microseconds', 'none'),
-          ('event_timestamp_read_as_nanoseconds', 'none'),
-          ('event_timestamp_implausible', 'none'),
+          ('event_time_read_as_milliseconds', 'none'),
+          ('event_time_read_as_microseconds', 'none'),
+          ('event_time_read_as_nanoseconds', 'none'),
+          ('event_time_read_as_year', 'none'),
+          ('event_time_read_as_date', 'none'),
+          ('event_time_assumed_utc', 'none'),
+          ('event_time_unreadable', 'none'),
           ('chain_mismatch', 'none'),
         ]),
       );
       for (final kind in issues) {
         expect((kind as Map)['message'], isNotEmpty, reason: '$kind');
       }
+    });
+
+    test('gives the event-time issues the messages of #39', () {
+      final response = handle({'id': 'a3', 'cmd': 'info', 'input': {}});
+
+      final issues =
+          (response['result'] as Map<String, Object?>)['issues'] as List;
+      expect(
+        {
+          for (final kind in issues.cast<Map>())
+            if ((kind['code'] as String).startsWith('event_time'))
+              kind['code']: kind['message'],
+        },
+        {
+          'event_time_read_as_milliseconds':
+              'The event time was read from a value in milliseconds, by its '
+              'size.',
+          'event_time_read_as_microseconds':
+              'The event time was read from a value in microseconds, by its '
+              'size.',
+          'event_time_read_as_nanoseconds':
+              'The event time was read from a value in nanoseconds, by its '
+              'size.',
+          'event_time_read_as_year':
+              'The event time was read from a year alone, as 00:00 UTC on 1 '
+              'January of that year.',
+          'event_time_read_as_date':
+              'The event time was read from a date alone, as 00:00 UTC on that '
+              'date.',
+          'event_time_assumed_utc':
+              'The event time was read from a date and time with no UTC '
+              'offset, as UTC.',
+          'event_time_unreadable':
+              'An event-time field holds a value the index does not read, so '
+              'it was skipped.',
+        },
+      );
     });
 
     test('lists unfetchable_data, which Node raises', () {
@@ -172,13 +212,13 @@ void main() {
           'srs': 'srs',
           'location_type': 'locationType',
           'location': 'location',
-          'event_timestamp': 'eventTimestamp',
         },
         'problems': <Object?>[],
       });
     });
 
-    test('the field map names the schema\'s event_timestamp field', () {
+    test('the field map names no event-time field: which one gives the '
+        'event time depends on each record\'s values', () {
       // The ProofMode schema.
       final result = classify(
         'string lp_version,string srs,string location_type,string location,uint256 event_timestamp,string recipe_type,string recipe_payload,string media_type,string media_data,string memo',
@@ -187,35 +227,6 @@ void main() {
         'lp_version': 'lp_version',
         'srs': 'srs',
         'location_type': 'location_type',
-        'location': 'location',
-        'event_timestamp': 'event_timestamp',
-      });
-    });
-
-    test('the field map names a bare timestamp field as the event timestamp', () {
-      final result = classify(
-        'string srs, string locationType, string location, uint8 specVersion, string eventId, string ticketId, uint64 timestamp',
-      );
-      expect(result['fieldMap'], {
-        'lp_version': 'specVersion',
-        'srs': 'srs',
-        'location_type': 'locationType',
-        'location': 'location',
-        'event_timestamp': 'timestamp',
-      });
-    });
-
-    test('the field map names no event timestamp for a timestamp field '
-        'that is not an integer, as process reads none', () {
-      // Built: a real 0.1 schema (`0xedd6b005…`) with a string timestamp
-      // added. Only an integer field is the event timestamp (design §7.3).
-      final result = classify(
-        'string srs, string locationType, string location, uint8 specVersion, string timestamp',
-      );
-      expect(result['fieldMap'], {
-        'lp_version': 'specVersion',
-        'srs': 'srs',
-        'location_type': 'locationType',
         'location': 'location',
       });
     });

@@ -37,13 +37,16 @@ test('the compiled engine answers info with the whole issue lookup table: every 
     srs_contradicts_values: 'none',
     axis_order_unknown: 'none',
     axis_order_differs_from_srs: 'none',
-    event_timestamp_read_as_milliseconds: 'none',
-    event_timestamp_read_as_microseconds: 'none',
-    event_timestamp_read_as_nanoseconds: 'none',
-    event_timestamp_implausible: 'none',
+    event_time_read_as_milliseconds: 'none',
+    event_time_read_as_microseconds: 'none',
+    event_time_read_as_nanoseconds: 'none',
+    event_time_read_as_year: 'none',
+    event_time_read_as_date: 'none',
+    event_time_assumed_utc: 'none',
+    event_time_unreadable: 'none',
     chain_mismatch: 'none',
   });
-  expect(info.issues).toHaveLength(22);
+  expect(info.issues).toHaveLength(25);
   for (const kind of info.issues) expect(kind.message).toEqual(expect.stringMatching(/\S/));
 });
 
@@ -81,14 +84,14 @@ test('the compiled engine classifies each schema of a batch and computes its UID
       uid: '0xde87be8a0b537bf996e1a623a3f98aaa51aad3b3362b56c3fac10fd81582ba81',
       indexable: true,
       generation: '0.2',
-      fieldMap: { lp_version: 'lp_version', srs: 'srs', location_type: 'location_type', location: 'location', event_timestamp: 'event_timestamp' },
+      fieldMap: { lp_version: 'lp_version', srs: 'srs', location_type: 'location_type', location: 'location' },
       problems: [],
     },
     {
       uid: '0xba4171c92572b1e4f241d044c32cdf083be9fd946b8766977558ca6378c824e2',
       indexable: true,
       generation: 'legacy',
-      fieldMap: { srs: 'srs', location_type: 'locationType', location: 'location', event_timestamp: 'eventTimestamp' },
+      fieldMap: { srs: 'srs', location_type: 'locationType', location: 'location' },
       problems: [],
     },
   ]);
@@ -124,7 +127,7 @@ test('an engine that exits without reading a large batch rejects the batch', asy
 test('an item the compiled engine faults on gets an error entry, and the rest of its batch their results in order', async () => {
   const item = (name: string) => {
     const { attestation } = JSON.parse(recorded(name)).data;
-    return { schema: attestation.schema.schema, data: attestation.data, time: attestation.time };
+    return { schema: attestation.schema.schema, data: attestation.data };
   };
 
   const { results } = await processAttestations(engineBinary, [
@@ -144,7 +147,7 @@ test('an item the compiled engine faults on gets an error entry, and the rest of
 
 test('a batch the engine fails, also when it is tried again, gets an error entry for each item the engine fails alone', async () => {
   const { attestation } = JSON.parse(recorded('sepolia-v0.2.0-geojson-point.json')).data;
-  const item = { schema: attestation.schema.schema, data: attestation.data, time: attestation.time };
+  const item = { schema: attestation.schema.schema, data: attestation.data };
 
   const { results } = await processAttestations(stubEngines.failingInfo, [item, item]);
 
@@ -153,11 +156,11 @@ test('a batch the engine fails, also when it is tried again, gets an error entry
   expect(results).toEqual([noResponse, noResponse]);
 });
 
-test('the compiled engine processes the ProofMode reference fixture, an offchain attestation whose data is its signed package, into a CRS84 point with its event timestamp in milliseconds beside its event time in seconds, its extras, both flags, and the package unchanged with its ABI data and the chain id its domain names', async () => {
+test('the compiled engine processes the ProofMode reference fixture, an offchain attestation whose data is its signed package, into a CRS84 point with its event time in seconds read from milliseconds, its extras with the event timestamp as attested, both flags, and the package unchanged with its ABI data and the chain id its domain names', async () => {
   const { attestation } = JSON.parse(recorded('base-sepolia-proofmode-offchain.json')).data;
 
   const { results } = await processAttestations(engineBinary, [
-    { schema: attestation.schema.schema, data: attestation.data, time: attestation.time },
+    { schema: attestation.schema.schema, data: attestation.data },
   ]);
 
   expect(results).toEqual<ProcessResult[]>([
@@ -168,9 +171,9 @@ test('the compiled engine processes the ProofMode reference fixture, an offchain
         location_type: 'geojson',
         location: '{"type":"Point","coordinates":[-122.084,37.421998333333335]}',
       },
-      eventTimestamp: '1794952795591',
       eventTime: 1794952795,
       extras: {
+        event_timestamp: '1794952795591',
         recipe_type: '["ProofMode"]',
         recipe_payload: '["bafybeicjmf7zlue7bnjswxxr6rrcylws6vjeggefhkbza4abde6zyu25b4"]',
         media_type: '["jpg"]',
@@ -185,7 +188,7 @@ test('the compiled engine processes the ProofMode reference fixture, an offchain
         // GeoJSON is longitude first under an EPSG:4326 identifier (D8).
         { code: 'axis_order_differs_from_srs', field: 'srs', detail: null },
         { code: 'unknown_lp_version', field: 'lp_version', detail: null },
-        { code: 'event_timestamp_read_as_milliseconds', field: 'event_timestamp', detail: null },
+        { code: 'event_time_read_as_milliseconds', field: 'event_timestamp', detail: null },
       ],
       dataHex: JSON.parse(attestation.data).sig.message.data,
       signedPackage: attestation.data,

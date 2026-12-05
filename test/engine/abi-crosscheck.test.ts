@@ -21,10 +21,10 @@ const fixtures = [
   'sepolia-legacy-wgs84-geojson.json',
 ];
 
-function item(name: string): { schema: string; data: `0x${string}`; time: number } {
+function item(name: string): { schema: string; data: `0x${string}` } {
   const { attestation } = JSON.parse(recorded(name)).data;
   const data = attestation.data.startsWith('{') ? JSON.parse(attestation.data).sig.message.data : attestation.data;
-  return { schema: attestation.schema.schema, data, time: attestation.time };
+  return { schema: attestation.schema.schema, data };
 }
 
 /** viem's decoding of one item by field name, in the engine's JSON-safe forms, or null when viem cannot decode it. */
@@ -59,16 +59,13 @@ test.each(fixtures)('the engine decodes %s as viem does', async (name) => {
     return;
   }
   // The engine reads each field the field map names under its current name, as the base field of that name (a 0.1
-  // schema's `specVersion` as `lp_version`, a legacy or 0.1 schema's `locationType` as `location_type`), and carries the
-  // event timestamp beside the base fields.
+  // schema's `specVersion` as `lp_version`, a legacy or 0.1 schema's `locationType` as `location_type`), and every
+  // other field in extras.
   const currentName = Object.fromEntries(Object.entries(fieldMap).map(([current, own]) => [own, current]));
   const byName: Record<string, unknown> = { ...result.extras };
   for (const field of Object.keys(expected)) {
     if (field in byName) continue;
-    byName[field] =
-      field === fieldMap.event_timestamp
-        ? result.eventTimestamp
-        : result.base[(currentName[field] ?? field) as keyof typeof result.base];
+    byName[field] = result.base[(currentName[field] ?? field) as keyof typeof result.base];
   }
   expect(byName).toEqual(expected);
 });

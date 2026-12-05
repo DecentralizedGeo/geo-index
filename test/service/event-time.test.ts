@@ -29,16 +29,17 @@ afterAll(async () => {
   await easScan.close();
 });
 
-test('a record shows its event timestamp exactly as attested, milliseconds included, beside its event time in Unix seconds, with the issue saying how it was read', async () => {
+test('a record shows its event time in Unix seconds, its event timestamp exactly as attested in extras under the schema\'s own name, and the issue saying how it was read', async () => {
   const response = await service.request('GET', '/v1/record/{uid}', { params: { uid: inMilliseconds } });
 
   expect(response.status).toBe(200);
-  expect(response.body).toMatchObject({ event_timestamp: '1754671273437', event_time: 1754671273 });
+  expect(response.body).toMatchObject({ event_time: 1754671273 });
+  expect(response.body).not.toHaveProperty('event_timestamp');
   const { extras, issues } = response.body as { extras: Record<string, unknown>; issues: unknown[] };
-  expect(extras).not.toHaveProperty('eventTimestamp');
+  expect(extras).toHaveProperty('eventTimestamp', '1754671273437');
   expect(issues).toContainEqual({
-    code: 'event_timestamp_read_as_milliseconds',
-    field: 'event_timestamp',
+    code: 'event_time_read_as_milliseconds',
+    field: 'eventTimestamp',
     detail: null,
     message: expect.any(String),
     affects: 'none',
@@ -69,16 +70,16 @@ test('records on one schema whose event timestamps mix seconds and milliseconds 
   const served: Record<string, [unknown, unknown]> = {};
   for (const uid of Object.keys(expected)) {
     const { body } = await service.request('GET', '/v1/record/{uid}', { params: { uid } });
-    const { event_timestamp, event_time } = body as { event_timestamp: unknown; event_time: unknown };
-    served[uid] = [event_timestamp, event_time];
+    const { extras, event_time } = body as { extras: Record<string, unknown>; event_time: unknown };
+    served[uid] = [extras.eventTimestamp, event_time];
   }
 
   expect(served).toEqual(expected);
 });
 
-test('a record whose event timestamp is 0, unset, shows it as attested with a null event time', async () => {
+test('a record whose event timestamp is 0, unset, shows it as attested in extras with a null event time', async () => {
   const response = await service.request('GET', '/v1/record/{uid}', { url: `/v1/record/${zero}?chain=${baseSepolia}` });
 
   expect(response.status).toBe(200);
-  expect(response.body).toMatchObject({ event_timestamp: '0', event_time: null });
+  expect(response.body).toMatchObject({ event_time: null, extras: expect.objectContaining({ event_timestamp: '0' }) });
 });

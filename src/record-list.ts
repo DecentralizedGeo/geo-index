@@ -199,7 +199,7 @@ export async function listRecords(pool: pg.Pool, query: ListQuery): Promise<List
          'expiration_time', extract(epoch FROM r.expiration_time)::bigint,
          'revocation_time', extract(epoch FROM r.revocation_time)::bigint, 'ref_uid', r.ref_uid, 'revocable', r.revocable,
          'tx_hash', r.tx_hash, 'lp_version', r.lp_version, 'srs', r.srs, 'location_type', r.location_type,
-         'location', r.location, 'event_timestamp', r.event_timestamp, 'event_time', extract(epoch FROM r.event_time)::bigint,
+         'location', r.location, 'event_time', extract(epoch FROM r.event_time)::bigint,
          'extras', r.extras, 'signature_status', r.signature_status, 'location_valid', r.location_valid,
          'compliant', r.compliant, 'issues', jsonb_path_query_array(r.issues, '$[*].code'),
          -- Floored, so that a time served is never later than the instant it stands for.

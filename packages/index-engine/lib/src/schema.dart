@@ -22,8 +22,8 @@ class ClassifySchemaResult {
   /// `legacy`, `0.1` or `0.2`; null when the schema is not indexable.
   final String? generation;
 
-  /// From each base field's current name, and `event_timestamp`, to the
-  /// schema's own name for that field, for each one the schema has.
+  /// From each base field's current name to the schema's own name for that
+  /// field, for each one the schema has.
   final Map<String, String> fieldMap;
 
   /// The codes of the ways the schema departs from the spec.
@@ -60,7 +60,6 @@ ClassifySchemaResult classifySchema(Schema schema) {
       for (final MapEntry(key: field, value: candidates)
           in _namesByField.entries)
         field: ?candidates.where(names.contains).firstOrNull,
-      'event_timestamp': ?eventTimestampField(fields),
     },
     problems: [if (mixesBaseFieldNames(names)) 'mixed_base_field_names'],
   );
@@ -79,22 +78,6 @@ const _namesByField = {
   'location_type': ['location_type', 'locationType'],
   'location': ['location'],
 };
-
-/// The name of a schema's event timestamp field, which `classify-schema` and
-/// `process` both read: the first of the event timestamp's names, in the order
-/// design §7.3 reads them, that the schema gives an integer field; null when
-/// there is none.
-String? eventTimestampField(List<({String type, String name})> fields) {
-  final integerFields = {
-    for (final field in fields)
-      if (RegExp(r'^u?int\d*$').hasMatch(field.type)) field.name,
-  };
-  return _eventTimestampNames.where(integerFields.contains).firstOrNull;
-}
-
-/// The names a schema can give the event timestamp, in the order design §7.3
-/// reads them.
-const _eventTimestampNames = ['event_timestamp', 'eventTimestamp', 'timestamp'];
 
 /// The pairs of base-field names that come from different spec versions'
 /// naming (ADR 0004).

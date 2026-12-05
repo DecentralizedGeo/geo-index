@@ -8,8 +8,8 @@ import 'package:on_chain/on_chain.dart';
 import 'package:test/test.dart';
 
 /// A `process` item from an attestation recorded from EAS Scan in the repo's
-/// shared fixtures: its schema string, its data as received, and its time. An
-/// offchain attestation's data is its signed package.
+/// shared fixtures: its schema string and its data as received. An offchain
+/// attestation's data is its signed package.
 Map<String, Object?> recordedItem(String name) {
   final body = jsonDecode(
     File('../../test/fixtures/eas-scan/$name').readAsStringSync(),
@@ -18,7 +18,6 @@ Map<String, Object?> recordedItem(String name) {
   return {
     'schema': (attestation['schema'] as Map<String, Object?>)['schema'],
     'data': attestation['data'],
-    'time': attestation['time'],
   };
 }
 
@@ -49,7 +48,6 @@ Map<String, Map<String, Object?>> recordedPageItems(
       attestation['id'] as String: {
         'schema': schema,
         'data': attestation['data'],
-        'time': attestation['time'],
       },
   };
 }
@@ -152,47 +150,8 @@ String encode(String schema, Map<String, Object?> base, Map extras) {
   return '0x${BytesUtils.toHexString(bytes)}';
 }
 
-/// A result's extras with its event timestamp back under the schema's own
-/// name, which `classify-schema`'s field map gives.
-Map<String, Object?> nonBaseFields(
-  Map<String, Object?> item,
-  Map<String, Object?> result,
-) {
-  final classified = handle({
-    'id': 'c1',
-    'cmd': 'classify-schema',
-    'input': {
-      'schema': item['schema'],
-      'resolver': '0x0000000000000000000000000000000000000000',
-      'revocable': true,
-    },
-  });
-  final fieldMap = (classified['result'] as Map)['fieldMap'] as Map;
-  return {
-    ...result['extras'] as Map<String, Object?>,
-    if (fieldMap['event_timestamp'] case final String name)
-      name: result['eventTimestamp'],
-  };
-}
-
-/// Constructed, never recorded: the recorded ProofMode attestation with its
-/// event timestamp replaced by [value], ABI-encoded with AbiEncoder onto the
-/// ProofMode schema string, at the attestation's recorded time.
-Map<String, Object?> proofModeWithEventTimestamp(String value) {
-  final item = recordedItem('base-sepolia-proofmode-offchain.json');
-  final result = process(item);
-  return {
-    ...item,
-    'data': encode(
-      item['schema'] as String,
-      result['base'] as Map<String, Object?>,
-      {...result['extras'] as Map, 'event_timestamp': value},
-    ),
-  };
-}
-
 /// Constructed, never recorded: the recorded 0.2.0 record's base fields and
-/// [extras], ABI-encoded with AbiEncoder onto [schema], at that record's time.
+/// [extras], ABI-encoded with AbiEncoder onto [schema].
 Map<String, Object?> constructed(String schema, Map<String, Object?> extras) {
   final item = recordedItem('sepolia-v0.2.0-geojson-point.json');
   return {
@@ -202,7 +161,6 @@ Map<String, Object?> constructed(String schema, Map<String, Object?> extras) {
       process(item)['base'] as Map<String, Object?>,
       extras,
     ),
-    'time': item['time'],
   };
 }
 
@@ -279,9 +237,6 @@ const compliantValues = {
   'location': '{"type":"Point","coordinates":[-122.4194,37.7749]}',
 };
 
-/// The time of that recorded attestation, which the built cases take too.
-const compliantTime = 1774033128;
-
 /// Every recorded attestation the engine tests use.
 const fixtures = [
   'base-sepolia-proofmode-offchain.json',
@@ -326,7 +281,6 @@ void main() {
               {
                 'schema': schemas[attestation['schema']],
                 'data': attestation['data'],
-                'time': attestation['time'],
               },
           ],
         },
@@ -354,9 +308,9 @@ void main() {
           'location':
               '{"type":"Point","coordinates":[-122.084,37.421998333333335]}',
         },
-        'eventTimestamp': '1794952795591',
         'eventTime': 1794952795,
         'extras': {
+          'event_timestamp': '1794952795591',
           'recipe_type': '["ProofMode"]',
           'recipe_payload':
               '["bafybeicjmf7zlue7bnjswxxr6rrcylws6vjeggefhkbza4abde6zyu25b4"]',
@@ -382,7 +336,7 @@ void main() {
           },
           {'code': 'unknown_lp_version', 'field': 'lp_version', 'detail': null},
           {
-            'code': 'event_timestamp_read_as_milliseconds',
+            'code': 'event_time_read_as_milliseconds',
             'field': 'event_timestamp',
             'detail': null,
           },
@@ -407,9 +361,9 @@ void main() {
           'location_type': 'geojson-point',
           'location': '{"type":"Point","coordinates":[-122.4194,37.7749]}',
         },
-        'eventTimestamp': '1773168751',
         'eventTime': 1773168751,
         'extras': {
+          'eventTimestamp': '1773168751',
           'recipeType': <Object?>[],
           'recipePayload': <Object?>[],
           'mediaType': <Object?>[],
@@ -474,9 +428,9 @@ void main() {
           'location_type': 'geojson-point',
           'location': '{"type":"Point","coordinates":[-122.4194,37.7749]}',
         },
-        'eventTimestamp': '1774033116',
         'eventTime': 1774033116,
         'extras': {
+          'eventTimestamp': '1774033116',
           'recipeType': <Object?>[],
           'recipePayload': <Object?>[],
           'mediaType': <Object?>[],
@@ -505,7 +459,6 @@ void main() {
           'location_type': 'point',
           'location': '{"type":"Point","coordinates":[-122.4194,37.7749]}',
         },
-        'eventTimestamp': null,
         'eventTime': null,
         'extras': <String, Object?>{},
         'geometry': {
@@ -541,7 +494,6 @@ void main() {
             'location_type': null,
             'location': null,
           },
-          'eventTimestamp': null,
           'eventTime': null,
           'extras': <String, Object?>{},
           'geometry': null,
@@ -571,11 +523,11 @@ void main() {
           containsPair('location', '40.7128,-74.0060'),
         ),
       );
-      expect(result['eventTimestamp'], '1692112120');
       expect(
         result['extras'],
         allOf(
           containsPair('memo', ''),
+          containsPair('eventTimestamp', '1692112120'),
           containsPair('recipeType', 'ProofMode'),
           containsPair('recipePayload', [
             'ProofMode',
@@ -625,7 +577,6 @@ void main() {
           'location_type': null,
           'location': null,
         },
-        'eventTimestamp': null,
         'eventTime': null,
         'extras': <String, Object?>{},
         'geometry': null,
@@ -661,7 +612,7 @@ void main() {
           encode(
             item['schema'] as String,
             result['base'] as Map<String, Object?>,
-            nonBaseFields(item, result),
+            result['extras'] as Map,
           ),
           abiData(item),
         );
@@ -696,11 +647,7 @@ void main() {
         'limit': 'ten',
       });
 
-      final result = process({
-        'schema': schema,
-        'data': data,
-        'time': 1781399784,
-      });
+      final result = process({'schema': schema, 'data': data});
 
       expect(result['base'], base);
       expect(result['extras'], {
@@ -723,13 +670,145 @@ void main() {
       // Recorded cases are attestations as EAS Scan returned them. Constructed
       // cases, which real data does not hold, ABI-encode values onto a real
       // schema string with AbiEncoder; each says so.
+
+      /// Constructed on the real 0.2 schema string 0xe1ec9a50…, with its
+      /// event-time field named [name] and typed [type], holding [value].
+      Map<String, Object?> withEventTime(
+        String value, {
+        String type = 'string',
+        String name = 'event_timestamp',
+      }) => process(
+        constructed(
+          'string lp_version,string srs,string location_type,'
+          'string location,$type $name,string memo',
+          {name: value, 'memo': 'Hello world!'},
+        ),
+      );
+
+      /// The codes and details of a result's event-time issues, by field.
+      List<(Object?, Object?, Object?)> eventTimeIssues(
+        Map<String, Object?> result,
+      ) => [
+        for (final issue in (result['issues'] as List).cast<Map>())
+          if ((issue['code'] as String).startsWith('event_time'))
+            (issue['code'], issue['field'], issue['detail']),
+      ];
+
+      /// An RFC 3339 instant in Unix seconds.
+      int seconds(String instant) =>
+          DateTime.parse(instant).millisecondsSinceEpoch ~/ 1000;
+
+      // The 36 cases of #39, a string read by the gate in front of DateTime.
+      // Each accepted one gives its instant, with the issue saying how it was
+      // read, or none.
+      for (final (input, instant, code) in [
+        ('2025-05-14T03:17:18.049Z', '2025-05-14T03:17:18Z', null),
+        ('2025-10-31T14:00:00+02:00', '2025-10-31T12:00:00Z', null),
+        ('2025-10-31T14:00+0200', '2025-10-31T12:00:00Z', null),
+        ('2025-10-31T14:00:00-05:30', '2025-10-31T19:30:00Z', null),
+        ('2025-10-31 14:00:00', '2025-10-31T14:00:00Z', 'assumed_utc'),
+        ('2025-10-31T14:00:00', '2025-10-31T14:00:00Z', 'assumed_utc'),
+        ('2025-10-31t14:00:00z', '2025-10-31T14:00:00Z', null),
+        ('2025-10-31T14:00Z', '2025-10-31T14:00:00Z', null),
+        ('2025-10-31', '2025-10-31T00:00:00Z', 'read_as_date'),
+        ('  2025-10-31  ', '2025-10-31T00:00:00Z', 'read_as_date'),
+        ('2025', '2025-01-01T00:00:00Z', 'read_as_year'),
+        ('2025-10-31T14:00:00.123456789Z', '2025-10-31T14:00:00Z', null),
+        ('1969-12-31T00:00:00Z', '1969-12-31T00:00:00Z', null),
+        ('2024-02-29', '2024-02-29T00:00:00Z', 'read_as_date'),
+        ('2025-03-09T02:30:00', '2025-03-09T02:30:00Z', 'assumed_utc'),
+        ('2025-11-02T01:30:00', '2025-11-02T01:30:00Z', 'assumed_utc'),
+        ('2025-03-09', '2025-03-09T00:00:00Z', 'read_as_date'),
+      ]) {
+        test('"$input" is read as $instant', () {
+          final result = withEventTime(input);
+
+          expect(result['eventTime'], seconds(instant));
+          expect(eventTimeIssues(result), [
+            if (code != null) ('event_time_$code', 'event_timestamp', null),
+          ]);
+          expect(result['extras'], containsPair('event_timestamp', input));
+          expectInvariants(result);
+        });
+      }
+      for (final (input, detail) in [
+        ('2025-02-30', 'unknown_format'),
+        ('2025-02-29', 'unknown_format'),
+        ('2100-02-29', 'unknown_format'),
+        ('2025-10-31T25:00:00Z', 'unknown_format'),
+        ('2025-10-31T14:60:00Z', 'unknown_format'),
+        ('2025-10-31T14:00:60Z', 'unknown_format'),
+        ('2025-13-01', 'unknown_format'),
+        ('2025-10', 'unknown_format'),
+        ('2025-W44-5', 'unknown_format'),
+        ('2025-304', 'unknown_format'),
+        ('2025-08-04 ~ 2025-10-22', 'date_range'),
+        ('2025-10-31Tgarbage', 'unknown_format'),
+        ('2025-10-31 extra', 'unknown_format'),
+        ('03/04/2026', 'unknown_format'),
+        ('31/10/2025', 'unknown_format'),
+        ('Oct 31, 2025', 'unknown_format'),
+        ('tomorrow', 'unknown_format'),
+        // Not in the 36: an offset out of range, and the other range forms.
+        ('2025-10-31T14:00:00+25:00', 'unknown_format'),
+        ('2025-10-31T14:00:00+02:60', 'unknown_format'),
+        ('2025-10-31/2025-11-02', 'date_range'),
+        ('2025-10-31T14:00Z to 2025-11-02', 'date_range'),
+        ('2025-10-06 ~ 2025-10-06', 'date_range'),
+        // A hyphen joins a range only with a space on each side: a date's own
+        // hyphens never have one.
+        ('2025-01-01T10:00Z - 2025-01-01T12:00Z', 'date_range'),
+        ('2025-08-04 - 2025-10-22', 'date_range'),
+        ('2025-08-04-2025-10-22', 'unknown_format'),
+        ('2025-08-04 - soon', 'unknown_format'),
+        // Both ends must be dates, date-times or 4-digit years: other numbers
+        // joined by a separator are not a range.
+        ('2025 - 2026', 'date_range'),
+        ('2025/2025-12-31', 'date_range'),
+        ('5 / 10', 'unknown_format'),
+        ('10/2025', 'unknown_format'),
+        ('10/31', 'unknown_format'),
+        ('1774033116 ~ 1774036716', 'unknown_format'),
+      ]) {
+        test('"$input" is not read, with event_time_unreadable '
+            '($detail)', () {
+          final result = withEventTime(input);
+
+          expect(result['eventTime'], null);
+          expect(eventTimeIssues(result), [
+            ('event_time_unreadable', 'event_timestamp', detail),
+          ]);
+          expect(result['extras'], containsPair('event_timestamp', input));
+          expectInvariants(result);
+        });
+      }
+
+      test('"20251031", the last of the 36, is not read as a date: a numeric '
+          'string follows the integer rules, so it is 8 digits of seconds', () {
+        final result = withEventTime('20251031');
+
+        expect(result['eventTime'], 20251031);
+        expect(eventTimeIssues(result), isEmpty);
+      });
+
+      test('an empty or blank string, the 36th case, is unset: no event time '
+          'and no issue', () {
+        for (final input in ['', '   ']) {
+          final result = withEventTime(input);
+
+          expect(result['eventTime'], null);
+          expect(eventTimeIssues(result), isEmpty);
+          expect(result['extras'], containsPair('event_timestamp', input));
+        }
+      });
+
       test('a value in seconds under eventTimestamp is the event time as it '
-          'is, with no issue, and leaves extras', () {
+          'is, with no issue, and stays in extras', () {
         final result = process(recordedItem('sepolia-legacy-geojson.json'));
 
-        expect(result['eventTimestamp'], '1748871151');
+        expect(result, isNot(contains('eventTimestamp')));
         expect(result['eventTime'], 1748871151);
-        expect(result['extras'], isNot(contains('eventTimestamp')));
+        expect(result['extras'], containsPair('eventTimestamp', '1748871151'));
         expect(result['issues'], [
           {
             'code': 'axis_order_differs_from_srs',
@@ -747,304 +826,326 @@ void main() {
           recordedItem('base-sepolia-proofmode-offchain.json'),
         );
 
-        expect(result['eventTimestamp'], '1794952795591');
-        expect(result['eventTime'], 1794952795);
-        expect(result['extras'], isNot(contains('event_timestamp')));
-        expect(
-          result['issues'],
-          contains(
-            equals({
-              'code': 'event_timestamp_read_as_milliseconds',
-              'field': 'event_timestamp',
-              'detail': null,
-            }),
-          ),
-        );
-        expectInvariants(result);
-      });
-
-      test('a value in microseconds is read as microseconds, to whole '
-          'seconds, with an issue saying so', () {
-        final result = process(proofModeWithEventTimestamp('1794952795591000'));
-
-        expect(result['eventTimestamp'], '1794952795591000');
         expect(result['eventTime'], 1794952795);
         expect(
-          result['issues'],
-          contains(
-            equals({
-              'code': 'event_timestamp_read_as_microseconds',
-              'field': 'event_timestamp',
-              'detail': null,
-            }),
-          ),
+          result['extras'],
+          containsPair('event_timestamp', '1794952795591'),
         );
-        expectInvariants(result);
-      });
-
-      test('a value in nanoseconds is read as nanoseconds, to whole '
-          'seconds, with an issue saying so', () {
-        final result = process(
-          proofModeWithEventTimestamp('1794952795591000000'),
-        );
-
-        expect(result['eventTimestamp'], '1794952795591000000');
-        expect(result['eventTime'], 1794952795);
-        expect(
-          result['issues'],
-          contains(
-            equals({
-              'code': 'event_timestamp_read_as_nanoseconds',
-              'field': 'event_timestamp',
-              'detail': null,
-            }),
-          ),
-        );
-        expectInvariants(result);
-      });
-
-      test('zero means unset: the event timestamp is kept as attested, with '
-          'no event time and no issue about it', () {
-        final result = process(
-          recordedItem('base-sepolia-proofmode-offchain-shifted.json'),
-        );
-
-        expect(result['eventTimestamp'], '0');
-        expect(result['eventTime'], null);
-        expect(result['issues'], [
-          {
-            'code': 'unrecognised_location_type',
-            'field': 'location_type',
-            'detail': null,
-          },
-          {'code': 'unknown_lp_version', 'field': 'lp_version', 'detail': null},
-          {
-            'code': 'location_type_not_in_registry',
-            'field': 'location_type',
-            'detail': null,
-          },
+        expect(eventTimeIssues(result), [
+          ('event_time_read_as_milliseconds', 'event_timestamp', null),
         ]);
         expectInvariants(result);
       });
 
-      test('a value before the floor, 2000-01-01T00:00:00Z, gives no event '
-          'time and event_timestamp_implausible', () {
-        final result = process(proofModeWithEventTimestamp('946684799'));
+      test('zero means unset: no event time and no issue, and the value stays '
+          'in extras', () {
+        final result = process(
+          recordedItem('base-sepolia-proofmode-offchain-shifted.json'),
+        );
 
-        expect(result['eventTimestamp'], '946684799');
         expect(result['eventTime'], null);
-        expect(
-          result['issues'],
-          contains(
-            equals({
-              'code': 'event_timestamp_implausible',
-              'field': 'event_timestamp',
-              'detail': null,
-            }),
-          ),
-        );
+        expect(result['extras'], containsPair('event_timestamp', '0'));
+        expect(eventTimeIssues(result), isEmpty);
         expectInvariants(result);
       });
 
-      test('a value more than a day after the attestation\'s own time gives '
-          'no event time and event_timestamp_implausible', () {
-        // The recorded attestation's time is 1794953227.
-        final result = process(proofModeWithEventTimestamp('1795039628'));
-
-        expect(result['eventTimestamp'], '1795039628');
-        expect(result['eventTime'], null);
-        expect(
-          result['issues'],
-          contains(
-            equals({
-              'code': 'event_timestamp_implausible',
-              'field': 'event_timestamp',
-              'detail': null,
-            }),
-          ),
-        );
-        expectInvariants(result);
-      });
-
-      test('a bare timestamp field is read as the event timestamp', () {
-        // Constructed on the real 0.2 schema string 0xe1ec9a50…, whose
-        // attestations the repo has not recorded.
-        final result = process(
-          constructed(
-            'string lp_version,string srs,string location_type,'
-            'string location,uint256 timestamp,string memo',
-            {'timestamp': '1774033116', 'memo': 'Hello world!'},
-          ),
-        );
-
-        expect(result['eventTimestamp'], '1774033116');
-        expect(result['eventTime'], 1774033116);
-        expect(result['extras'], {'memo': 'Hello world!'});
-        expectInvariants(result);
-      });
-
-      // Constructed on schema strings no real schema has: none names more
-      // than one of the three fields.
-      test('of event_timestamp, eventTimestamp and timestamp, event_timestamp '
-          'is read and the others stay in extras', () {
-        final result = process(
-          constructed(
-            'string lp_version,string srs,string location_type,'
-            'string location,uint256 timestamp,uint256 eventTimestamp,'
-            'uint256 event_timestamp',
-            {
-              'timestamp': '1774033001',
-              'eventTimestamp': '1774033002',
-              'event_timestamp': '1774033003',
-            },
-          ),
-        );
-
-        expect(result['eventTimestamp'], '1774033003');
-        expect(result['eventTime'], 1774033003);
-        expect(result['extras'], {
-          'timestamp': '1774033001',
-          'eventTimestamp': '1774033002',
-        });
-        expectInvariants(result);
-      });
-
-      test('of eventTimestamp and timestamp, eventTimestamp is read and '
-          'timestamp stays in extras', () {
-        final result = process(
-          constructed(
-            'string lp_version,string srs,string location_type,'
-            'string location,uint256 timestamp,uint256 eventTimestamp',
-            {'timestamp': '1774033001', 'eventTimestamp': '1774033002'},
-          ),
-        );
-
-        expect(result['eventTimestamp'], '1774033002');
-        expect(result['eventTime'], 1774033002);
-        expect(result['extras'], {'timestamp': '1774033001'});
-        expectInvariants(result);
-      });
-
-      test('a timestamp typed string stays in extras, and the record has no '
-          'event timestamp', () {
-        // Constructed on the real 0.2 schema string 0xe1ec9a50… with its
-        // timestamp typed string, as a non-indexable Sepolia schema types it.
-        final result = process(
-          constructed(
-            'string lp_version,string srs,string location_type,'
-            'string location,string timestamp,string memo',
-            {'timestamp': '1774033116', 'memo': 'Hello world!'},
-          ),
-        );
-
-        expect(result['eventTimestamp'], null);
-        expect(result['eventTime'], null);
-        expect(result['extras'], {
-          'timestamp': '1774033116',
-          'memo': 'Hello world!',
-        });
-        expectInvariants(result);
-      });
-
-      test('a timestamp typed as an integer array stays in extras, and the '
-          'record has no event timestamp', () {
-        // Constructed on the real 0.2 schema string 0xe1ec9a50… with its
-        // timestamp typed uint256[], which no real schema does.
-        final result = process(
-          constructed(
-            'string lp_version,string srs,string location_type,'
-            'string location,uint256[] timestamp,string memo',
-            {
-              'timestamp': ['1774033116'],
-              'memo': 'Hello world!',
-            },
-          ),
-        );
-
-        expect(result['eventTimestamp'], null);
-        expect(result['eventTime'], null);
-        expect(result['extras'], {
-          'timestamp': ['1774033116'],
-          'memo': 'Hello world!',
-        });
-        expectInvariants(result);
-      });
-
-      // Each unit's bound is the first value of the next unit, and the value
-      // below it is the last of its own. Each of these values is implausible,
-      // so the record has no event time; the issues still say how the value
-      // was read.
-      for (final (value, unit) in [
-        ('99999999999', 'seconds'),
-        ('100000000000', 'milliseconds'),
-        ('99999999999999', 'milliseconds'),
-        ('100000000000000', 'microseconds'),
-        ('99999999999999999', 'microseconds'),
-        ('100000000000000000', 'nanoseconds'),
+      // The unit of an integer comes from its digit count; each unit's first
+      // and last count are here. Exactly 4 digits is a year.
+      for (final (value, eventTime, unit) in [
+        ('999', 999, null),
+        ('2025', seconds('2025-01-01T00:00:00Z'), 'year'),
+        ('1000', seconds('1000-01-01T00:00:00Z'), 'year'),
+        ('9999', seconds('9999-01-01T00:00:00Z'), 'year'),
+        ('10000', 10000, null),
+        ('99999999999', 99999999999, null),
+        ('100000000000', 100000000, 'milliseconds'),
+        ('99999999999999', 99999999999, 'milliseconds'),
+        ('100000000000000', 100000000, 'microseconds'),
+        ('99999999999999999', 99999999999, 'microseconds'),
+        ('100000000000000000', 100000000, 'nanoseconds'),
+        ('1794952795591999999', 1794952795, 'nanoseconds'),
       ]) {
-        test('$value is read as $unit', () {
-          final result = process(proofModeWithEventTimestamp(value));
+        test('the integer $value is read as ${unit ?? 'seconds'}', () {
+          final result = withEventTime(value, type: 'uint256');
 
-          expect(
-            [
-              for (final issue in result['issues'] as List)
-                if ((issue['code'] as String).startsWith('event_timestamp'))
-                  issue['code'],
-            ],
-            [
-              if (unit != 'seconds') 'event_timestamp_read_as_$unit',
-              'event_timestamp_implausible',
-            ],
-          );
+          expect(result['eventTime'], eventTime);
+          expect(eventTimeIssues(result), [
+            if (unit != null)
+              ('event_time_read_as_$unit', 'event_timestamp', null),
+          ]);
           expectInvariants(result);
         });
       }
 
-      test('a value at the floor, or exactly a day after the attestation\'s '
-          'own time, is plausible', () {
-        // The recorded attestation's time is 1794953227.
-        for (final value in ['946684800', '1795039627']) {
-          final result = process(proofModeWithEventTimestamp(value));
+      test('a negative integer is seconds, whatever its digit count', () {
+        for (final value in ['-1', '-2025', '-17949527955']) {
+          final result = withEventTime(value, type: 'int256');
 
-          expect(result['eventTime'], int.parse(value));
-          expect(
-            (result['issues'] as List).map((issue) => issue['code']),
-            isNot(contains('event_timestamp_implausible')),
-          );
-          expectInvariants(result);
+          expect(result['eventTime'], int.parse(value), reason: value);
+          expect(eventTimeIssues(result), isEmpty, reason: value);
         }
       });
 
-      test('an event timestamp read in another unit, or implausible, leaves a '
-          'compliant record compliant', () {
-        // Constructed on the real ProofMode schema string, under the recorded
-        // 0.2.0 record's base fields.
-        for (final value in [
-          '1774033116000',
-          '1774033116000000',
-          '1774033116000000000',
-          '946684799',
+      test('an integer is read at any width', () {
+        for (final type in ['uint32', 'uint64', 'int64', 'uint256']) {
+          final result = withEventTime('1774033116', type: type);
+
+          expect(result['eventTime'], 1774033116, reason: type);
+        }
+      });
+
+      test('the only limit is what a timestamptz holds: 4714-11-24 BC to the '
+          'end of 294276', () {
+        for (final (value, type, eventTime) in [
+          ('-210866803200', 'int256', -210866803200),
+          ('9224318015999999999999', 'uint256', 9224318015999),
+        ]) {
+          expect(
+            withEventTime(value, type: type)['eventTime'],
+            eventTime,
+            reason: value,
+          );
+        }
+        for (final (value, type) in [
+          ('-210866803201', 'int256'),
+          ('9224318016000000000000', 'uint256'),
+          ('1${'0' * 70}', 'uint256'),
+        ]) {
+          final result = withEventTime(value, type: type);
+
+          expect(result['eventTime'], null, reason: value);
+          expect(eventTimeIssues(result), [
+            ('event_time_unreadable', 'event_timestamp', 'out_of_range'),
+          ], reason: value);
+        }
+      });
+
+      test('a numeric string follows the integer rules, trimmed', () {
+        for (final (value, eventTime, code) in [
+          (' 1774033116 ', 1774033116, null),
+          ('1774033116000', 1774033116, 'event_time_read_as_milliseconds'),
+          ('-5', -5, null),
+          ('0', null, null),
+        ]) {
+          final result = withEventTime(value);
+
+          expect(result['eventTime'], eventTime, reason: value);
+          expect(eventTimeIssues(result), [
+            if (code != null) (code, 'event_timestamp', null),
+          ], reason: value);
+        }
+      });
+
+      test('a decimal string is seconds, rounded down', () {
+        for (final (value, eventTime) in [
+          ('1774033116.9', 1774033116),
+          ('1774033116000.5', 1774033116000),
+          ('-1.5', -2),
+          ('-1.0', -1),
+        ]) {
+          final result = withEventTime(value);
+
+          expect(result['eventTime'], eventTime, reason: value);
+          expect(eventTimeIssues(result), isEmpty, reason: value);
+        }
+      });
+
+      test('a decimal zero is unset, like an integer zero: no event time '
+          'and no issue', () {
+        for (final value in ['0.0', '0.000', '-0.0', '00.00']) {
+          final result = withEventTime(value);
+
+          expect(result['eventTime'], null, reason: value);
+          expect(eventTimeIssues(result), isEmpty, reason: value);
+        }
+      });
+
+      test('a digit run too long for any unit to bring into range is '
+          'out_of_range, read in linear time', () {
+        final long = '1' * 300000;
+        for (final value in [long, '-$long', '$long.5', '1${'0' * 25}']) {
+          final watch = Stopwatch()..start();
+          final result = withEventTime(value);
+
+          expect(watch.elapsed, lessThan(const Duration(seconds: 1)));
+          expect(result['eventTime'], null);
+          expect(eventTimeIssues(result), [
+            ('event_time_unreadable', 'event_timestamp', 'out_of_range'),
+          ]);
+        }
+      });
+
+      test('leading zeros do not count toward a digit run\'s length', () {
+        expect(
+          withEventTime('${'0' * 300000}1774033116')['eventTime'],
+          1774033116,
+        );
+        expect(withEventTime('0' * 300000)['eventTime'], null);
+        expect(eventTimeIssues(withEventTime('0' * 300000)), isEmpty);
+      });
+
+      // Constructed: no real schema repeats a name.
+      test('a listed name the schema repeats with a type whose value is not '
+          'text is passed over, and the next field is read', () {
+        const schema =
+            'string lp_version,string srs,string location_type,'
+            'string location,string actionDate,string[] actionDate,'
+            'uint64 timestamp,bool timestamp,string event_timestamp';
+        final base =
+            process(recordedItem('sepolia-v0.2.0-geojson-point.json'))['base']
+                as Map<String, Object?>;
+        final tuple = AbiParameter(
+          name: null,
+          type: 'tuple',
+          components: [
+            for (final (index, field) in schema.split(',').indexed)
+              AbiParameter(name: 'f$index', type: field.split(' ').first),
+          ],
+        );
+        final data =
+            '0x${BytesUtils.toHexString(tuple.abiEncode([
+              base['lp_version'],
+              base['srs'],
+              base['location_type'],
+              base['location'],
+              '2025-10-31',
+              ['2025-10-31'],
+              BigInt.from(1774033116),
+              true,
+              '',
+            ]).encoded)}';
+
+        final result = process({'schema': schema, 'data': data});
+
+        expect(result['error'], isNull);
+        expect(result['eventTime'], isNull);
+        expect(eventTimeIssues(result), isEmpty);
+      });
+
+      test('a fraction of a second before 1970 rounds down', () {
+        final result = withEventTime('1969-12-31T23:59:59.5Z');
+
+        expect(result['eventTime'], -1);
+      });
+
+      // Constructed on schema strings no real schema has: none names more
+      // than one of the four fields.
+      test('of every listed field, event_timestamp is read, then '
+          'eventTimestamp, actionDate and timestamp, and all stay in '
+          'extras', () {
+        const fields = {
+          'timestamp': '1774033004',
+          'actionDate': '1774033003',
+          'eventTimestamp': '1774033002',
+          'event_timestamp': '1774033001',
+        };
+        for (var i = 0; i < fields.length; i++) {
+          final present = Map.fromEntries(fields.entries.take(i + 1));
+          final result = process(
+            constructed(
+              'string lp_version,string srs,string location_type,'
+              'string location,${[for (final name in present.keys) 'string $name'].join(',')}',
+              present,
+            ),
+          );
+
+          expect(
+            result['eventTime'],
+            int.parse(present.values.last),
+            reason: '${present.keys}',
+          );
+          expect(result['extras'], present);
+          expect(eventTimeIssues(result), isEmpty);
+        }
+      });
+
+      test('an unreadable listed field leaves an issue and the next one is '
+          'read', () {
+        final result = process(
+          constructed(
+            'string lp_version,string srs,string location_type,'
+            'string location,string event_timestamp,string actionDate,'
+            'uint64 timestamp',
+            {
+              'event_timestamp': 'tomorrow',
+              'actionDate': '2025-08-04 ~ 2025-10-22',
+              'timestamp': '2025',
+            },
+          ),
+        );
+
+        expect(result['eventTime'], seconds('2025-01-01T00:00:00Z'));
+        expect(eventTimeIssues(result), [
+          ('event_time_unreadable', 'event_timestamp', 'unknown_format'),
+          ('event_time_unreadable', 'actionDate', 'date_range'),
+          ('event_time_read_as_year', 'timestamp', null),
+        ]);
+      });
+
+      test('an unset listed field is passed over with no issue', () {
+        final result = process(
+          constructed(
+            'string lp_version,string srs,string location_type,'
+            'string location,uint256 event_timestamp,uint256 timestamp',
+            {'event_timestamp': '0', 'timestamp': '1774033116'},
+          ),
+        );
+
+        expect(result['eventTime'], 1774033116);
+        expect(eventTimeIssues(result), isEmpty);
+      });
+
+      test('a listed field of another type is not read', () {
+        // Constructed on the real 0.2 schema string 0xe1ec9a50… with its
+        // timestamp typed uint256[] or bytes, which no real schema does.
+        for (final (type, value) in [
+          ('uint256[]', ['1774033116']),
+          ('bytes', '0x01'),
+          ('bool', true),
         ]) {
           final result = process(
             constructed(
               'string lp_version,string srs,string location_type,'
-              'string location,uint256 event_timestamp,string recipe_type,'
-              'string recipe_payload,string media_type,string media_data,'
-              'string memo',
-              {
-                'event_timestamp': value,
-                'recipe_type': '',
-                'recipe_payload': '',
-                'media_type': '',
-                'media_data': '',
-                'memo': '',
-              },
+              'string location,$type timestamp',
+              {'timestamp': value},
             ),
           );
 
+          expect(result['eventTime'], null, reason: type);
+          expect(eventTimeIssues(result), isEmpty, reason: type);
+          expect(result['extras'], {'timestamp': value}, reason: type);
+        }
+      });
+
+      test('no event-time issue changes either flag: a compliant record stays '
+          'compliant', () {
+        for (final value in [
+          '1774033116000',
+          '1774033116000000',
+          '1774033116000000000',
+          '2025',
+          '2025-10-31',
+          '2025-10-31T14:00:00',
+          'tomorrow',
+          '2025-08-04 ~ 2025-10-22',
+          '1${'0' * 70}',
+        ]) {
+          final result = withEventTime(value);
+
           expect(result['compliant'], true, reason: value);
-          expect(result['issues'], isNotEmpty, reason: value);
+          expect(eventTimeIssues(result), hasLength(1), reason: value);
           expectInvariants(result);
+        }
+      });
+
+      test('a value long before or after the attestation\'s time is read as '
+          'it is: no plausibility check', () {
+        // The recorded 0.2.0 attestation's time is 1774033128.
+        for (final value in ['1', '946684799', '1774119529', '4102444800']) {
+          final result = withEventTime(value, type: 'uint256');
+
+          expect(result['eventTime'], int.parse(value), reason: value);
+          expect(eventTimeIssues(result), isEmpty, reason: value);
         }
       });
 
@@ -1064,7 +1165,10 @@ void main() {
         expect(
           {
             for (final MapEntry(key: uid, value: result) in results.entries)
-              uid: (result['eventTimestamp'], result['eventTime']),
+              uid: (
+                (result['extras'] as Map)['eventTimestamp'],
+                result['eventTime'],
+              ),
           },
           {
             '0x5a6d970ec1fedc3af5171d0b8d538ea6efafa6655d59d6d0da4564322a56e023':
@@ -1100,15 +1204,57 @@ void main() {
           },
         );
         for (final result in results.values) {
-          final milliseconds = (result['eventTimestamp'] as String).length > 10;
-          expect(
-            (result['issues'] as List).map((issue) => issue['code']),
-            milliseconds
-                ? contains('event_timestamp_read_as_milliseconds')
-                : isNot(contains('event_timestamp_read_as_milliseconds')),
-          );
+          final milliseconds =
+              ((result['extras'] as Map)['eventTimestamp'] as String).length >
+              10;
+          expect(eventTimeIssues(result), [
+            if (milliseconds)
+              ('event_time_read_as_milliseconds', 'eventTimestamp', null),
+          ]);
           expectInvariants(result);
         }
+      });
+
+      test('the rules-vs-data sample gives the counts in #39: 37 dates in '
+          'actionDate and 12 years in timestamp gain an event time, 16 '
+          'actionDate ranges stay without one, and no date-time lacks an '
+          'offset', () {
+        final sample = rulesVsDataSample();
+        final schemas = (sample['schemas'] as Map).cast<String, String>();
+        final response = handle({
+          'id': 'p1',
+          'cmd': 'process',
+          'input': {
+            'items': [
+              for (final attestation
+                  in (sample['attestations'] as List).cast<Map>())
+                {
+                  'schema': schemas[attestation['schema']],
+                  'data': attestation['data'],
+                },
+            ],
+          },
+        });
+        final counts = <(Object?, Object?, Object?, bool), int>{};
+        for (final result
+            in ((response['result'] as Map)['results'] as List)
+                .cast<Map<String, Object?>>()) {
+          for (final issue in eventTimeIssues(result)) {
+            final (code, field, detail) = issue;
+            final key = (code, field, detail, result['eventTime'] != null);
+            counts[key] = (counts[key] ?? 0) + 1;
+          }
+        }
+
+        expect(counts, {
+          ('event_time_read_as_date', 'actionDate', null, true): 37,
+          ('event_time_read_as_year', 'timestamp', null, true): 12,
+          ('event_time_unreadable', 'actionDate', 'date_range', false): 16,
+          ('event_time_read_as_milliseconds', 'event_timestamp', null, true):
+              513,
+          ('event_time_read_as_milliseconds', 'eventTimestamp', null, true): 14,
+          ('event_time_read_as_milliseconds', 'timestamp', null, true): 3,
+        });
       });
     });
 
@@ -1123,9 +1269,9 @@ void main() {
           'location_type': 'geojson',
           'location': '{"type":"Point","coordinates":[-0.1278,51.5074]}',
         },
-        'eventTimestamp': '1748871151',
         'eventTime': 1748871151,
         'extras': {
+          'eventTimestamp': '1748871151',
           'recipeType': <Object?>[],
           'recipePayload': <Object?>[],
           'mediaType': <Object?>[],
@@ -1162,7 +1308,6 @@ void main() {
             {
               'schema': recordedItem('sepolia-legacy-geojson.json')['schema'],
               'data': '{"not":"a signed package"}',
-              'time': recordedItem('sepolia-legacy-geojson.json')['time'],
             },
             recordedItem('sepolia-legacy-geojson.json'),
           ],
@@ -1195,7 +1340,6 @@ void main() {
 
       final result = process({
         'schema': schema,
-        'time': compliantTime,
         'data': encodeFields(schema, compliantValues),
       });
 
@@ -1211,7 +1355,6 @@ void main() {
     /// A record on the 0.2 schema with the compliant values, but for [changes].
     Map<String, Object?> v02Record(Map<String, Object?> changes) => process({
       'schema': v02Schema,
-      'time': compliantTime,
       'data': encodeFields(v02Schema, {...compliantValues, ...changes}),
     });
 
@@ -1357,7 +1500,6 @@ void main() {
 
       final result = process({
         'schema': schema,
-        'time': compliantTime,
         'data': encodeFields(schema, {
           ...compliantValues,
           'location_type': 'coordinate-decimal+lon-lat',
@@ -1377,7 +1519,6 @@ void main() {
 
       final result = process({
         'schema': schema,
-        'time': compliantTime,
         'data': encodeFields(schema, {
           'lp_version': '0.2.0',
           'srs': 'gps',
@@ -1412,7 +1553,6 @@ void main() {
 
       final result = process({
         'schema': schema,
-        'time': compliantTime,
         'data': encodeFields(schema, compliantValues),
       });
 
@@ -1434,7 +1574,6 @@ void main() {
 
       final result = process({
         'schema': schema,
-        'time': compliantTime,
         'data': encodeFields(schema, compliantValues),
       });
 
@@ -1477,7 +1616,6 @@ void main() {
 
         final result = process({
           'schema': schema,
-          'time': compliantTime,
           'data': encodeFields(schema, {
             ...compliantValues,
             'lp_version': '1.0.0',
@@ -1499,7 +1637,6 @@ void main() {
 
       final result = process({
         'schema': schema,
-        'time': compliantTime,
         'data': encodeFields(schema, {
           'srs': compliantValues['srs'],
           'location_type': compliantValues['location_type'],
@@ -1533,7 +1670,6 @@ void main() {
     /// [changes].
     Map<String, Object?> v01Record(Map<String, Object?> changes) => process({
       'schema': v01Schema,
-      'time': compliantTime,
       'data': encodeFields(v01Schema, {...v01Values, ...changes}),
     });
 
@@ -1593,7 +1729,6 @@ void main() {
     /// attestation `sepolia-legacy-geojson.json`, but for [changes].
     Map<String, Object?> legacyRecord(Map<String, Object?> changes) => process({
       'schema': legacySchema,
-      'time': compliantTime,
       'data': encodeFields(legacySchema, {
         'srs': 'EPSG:4326',
         'locationType': 'geojson',
@@ -1647,7 +1782,6 @@ void main() {
     Map<String, Object?> unlistedRecord(Map<String, Object?> changes) =>
         process({
           'schema': v02Schema,
-          'time': compliantTime,
           'data': encodeFields(v02Schema, {
             ...compliantValues,
             'lp_version': '1.0.0',
@@ -1716,7 +1850,6 @@ void main() {
         'location_type': null,
         'location': null,
       },
-      'eventTimestamp': null,
       'eventTime': null,
       'extras': <String, Object?>{},
       'geometry': null,
@@ -1735,7 +1868,6 @@ void main() {
     test('in a base field does not decode, and gives undecodable_data', () {
       final result = process({
         'schema': v02Schema,
-        'time': compliantTime,
         'data': encodeFields(v02Schema, {
           ...compliantValues,
           'srs': 'EPSG:4326\u0000',
@@ -1751,7 +1883,6 @@ void main() {
       // The legacy schema, its base fields holding the compliant values.
       final result = process({
         'schema': legacySchema,
-        'time': compliantTime,
         'data': encodeFields(legacySchema, {
           'srs': compliantValues['srs'],
           'locationType': compliantValues['location_type'],

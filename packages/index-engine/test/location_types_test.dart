@@ -259,7 +259,6 @@ void main() {
     Map<String, Object?> builtBytes(String type, List<int> location) =>
         process({
           'schema': schema,
-          'time': compliantTime,
           'data': encodeFields(schema, {
             ...compliantValues,
             'location_type': type,
@@ -302,7 +301,6 @@ void main() {
     Map<String, Object?> builtArray(String type, List<String> location) =>
         process({
           'schema': schema,
-          'time': compliantTime,
           'data': encodeFields(schema, {
             ...compliantValues,
             'srs': 'EPSG:4326',
@@ -448,7 +446,6 @@ void main() {
 
       final result = process({
         'schema': schema,
-        'time': compliantTime,
         'data': encodeFields(schema, {
           ...compliantValues,
           'location_type': 'address',

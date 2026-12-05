@@ -53,11 +53,11 @@ describe('a reprocess under an engine that changes some results', () => {
 
     const after = (await record(markedAttestations.onchain.uid)).body as Record;
 
-    expect(stored).toMatchObject({ location_type: null, event_timestamp: null, event_time: null, issues: [{ code: 'engine_error' }] });
+    expect(stored).toMatchObject({ location_type: null, event_time: null, extras: {}, issues: [{ code: 'engine_error' }] });
     expect(after).toMatchObject({
       location_type: 'geojson',
-      event_timestamp: expect.any(String),
       event_time: expect.any(Number),
+      extras: expect.objectContaining({ event_timestamp: expect.any(String) }),
       location_valid: true,
       geometry: { type: 'Point' },
       data_hex: stored.data_hex,

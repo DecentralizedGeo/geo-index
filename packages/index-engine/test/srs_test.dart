@@ -8,7 +8,6 @@ import 'process_test.dart';
 /// attestation holds projected values or an `srs` off the supported SRS list.
 Map<String, Object?> constructedItem(String srs, String location) => {
   'schema': v02Schema,
-  'time': compliantTime,
   'data': encodeFields(v02Schema, {
     ...compliantValues,
     'srs': srs,
@@ -48,9 +47,9 @@ void main() {
           'location_type': 'Point',
           'location': '{"type":"Point","coordinates":[-71.098795,42.367141]}',
         },
-        'eventTimestamp': '1760979433',
         'eventTime': 1760979433,
         'extras': {
+          'eventTimestamp': '1760979433',
           'recipeType': <Object?>[],
           'recipePayload': <Object?>[],
           'mediaType': <Object?>[],
@@ -86,9 +85,9 @@ void main() {
           'location_type': 'geojson',
           'location': '{"type": "Point", "coordinates": [-122.084, 37.422]}',
         },
-        'eventTimestamp': '1754671273437',
         'eventTime': 1754671273,
         'extras': {
+          'eventTimestamp': '1754671273437',
           'recipeType': ['ProofMode'],
           'recipePayload': [''],
           'mediaType': ['image/jpeg'],
@@ -107,8 +106,8 @@ void main() {
           // Not an identifier under any listed version (design §7.3).
           {'code': 'srs_not_an_identifier', 'field': 'srs', 'detail': null},
           {
-            'code': 'event_timestamp_read_as_milliseconds',
-            'field': 'event_timestamp',
+            'code': 'event_time_read_as_milliseconds',
+            'field': 'eventTimestamp',
             'detail': null,
           },
         ],

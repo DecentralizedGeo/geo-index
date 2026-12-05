@@ -342,7 +342,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
              -- to a nullable integer.
              extract(epoch FROM time)::bigint AS time, extract(epoch FROM expiration_time)::bigint::float8 AS expiration_time,
              extract(epoch FROM revocation_time)::bigint::float8 AS revocation_time, ref_uid, revocable, tx_hash,
-             lp_version, srs, location_type, location, event_timestamp,
+             lp_version, srs, location_type, location,
              extract(epoch FROM event_time)::bigint::float8 AS event_time,
              extras, ST_AsGeoJSON(geom, 15)::json AS geometry, data_hex,
              signed_package, signature_status, location_valid, compliant, issues, source_srid, engine_version, rules_version,
@@ -614,8 +614,7 @@ const recordBody = {
   type: 'object' as const,
   required: [
     'uid', 'chain_id', 'schema_uid', 'type', 'source', 'attester', 'recipient', 'time', 'expiration_time', 'revocation_time',
-    'ref_uid', 'revocable', 'tx_hash', 'lp_version', 'srs', 'location_type', 'location', 'event_timestamp', 'event_time',
-    'extras', 'geometry', 'data_hex',
+    'ref_uid', 'revocable', 'tx_hash', 'lp_version', 'srs', 'location_type', 'location', 'event_time', 'extras', 'geometry', 'data_hex',
     'signed_package', 'signature_status', 'location_valid', 'compliant', 'issues', 'source_srid', 'engine_version', 'rules_version',
     'ingested_at', 'updated_at',
   ],
@@ -640,11 +639,14 @@ const recordBody = {
     location_type: nullable('string'),
     /** As attested, in JSON-safe form: a string, or an array for an array-typed field. */
     location: { type: ['array', 'string', 'null'], items: { type: 'string' } },
-    /** The event timestamp exactly as attested, a decimal string that may hold milliseconds; null when there is none. */
-    event_timestamp: nullable('string'),
-    /** The event time derived from the event timestamp, in Unix seconds; null when unset or implausible. */
+    /**
+     * When the attested event happened, in Unix seconds (ADR 0011): read from the first of the fields `event_timestamp`,
+     * `eventTimestamp`, `actionDate` and `timestamp` that gives one instant, whose value stays in `extras` as attested.
+     * The issues say how it was read (a unit by size, a year or date alone, a time with no offset) or that a field was
+     * skipped. Null when no field gives one.
+     */
     event_time: nullable('integer'),
-    /** Every other field of the attestation, by the schema's own name, never flattened into the record. */
+    /** Every other field of the attestation, event-time fields included, by the schema's own name, never flattened into the record. */
     extras: { type: 'object', additionalProperties: true },
     /** GeoJSON in CRS84, or null when the record has none. */
     geometry: {
@@ -801,7 +803,7 @@ const featureBody = {
       required: [
         'uid', 'chain_id', 'testnet', 'schema_uid', 'type', 'source', 'attester', 'recipient', 'time', 'expiration_time',
         'revocation_time', 'ref_uid', 'revocable', 'tx_hash', 'lp_version', 'srs', 'location_type', 'location',
-        'event_timestamp', 'event_time', 'extras', 'signature_status', 'location_valid', 'compliant', 'issues',
+        'event_time', 'extras', 'signature_status', 'location_valid', 'compliant', 'issues',
         'ingested_at', 'updated_at',
       ],
       additionalProperties: false,

@@ -1,5 +1,5 @@
 /// The rule set's version. Bump it whenever a rule changes.
-const rulesVersion = '9';
+const rulesVersion = '10';
 
 /// The spec versions the rule set lists.
 const specVersions = ['0.1', '0.2.0'];
@@ -231,23 +231,41 @@ const issueKinds = [
     Affects.none,
   ),
   IssueKind(
-    'event_timestamp_read_as_milliseconds',
-    'The event timestamp was read as milliseconds, by its size.',
+    'event_time_read_as_milliseconds',
+    'The event time was read from a value in milliseconds, by its size.',
     Affects.none,
   ),
   IssueKind(
-    'event_timestamp_read_as_microseconds',
-    'The event timestamp was read as microseconds, by its size.',
+    'event_time_read_as_microseconds',
+    'The event time was read from a value in microseconds, by its size.',
     Affects.none,
   ),
   IssueKind(
-    'event_timestamp_read_as_nanoseconds',
-    'The event timestamp was read as nanoseconds, by its size.',
+    'event_time_read_as_nanoseconds',
+    'The event time was read from a value in nanoseconds, by its size.',
     Affects.none,
   ),
   IssueKind(
-    'event_timestamp_implausible',
-    'The event timestamp gives no plausible time, so the event time is null.',
+    'event_time_read_as_year',
+    'The event time was read from a year alone, as 00:00 UTC on 1 January of '
+        'that year.',
+    Affects.none,
+  ),
+  IssueKind(
+    'event_time_read_as_date',
+    'The event time was read from a date alone, as 00:00 UTC on that date.',
+    Affects.none,
+  ),
+  IssueKind(
+    'event_time_assumed_utc',
+    'The event time was read from a date and time with no UTC offset, as UTC.',
+    Affects.none,
+  ),
+  // Its detail is `date_range`, `unknown_format` or `out_of_range`.
+  IssueKind(
+    'event_time_unreadable',
+    'An event-time field holds a value the index does not read, so it was '
+        'skipped.',
     Affects.none,
   ),
 ];
@@ -256,38 +274,34 @@ const issueKinds = [
 Affects affects(String code) =>
     issueKinds.firstWhere((kind) => kind.code == code).affects;
 
-/// How the event-time reader reads an event timestamp's unit from its size
-/// (design §7.3, "Event time"): a value below a unit's bound, and not below an
-/// earlier one, is in that unit; the last has no bound. Each unit says how
-/// many of it make a second and the issue that says the value was read in it;
-/// seconds, the spec's unit, raise none.
-const eventTimestampUnits = [
-  (below: 100000000000, perSecond: 1, issue: null),
+/// The names of the fields the event time is read from, first the strict list
+/// (ADR 0011): the spec's names, in spec-version order.
+const strictEventTimeFields = ['event_timestamp', 'eventTimestamp'];
+
+/// Then the loose list: other names seen in real data, sorted alphabetically.
+const looseEventTimeFields = ['actionDate', 'timestamp'];
+
+/// How the event-time reader reads an integer's unit from its digit count
+/// (#39), for an integer that is not negative and not of exactly 4 digits: a
+/// value of at most a unit's digits, and more than an earlier one's, is in
+/// that unit; the last has no limit. Each unit says how many of it make a
+/// second and the issue that says the value was read in it; seconds, the
+/// spec's unit, raise none.
+const eventTimeUnits = [
+  (maxDigits: 11, perSecond: 1, issue: null),
+  (maxDigits: 14, perSecond: 1000, issue: 'event_time_read_as_milliseconds'),
+  (maxDigits: 17, perSecond: 1000000, issue: 'event_time_read_as_microseconds'),
   (
-    below: 100000000000000,
-    perSecond: 1000,
-    issue: 'event_timestamp_read_as_milliseconds',
-  ),
-  (
-    below: 100000000000000000,
-    perSecond: 1000000,
-    issue: 'event_timestamp_read_as_microseconds',
-  ),
-  (
-    below: null,
+    maxDigits: null,
     perSecond: 1000000000,
-    issue: 'event_timestamp_read_as_nanoseconds',
+    issue: 'event_time_read_as_nanoseconds',
   ),
 ];
 
-/// The earliest plausible event time, 2000-01-01T00:00:00Z in Unix seconds.
-/// An event time before it is implausible and left null (design §7.3, §14).
-const eventTimeFloor = 946684800;
-
-/// How far after its attestation's own time an event time may fall, in
-/// seconds: a day, which covers every UTC offset and a clock some hours fast.
-/// A later event time is implausible and left null (design §7.3, §14).
-const eventTimeMargin = 86400;
+/// The event times a Postgres `timestamptz` holds, in Unix seconds, ends
+/// included: 4714-11-24T00:00:00Z BC to 294276-12-31T23:59:59Z. They are the
+/// only limit on an event time (ADR 0011).
+const eventTimeRange = (min: -210866803200, max: 9224318015999);
 
 /// A spec version the rule set lists: what the compliance pass checks a record
 /// that claims it against (ADR 0009).

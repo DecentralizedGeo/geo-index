@@ -101,7 +101,6 @@ void main() {
 
       final result = process({
         'schema': schema,
-        'time': compliantTime,
         'data': encodeFields(schema, {
           ...compliantValues,
           'location_type': type,

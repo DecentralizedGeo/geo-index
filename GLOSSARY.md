@@ -151,7 +151,7 @@ The four Location Protocol base fields of a record (`lp_version`, `srs`, `locati
 _Avoid_: canonical fields, minimal fields
 
 **Event timestamp**:
-The attested value of a record's event-time field, kept exactly as attested under one name, whatever the schema called it. It is not a base field and never affects compliance.
+The attested value of a record's event-time field, an optional composable field. It is kept exactly as attested in the record's extras, under the schema's own name for it (`event_timestamp`, `eventTimestamp`, `actionDate`, `timestamp` and the like). It is not a base field and never affects compliance.
 _Avoid_: timestamp (unqualified)
 
 **Extras**:
@@ -171,7 +171,7 @@ Said of a record whose attestation data EAS Scan could not return. It is kept, w
 The engine failing on one attestation, as opposed to reporting on it. The record is kept, with both flags false.
 
 **Event time**:
-When the attested event happened, as opposed to when the attestation was made. The index derives it from the event timestamp.
+When the attested event happened, as opposed to when the attestation was made: one instant, in Unix seconds, that the index reads from the first event timestamp that gives one. The index does not judge whether it is plausible.
 
 **Issue lookup table**:
 The table that maps each issue code to its message and to the flag it affects. A record stores each issue's code, the field it concerns and any detail; the table gives the code's meaning.

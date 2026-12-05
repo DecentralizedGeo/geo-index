@@ -7,7 +7,6 @@ import 'process_test.dart';
 /// at that record's time, and sent to `process`.
 Map<String, Object?> built(Map<String, Object?> changes) => process({
   'schema': v02Schema,
-  'time': compliantTime,
   'data': encodeFields(v02Schema, {...compliantValues, ...changes}),
 });
 
@@ -230,7 +229,6 @@ void main() {
 
       final result = process({
         'schema': schema,
-        'time': compliantTime,
         'data': encodeFields(schema, {
           ...compliantValues,
           'location_type': 'geojson',
@@ -420,7 +418,6 @@ void main() {
 
       final result = process({
         'schema': schema,
-        'time': compliantTime,
         'data': encodeFields(schema, {
           ...compliantValues,
           'srs': true,
@@ -728,7 +725,6 @@ void main() {
 
       final result = process({
         'schema': schema,
-        'time': compliantTime,
         'data': encodeFields(schema, {
           ...compliantValues,
           'location_type': 'wkt',

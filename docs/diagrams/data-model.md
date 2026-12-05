@@ -94,7 +94,7 @@ Which `records` columns each operation writes. A record has many columns, so the
 | Attestation fields | `schema_uid`, `type`, `source`, `attester`, `recipient`, `time`, `expiration_time`, `ref_uid`, `revocable`, `tx_hash` | yes. `type` is `offchain` when EAS Scan's `txid` is empty. `source` is always `eas_scan`. | no | no |
 | Revocation | `revocation_time` | yes, from EAS Scan (EAS's 0 is stored as null) | no | yes |
 | Base fields | `lp_version`, `srs`, `location_type`, `location` (jsonb) | yes | yes | no |
-| Event time | `event_timestamp` (text, as attested), `event_time` (derived) | yes | yes | no |
+| Event time | `event_time` (read from the event-time fields, which stay in `extras`) | yes | yes | no |
 | Extras | `extras` | yes | yes | no |
 | Geometry | `geom`, `source_srid` | yes | yes | no |
 | Raw data | `data_hex`, `signed_package` | yes | rewritten, but it changes only on a record that was unfetchable, or an offchain record whose package the engine had not read | no |
@@ -266,16 +266,24 @@ The registry is the same fourteen types for both versions. The location types wh
 
 ### 2.7 Event time
 
-How the event time is derived from the event timestamp. It runs after both passes and its issues affect neither flag.
+How the event time is read from the record's event-time fields ([ADR 0011](../adr/0011-event-time-is-parsed-from-extras.md)). It runs after both passes and its issues affect neither flag. Every field read stays in extras as attested, under the schema's own name.
 
 ```mermaid
 flowchart LR
-    E0{Event timestamp?} -->|"none, or 0"| N[Event time null]
-    E0 -->|a value| E1["Unit by size: seconds below 10^11,<br/>milliseconds below 10^14,<br/>microseconds below 10^17, else nanoseconds"]
-    E1 -.->|not seconds| I["add event_timestamp_read_as_<br/>milliseconds, microseconds or nanoseconds"]
-    E1 --> E2{"From 2000-01-01 to<br/>attestation time plus one day?"}
-    E2 -->|yes| OK[Event time set]
-    E2 -->|no| IM["add event_timestamp_implausible<br/>event time null"]
+    F["Next listed field the schema types as an integer or string:<br/>event_timestamp, eventTimestamp, then actionDate, timestamp"] -->|none left| N[Event time null]
+    F --> E0{Value?}
+    E0 -->|"0, 0.0 or empty"| F
+    E0 -->|"integer or numeric string"| E1["4 digits: a year<br/>negative: seconds<br/>else unit by digit count:<br/>up to 11 seconds, 12-14 ms, 15-17 µs, 18+ ns"]
+    E0 -->|"date or date-time"| E2["gate in front of DateTime:<br/>shape, no rollover, offset within ±23:59"]
+    E0 -->|"range or anything else"| U["add event_time_unreadable<br/>(date_range, unknown_format)"]
+    E1 --> R{"Within what a<br/>timestamptz holds?"}
+    E2 --> R
+    E2 -.->|fails the gate| U
+    R -->|no| U2["add event_time_unreadable<br/>(out_of_range)"]
+    R -->|yes| OK["Event time set, rounded down to the second"]
+    OK -.->|"not seconds, or no offset"| I["add event_time_read_as_<br/>milliseconds, microseconds, nanoseconds,<br/>year or date, or event_time_assumed_utc"]
+    U --> F
+    U2 --> F
 ```
 
 ### 2.8 What each issue does to a record
@@ -301,8 +309,8 @@ What a failure costs a record: which flag it turns false, and whether it keeps t
 | `deprecated_srs` | compliance pass, 0.2.0 only | compliant | unaffected | no |
 | `location_type_not_in_registry` | compliance pass | compliant | unaffected | no |
 | `location_not_json_text` | compliance pass | compliant | unaffected | no |
-| `event_timestamp_read_as_milliseconds`, `_microseconds`, `_nanoseconds` | event-time reader | none | unaffected | no |
-| `event_timestamp_implausible` | event-time reader | none | unaffected | no |
+| `event_time_read_as_milliseconds`, `_microseconds`, `_nanoseconds`, `_year`, `_date`, `event_time_assumed_utc` | event-time reader | none | unaffected | no |
+| `event_time_unreadable` | event-time reader | none | unaffected | no |
 | `chain_mismatch` | Node, after the engine | none | unaffected | no |
 
 "Kept out" never means dropped: every record is stored and can be fetched by its UID, or listed with `has_geometry=any`, `location_valid=false` or `issue=<code>`. A location-valid `address` record carries no issue, but it has no geometry, so it is kept out by default too.
