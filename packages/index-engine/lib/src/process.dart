@@ -235,12 +235,10 @@ ProcessResult processAttestation(ProcessItem item) {
   );
 
   // The compliance pass.
-  issues.addAll(compliancePass(schemaFields(item.schemaString), base));
+  final fields = schemaFields(item.schemaString);
+  issues.addAll(compliancePass(fields, base));
 
-  final (:eventTime, issues: eventTimeIssues) = readEventTime(
-    schemaFields(item.schemaString),
-    values,
-  );
+  final (:eventTime, issues: eventTimeIssues) = readEventTime(fields, values);
   issues.addAll(eventTimeIssues);
 
   return ProcessResult(

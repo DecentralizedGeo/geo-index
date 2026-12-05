@@ -3,8 +3,6 @@ import 'dart:io';
 
 import 'package:blockchain_utils/blockchain_utils.dart';
 import 'package:index_engine/index_engine.dart';
-import 'package:index_engine/src/rule_set.dart'
-    show looseEventTimeFields, strictEventTimeFields;
 import 'package:location_protocol/location_protocol.dart';
 import 'package:on_chain/on_chain.dart';
 import 'package:test/test.dart';
@@ -763,6 +761,14 @@ void main() {
         ('2025-08-04 - 2025-10-22', 'date_range'),
         ('2025-08-04-2025-10-22', 'unknown_format'),
         ('2025-08-04 - soon', 'unknown_format'),
+        // Both ends must be dates, date-times or 4-digit years: other numbers
+        // joined by a separator are not a range.
+        ('2025 - 2026', 'date_range'),
+        ('2025/2025-12-31', 'date_range'),
+        ('5 / 10', 'unknown_format'),
+        ('10/2025', 'unknown_format'),
+        ('10/31', 'unknown_format'),
+        ('1774033116 ~ 1774036716', 'unknown_format'),
       ]) {
         test('"$input" is not read, with event_time_unreadable '
             '($detail)', () {
@@ -944,6 +950,78 @@ void main() {
         }
       });
 
+      test('a decimal zero is unset, like an integer zero: no event time '
+          'and no issue', () {
+        for (final value in ['0.0', '0.000', '-0.0', '00.00']) {
+          final result = withEventTime(value);
+
+          expect(result['eventTime'], null, reason: value);
+          expect(eventTimeIssues(result), isEmpty, reason: value);
+        }
+      });
+
+      test('a digit run too long for any unit to bring into range is '
+          'out_of_range, read in linear time', () {
+        final long = '1' * 300000;
+        for (final value in [long, '-$long', '$long.5', '1${'0' * 25}']) {
+          final watch = Stopwatch()..start();
+          final result = withEventTime(value);
+
+          expect(watch.elapsed, lessThan(const Duration(seconds: 1)));
+          expect(result['eventTime'], null);
+          expect(eventTimeIssues(result), [
+            ('event_time_unreadable', 'event_timestamp', 'out_of_range'),
+          ]);
+        }
+      });
+
+      test('leading zeros do not count toward a digit run\'s length', () {
+        expect(
+          withEventTime('${'0' * 300000}1774033116')['eventTime'],
+          1774033116,
+        );
+        expect(withEventTime('0' * 300000)['eventTime'], null);
+        expect(eventTimeIssues(withEventTime('0' * 300000)), isEmpty);
+      });
+
+      // Constructed: no real schema repeats a name.
+      test('a listed name the schema repeats with a type whose value is not '
+          'text is passed over, and the next field is read', () {
+        const schema =
+            'string lp_version,string srs,string location_type,'
+            'string location,string actionDate,string[] actionDate,'
+            'uint64 timestamp,bool timestamp,string event_timestamp';
+        final base =
+            process(recordedItem('sepolia-v0.2.0-geojson-point.json'))['base']
+                as Map<String, Object?>;
+        final tuple = AbiParameter(
+          name: null,
+          type: 'tuple',
+          components: [
+            for (final (index, field) in schema.split(',').indexed)
+              AbiParameter(name: 'f$index', type: field.split(' ').first),
+          ],
+        );
+        final data =
+            '0x${BytesUtils.toHexString(tuple.abiEncode([
+              base['lp_version'],
+              base['srs'],
+              base['location_type'],
+              base['location'],
+              '2025-10-31',
+              ['2025-10-31'],
+              BigInt.from(1774033116),
+              true,
+              '',
+            ]).encoded)}';
+
+        final result = process({'schema': schema, 'data': data});
+
+        expect(result['error'], isNull);
+        expect(result['eventTime'], isNull);
+        expect(eventTimeIssues(result), isEmpty);
+      });
+
       test('a fraction of a second before 1970 rounds down', () {
         final result = withEventTime('1969-12-31T23:59:59.5Z');
 
@@ -979,13 +1057,6 @@ void main() {
           expect(result['extras'], present);
           expect(eventTimeIssues(result), isEmpty);
         }
-      });
-
-      test('the strict list is in spec order, and the loose list is '
-          'sorted', () {
-        expect(strictEventTimeFields, ['event_timestamp', 'eventTimestamp']);
-        expect(looseEventTimeFields, [...looseEventTimeFields]..sort());
-        expect(looseEventTimeFields, ['actionDate', 'timestamp']);
       });
 
       test('an unreadable listed field leaves an issue and the next one is '

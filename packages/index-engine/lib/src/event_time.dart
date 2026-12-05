@@ -19,7 +19,9 @@ import 'rule_set.dart';
   };
   final issues = <Issue>[];
   for (final name in [...strictEventTimeFields, ...looseEventTimeFields]) {
-    if (!readable.contains(name)) continue;
+    // A schema can repeat a name with another type; a value that is not text
+    // is passed over.
+    if (!readable.contains(name) || values[name] is! String) continue;
     final reading = _read(values[name] as String);
     if (reading.seconds case final seconds?) {
       return (
@@ -61,22 +63,50 @@ _Reading _read(String value) {
   final text = value.trim().toUpperCase();
   if (text.isEmpty) return _unset;
   // A numeric string follows the integer rules; a uint256 can exceed an int.
-  if (_integer.hasMatch(text)) return _readInteger(BigInt.parse(text));
+  if (_integer.hasMatch(text)) {
+    final digits = _withoutLeadingZeros(text);
+    return digits == null
+        ? _unreadable('out_of_range')
+        : _readInteger(BigInt.parse(digits));
+  }
   if (_decimal.hasMatch(text)) {
     final [whole, fraction] = text.split('.');
+    final digits = _withoutLeadingZeros(whole);
+    if (digits == null) return _unreadable('out_of_range');
+    final up = fraction.contains(RegExp('[1-9]'));
+    // A zero, like an integer zero, means unset.
+    if (!up && (digits == '0' || digits == '-0')) return _unset;
     // Seconds, rounded down: a negative value with a fraction is a second
     // earlier than its whole part.
-    final seconds = BigInt.parse(whole);
-    final down = whole.startsWith('-') && fraction.contains(RegExp('[1-9]'));
+    final seconds = BigInt.parse(digits);
+    final down = digits.startsWith('-') && up;
     return _instant(down ? seconds - BigInt.one : seconds, null);
   }
   if (_readDate(text) case final reading?) return reading;
   final parts = text.split(_rangeSeparator);
-  if (parts.length == 2 && parts.every((part) => _read(part).seconds != null)) {
+  if (parts.length == 2 && parts.every(_isRangeEnd)) {
     return _unreadable('date_range');
   }
   return _unreadable('unknown_format');
 }
+
+/// An integer's digits, with its sign and without leading zeros; null when
+/// more than [_maxDigits] remain, which no unit brings back into range.
+/// Checked before `BigInt.parse`, whose cost grows faster than the length.
+String? _withoutLeadingZeros(String integer) {
+  final negative = integer.startsWith('-');
+  final digits = integer
+      .substring(negative ? 1 : 0)
+      .replaceFirst(_leadingZeros, '');
+  if (digits.length > _maxDigits) return null;
+  return negative ? '-$digits' : digits;
+}
+
+/// One end of a date range: a date, a date-time or a 4-digit year that gives
+/// an instant.
+bool _isRangeEnd(String part) =>
+    (_year.hasMatch(part) || _dateShape.hasMatch(part)) &&
+    _read(part).seconds != null;
 
 _Reading _readInteger(BigInt value) {
   // Zero means unset.
@@ -139,6 +169,12 @@ BigInt _floorSeconds(DateTime instant) {
 final _integerType = RegExp(r'^u?int\d*$');
 final _integer = RegExp(r'^-?\d+$');
 final _decimal = RegExp(r'^-?\d+\.\d+$');
+final _year = RegExp(r'^\d{4}$');
+final _leadingZeros = RegExp(r'^0+(?=\d)');
+
+/// The most digits an integer can have and still be in range in some unit:
+/// the latest instant a `timestamptz` holds, in nanoseconds, has 22.
+const _maxDigits = 25;
 
 /// A date, or a date and time with seconds and their fraction optional, and
 /// an optional `Z` or `±hh:mm`/`±hhmm` offset, after trimming and upper-casing.

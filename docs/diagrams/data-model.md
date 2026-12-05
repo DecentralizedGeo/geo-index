@@ -272,7 +272,7 @@ How the event time is read from the record's event-time fields ([ADR 0011](../ad
 flowchart LR
     F["Next listed field the schema types as an integer or string:<br/>event_timestamp, eventTimestamp, then actionDate, timestamp"] -->|none left| N[Event time null]
     F --> E0{Value?}
-    E0 -->|"0 or empty"| F
+    E0 -->|"0, 0.0 or empty"| F
     E0 -->|"integer or numeric string"| E1["4 digits: a year<br/>negative: seconds<br/>else unit by digit count:<br/>up to 11 seconds, 12-14 ms, 15-17 µs, 18+ ns"]
     E0 -->|"date or date-time"| E2["gate in front of DateTime:<br/>shape, no rollover, offset within ±23:59"]
     E0 -->|"range or anything else"| U["add event_time_unreadable<br/>(date_range, unknown_format)"]
