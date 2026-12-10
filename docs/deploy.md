@@ -64,6 +64,14 @@ The rate limit (300 requests a minute per client) counts by the client's address
 
 Once, on the server, also check that Coolify's proxy configuration sets no `forwardedHeaders` options (no `insecure`, no `trustedIPs`) on its entry points. Either would let a client's own `X-Forwarded-For` through, so that it could choose its address.
 
+Browser apps on other origins read the public routes through CORS. Check that a GET carries exactly one `Access-Control-Allow-Origin: *`, which shows that the proxy adds none of its own:
+
+```bash
+curl -sI -H 'Origin: https://example.org' https://indexer.decentralizedgeo.org/v1/stats | grep -ci '^access-control-allow-origin: \*'
+```
+
+expects `1`.
+
 At start the service runs discovery, then sync and reprocess, so a fresh database fills with onchain records within a minute or so. After that, sync runs every 10 minutes, and discovery and reprocess daily.
 
 ## The database
