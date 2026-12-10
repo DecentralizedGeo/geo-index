@@ -49,16 +49,20 @@ export interface Service {
   /**
    * Calls a route by its OpenAPI path template and checks the response against
    * the document. `url` sends that raw URL in place of the filled template. A
-   * path the document does not list must answer 404 with the documented error body.
+   * path the document does not list must answer 404 with the documented error body. An OPTIONS request is a CORS
+   * preflight, which the document does not describe: its response is returned unchecked.
    */
   request(
-    method: 'GET' | 'POST',
+    method: 'GET' | 'POST' | 'OPTIONS',
     template: string,
     options?: { params?: Record<string, string>; headers?: Record<string, string>; url?: string; remoteAddress?: string },
   ): Promise<Response>;
   /** The service's OpenAPI document, its public API documentation. */
   document: OpenApiDocument;
-  /** Every route the service registers, as its method and OpenAPI path template, HEAD routes left out. */
+  /**
+   * Every route the service registers, as its method and OpenAPI path template. HEAD routes are left out, and so is
+   * the CORS setup's `OPTIONS *`, which answers preflights and is hidden from the document.
+   */
   routes(): { method: string; template: string }[];
   /** Stops the service and starts it again on the same database. */
   restart(options?: ServiceOptions): Promise<void>;
@@ -111,6 +115,7 @@ export async function startService(options: ServiceOptions = {}): Promise<Servic
         remoteAddress,
       });
       const body = response.body === '' ? undefined : response.json();
+      if (method === 'OPTIONS') return { status: response.statusCode, body, headers: response.headers };
       if (!document.paths?.[template]) {
         if (response.statusCode !== 404 || !ajv.validate(document.components.schemas.ErrorBody, body)) {
           throw new Error(`${method} ${template}, which the OpenAPI document does not list, answered ${response.statusCode} ${response.body}`);
@@ -161,7 +166,7 @@ function registeredRoutes(tree: string): { method: string; template: string }[] 
     const depth = node[1].length / 4;
     paths[depth] = (depth === 0 ? '' : paths[depth - 1]) + node[2];
     for (const method of node[3]?.split(', ') ?? []) {
-      if (method !== 'HEAD') routes.push({ method, template: paths[depth].replace(/:(\w+)/g, '{$1}') });
+      if (method !== 'HEAD' && !(method === 'OPTIONS' && paths[depth] === '*')) routes.push({ method, template: paths[depth].replace(/:(\w+)/g, '{$1}') });
     }
   }
   return routes;

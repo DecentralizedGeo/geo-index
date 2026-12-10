@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
+import cors, { type FastifyCorsOptions } from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
 import swagger from '@fastify/swagger';
 import Fastify, { type FastifyError, type FastifyInstance, type FastifyReply, type FastifyRequest, type FastifyServerOptions } from 'fastify';
@@ -75,6 +76,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     request.log.error(error);
     return sendError(reply, 500, 'internal_error', 'Internal error.');
   });
+  // Before the rate limit, so that a 429 carries the CORS headers too. A delegator gives each request its whole option
+  // set: with one, the plugin ignores its top-level options.
+  await app.register(cors, { delegator: (request, callback) => callback(null, corsOptions(request)) });
   // One budget per client address, an IPv6 client's by its /64, kept in memory; a route's own `config.rateLimit`
   // replaces it. Every route counts, the not-found handler included.
   await app.register(rateLimit, { global: true, max: requestsPerMinute, timeWindow: '1 minute' });
@@ -776,6 +780,38 @@ const internalError = errorResponse('Internal error.');
 const rateLimited = errorResponse(
   'Too many requests from this client in the last minute. `Retry-After` gives the seconds to wait; every response carries `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset`.',
 );
+
+/**
+ * The public POST paths a browser app on another origin may call, such as an intake route (#54). Every other public
+ * route is GET or HEAD only, and the admin routes never take a cross-origin request.
+ */
+export const corsPostPaths = new Set<string>();
+
+/** The headers a browser app may read on a cross-origin response: what it needs to back off from the rate limit. */
+const exposedHeaders = ['Retry-After', 'X-RateLimit-Limit', 'X-RateLimit-Remaining', 'X-RateLimit-Reset'];
+
+/**
+ * The CORS options for a request: any origin, never with credentials, may read a public route by GET or HEAD, and
+ * POST to a path in `corsPostPaths` with a JSON body. An admin route sends no CORS header, and neither does a preflight
+ * asking for a method its path does not allow: such a preflight falls through to the JSON 404.
+ */
+function corsOptions(request: FastifyRequest): FastifyCorsOptions {
+  const path = request.url.split('?')[0];
+  if (path === '/admin' || path.startsWith('/admin/')) return { origin: false };
+  const post = corsPostPaths.has(path);
+  const methods = post ? ['GET', 'HEAD', 'POST'] : ['GET', 'HEAD'];
+  const asked = request.headers['access-control-request-method'];
+  if (request.method === 'OPTIONS' && typeof asked === 'string' && !methods.includes(asked.toUpperCase())) return { origin: false };
+  return {
+    origin: '*',
+    methods,
+    ...(post && { allowedHeaders: ['Content-Type'] }),
+    exposedHeaders,
+    maxAge: 86400,
+    // A bare OPTIONS, with no preflight headers, is still answered with 204 rather than text/plain 400.
+    strictPreflight: false,
+  };
+}
 
 /** Each client's budget: requests per minute, shared by every route that sets no limit of its own. */
 const requestsPerMinute = 300;
