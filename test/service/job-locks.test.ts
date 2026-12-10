@@ -324,15 +324,16 @@ describe('a service closed while its first discovery is under way', () => {
     await service.restart({ ...options(), schedule: { discover: hour, sync: hour, reprocess: hour }, logs });
     expect(await Promise.race([hold.reached.then(() => true), setTimeout(5_000, false)]), 'discovery reaches EAS Scan').toBe(true);
 
-    // Closing waits for discovery's lock session, so discovery is let through once the close has begun.
-    const closing = service.restart(options());
-    await setTimeout(100);
+    // Closing ends discovery's lock session rather than wait for discovery, which EAS Scan still holds.
+    const closed = await Promise.race([service.restart(options()).then(() => true), setTimeout(3_000, false)]);
+    expect(closed, 'the service closes while discovery is held').toBe(true);
     hold.release();
-    await closing;
 
     // Discovery, finishing against the closed service, fails; the jobs after it would fail a moment later.
     await vi.waitFor(() => expect(failedJobs()).toContain('discover'), { timeout: 5_000 });
     await setTimeout(200);
     expect(failedJobs()).toEqual(['discover']);
+    // Its lock went with its session: the next service runs discovery at once.
+    expect((await service.request('POST', '/admin/schema/discover', { headers: bearer })).status).toBe(204);
   });
 });

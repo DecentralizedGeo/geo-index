@@ -38,5 +38,7 @@ const app = await buildApp({
 await app.listen({ host: process.env.HOST ?? '0.0.0.0', port: Number(process.env.PORT ?? 3000) });
 
 // Docker stops the container with SIGTERM. Node, as the container's first process, would otherwise ignore it until
-// Docker kills the service. Closing finishes the requests in flight, stops the job timers and ends the pool.
-process.once('SIGTERM', () => void app.close());
+// Docker kills the service. Closing finishes the requests in flight, stops the job timers, frees the lock of any job
+// run in progress and ends the pool. The service then exits rather than wait for such a run, whose next request to
+// EAS Scan could keep it alive past Docker's timeout; the run is left as a kill would leave it.
+process.once('SIGTERM', () => void app.close().then(() => process.exit(0)));

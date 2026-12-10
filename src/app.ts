@@ -38,15 +38,22 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   await migrate(pool);
   await loadChains(pool, options.chains);
   // Each job's one entry point, which its admin trigger and its timer both call: it runs the job under the job's
-  // advisory lock, and returns false, having run nothing, when a run of it is already in progress.
+  // advisory lock, and returns false, having run nothing, when a run of it is already in progress. Closing the
+  // service aborts `closing`, which ends each run's lock session.
+  const closing = new AbortController();
   const jobs = {
-    discover: () => runExclusively(pool, 'discover', () => discoverSchemas(pool, options.enginePath)),
-    sync: (scope: SyncScope = {}) => runExclusively(pool, 'sync', () => syncAttestations(pool, options.enginePath, scope)),
+    discover: () => runExclusively(pool, 'discover', () => discoverSchemas(pool, options.enginePath), closing.signal),
+    sync: (scope: SyncScope = {}) =>
+      runExclusively(pool, 'sync', () => syncAttestations(pool, options.enginePath, scope), closing.signal),
     reprocess: () =>
-      runExclusively(pool, 'reprocess', () =>
-        reprocessRecords(pool, options.enginePath, ({ chain_id, uid }, error) =>
-          app.log.warn({ err: error, chain_id, uid }, 'reprocess could not store this record, which keeps its stored result'),
-        ),
+      runExclusively(
+        pool,
+        'reprocess',
+        () =>
+          reprocessRecords(pool, options.enginePath, ({ chain_id, uid }, error) =>
+            app.log.warn({ err: error, chain_id, uid }, 'reprocess could not store this record, which keeps its stored result'),
+          ),
+        closing.signal,
       ),
   };
 
@@ -733,9 +740,13 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const stopScheduler = startScheduler(options.schedule ?? {}, jobs, (job, error) =>
     app.log.error({ err: error, job }, `the scheduled ${job} run failed`),
   );
-  // The timers stop before the pool they use closes.
-  app.addHook('onClose', async () => {
+  // Closing waits for no job run: before the server stops, the timers stop and each run in progress loses its lock
+  // session, which frees its lock, so the pool ends at once. A run fails once it next uses the closed pool.
+  app.addHook('preClose', async () => {
     stopScheduler();
+    closing.abort();
+  });
+  app.addHook('onClose', async () => {
     await pool.end();
   });
   return app;
