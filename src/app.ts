@@ -395,6 +395,12 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     },
   );
 
+  /**
+   * The scheme and host links start with: the request's own, or those a trusted proxy forwards. Links are absolute,
+   * so that a client, a GIS client among them, can follow them as given.
+   */
+  const base = (request: FastifyRequest) => `${request.protocol}://${request.host}`;
+
   // Design §10.1.
   app.get(
     '/v1/record/list',
@@ -416,8 +422,12 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const query = readListQuery(request.query as ListParameters);
       if (typeof query === 'string') return sendError(reply, 400, 'bad_request', query);
       const { features, next } = await listRecords(pool, query);
-      if (next === undefined) return { type: 'FeatureCollection', features, links: [] };
-      return { type: 'FeatureCollection', features, links: [{ rel: 'next', href: nextHref(request, '/v1/record/list', next) }] };
+      // As the OGC items route's links, with the media type a REST response has.
+      const links = [{ rel: 'self', type: 'application/json', href: `${base(request)}${request.url}` }];
+      if (next !== undefined) {
+        links.push({ rel: 'next', type: 'application/json', href: base(request) + nextHref(request, '/v1/record/list', next) });
+      }
+      return { type: 'FeatureCollection', features, links };
     },
   );
   app.get(
@@ -483,9 +493,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     },
   );
 
-  // OGC API Features Part 1 Core, with GeoJSON and OpenAPI 3.0 (design §10.1, ADR 0007). Links are absolute,
-  // from the request's own host, so that a GIS client can follow them as given.
-  const base = (request: FastifyRequest) => `${request.protocol}://${request.host}`;
+  // OGC API Features Part 1 Core, with GeoJSON and OpenAPI 3.0 (design §10.1, ADR 0007).
   app.get('/', {
     schema: {
       tags: ['OGC API Features'],
@@ -1164,9 +1172,13 @@ const featureCollectionBody = {
       type: 'array',
       items: {
         type: 'object',
-        required: ['rel', 'href'],
+        required: ['rel', 'type', 'href'],
         additionalProperties: false,
-        properties: { rel: { type: 'string', enum: ['next'] }, href: { type: 'string' } },
+        properties: {
+          rel: { type: 'string', enum: ['self', 'next'] },
+          type: { type: 'string' },
+          href: { type: 'string', description: 'Absolute: follow it as given.' },
+        },
       },
     },
   },
