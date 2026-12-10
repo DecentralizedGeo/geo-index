@@ -117,12 +117,14 @@ _Avoid_: location (for the derived shape)
 Said of a record whose location value is geospatially valid for its stated location type. It is judged from the location and its location type; the SRS matters only where it decides the axis order (for `wkt`) or the range the numbers must fall in. A record that is not location-valid is kept and flagged. Being location-valid does not mean the index has a geometry for the record: an address is location-valid with none.
 _Avoid_: valid (unqualified). Use "invalid" only to mean not location-valid, never for a compliance failure.
 
+**Cell**:
+The area an `h3` or `geohash` location names, rather than a point. An H3 cell is a hexagon (or pentagon) of Uber's H3 grid; a geohash cell is a rectangle, read from at most its first 12 characters. Its geometry is the cell's polygon.
+
 **Mappable**:
 Said of a record the index has a geometry for, whether or not it is revoked. List queries return only mappable records unless the caller asks otherwise. It is read from the geometry, not stored as a flag.
 
 **Compliant**:
-Said of a record that passes every check of the Location Protocol spec version it claims, where that version is one the rule set lists: its base fields are present under that version's names, their values are written as that version requires and are compliant, and the record is location-valid. A record stays compliant when a newer spec version is released. Legacy records, which have no version field, are never compliant. It describes form, never whether the claim is true.
-Also said of a single base-field value (a compliant `srs`, a compliant location type) that meets the rule for its field in the record's claimed version, as the rule set applies it. A record is compliant only if all four of its base-field values are. Where the spec leaves a rule to implementers, as with whether shorthand `srs` codes are accepted, the rule set decides.
+Said of a record that passes every check of the Location Protocol spec version it claims, and is location-valid. Also said of a single base-field value that meets its version's rule, as the rule set applies it. It describes form, never whether the claim is true. The rules are in ADR 0006 and ADR 0009.
 _Avoid_: valid, verified, trusted
 
 **Flag**:
@@ -130,11 +132,11 @@ One of the two judgements the index records about a record: location-valid and c
 _Avoid_: flag for other true-or-false facts, such as testnet or revocable
 
 **Version**:
-The attested value of a record's `lp_version` base field (a 0.1 schema's `specVersion`, read under the same name), naming the spec version the attestation claims. A record is judged for compliance against the version it claims. The rule set lists the versions it can judge, 0.1 and 0.2.0 today, each written as `major.minor` or `major.minor.patch`. A version it does not list is unknown. A record claiming one is not compliant until the rule set adds that version and the record is reprocessed.
+The attested value of a record's `lp_version` base field (a 0.1 schema's `specVersion`, read under the same name), naming the spec version the attestation claims. A record is judged for compliance against the version it claims (ADR 0009). A version the rule set does not list is unknown, and a record claiming one is not compliant.
 _Avoid_: generation (that word is for schemas), invalid version
 
 **Location type registry**:
-The spec's list of location types, which can differ between spec versions. The rule set fixes which location types are compliant for each version it lists, starting from that version's registry. For 0.1 and 0.2.0 it is the same fourteen: the 0.2 registry's nine, bare `geojson`, `point`, `line`, `polygon` and `coordinate-decimal+lat-lon`. Bare `coordinate-decimal`, though in the 0.1 registry, is not among them. The suffix in `geojson-point`, `geojson-line` and `geojson-polygon` labels the geometry kind, and `point`, `line` and `polygon` hold GeoJSON of that kind; each must hold the kind it names.
+The spec's list of location types, which can differ between spec versions. The rule set fixes which location types are compliant for each version it lists, starting from that version's registry; the lists are in `packages/index-engine/lib/src/rule_set.dart`.
 
 **Raw data**:
 A record's attestation data exactly as the index received it, ABI-encoded, before decoding. An offchain record also keeps its signed package. Both are kept so that anyone can re-verify the record.
@@ -144,14 +146,14 @@ The JSON object that carries an offchain attestation together with its signature
 _Avoid_: envelope, signed envelope
 
 **Signature status**:
-Whether the index has verified an offchain record's signature itself: verified, failed, or not verified. An onchain record has none.
+Whether the index has verified an offchain record's signature itself: verified, failed, or not verified. An onchain record has none. The record field is `signature_status` (`verified`, `failed`, `not_verified` or null); v1 writes only `not_verified` and null.
 
 **Base fields**:
 The four Location Protocol base fields of a record (`lp_version`, `srs`, `location_type`, `location`), under their current names, whatever the schema called them. Their values are kept exactly as attested. Only these fields decide whether a record is compliant.
 _Avoid_: canonical fields, minimal fields
 
 **Event timestamp**:
-The attested value of a record's event-time field, an optional composable field. It is kept exactly as attested in the record's extras, under the schema's own name for it (`event_timestamp`, `eventTimestamp`, `actionDate`, `timestamp` and the like). It is not a base field and never affects compliance.
+The attested value of a record's event-time field, an optional composable field. It is kept exactly as attested in the record's extras, under the schema's own name for it; the names read are in `rule_set.dart` (ADR 0011). It is not a base field and never affects compliance.
 _Avoid_: timestamp (unqualified)
 
 **Extras**:
@@ -173,8 +175,11 @@ The engine failing on one attestation, as opposed to reporting on it. The record
 **Event time**:
 When the attested event happened, as opposed to when the attestation was made: one instant, in Unix seconds, that the index reads from the first event timestamp that gives one. The index does not judge whether it is plausible.
 
+**Issue code**:
+The short name of one kind of issue, such as `unsupported_srs` or `event_time_unreadable`. A record stores each issue's code, the field it concerns and any detail.
+
 **Issue lookup table**:
-The table that maps each issue code to its message and to the flag it affects. A record stores each issue's code, the field it concerns and any detail; the table gives the code's meaning.
+The table that maps each issue code to its message and to the flag it affects. It lives in the engine's rule set and is served at `GET /v1/issue/list`.
 
 **Testnet**:
 Said of a chain, and of every record on it, that is a test network and not mainnet.
@@ -218,6 +223,13 @@ _Avoid_: registered (unqualified), except as the `origin` value `registered`
 
 ### Read API
 
+**Ingested at**:
+When the index first stored a record, in the `ingested_at` field. It is not the attestation time. `updated_at` is when anything stored about the record last changed, and equals `ingested_at` until then.
+
+**Bounding box**:
+A query area given as `bbox=west,south,east,north` in degrees (CRS84). A list query keeps the records whose geometry intersects it; a box whose west edge lies east of its east edge crosses the antimeridian.
+_Avoid_: bounds, extent
+
 **List query**:
 A read-API request that returns many records, through a collection or the REST list route, as opposed to fetching one record by its UID.
 
@@ -230,6 +242,6 @@ A set of records the read API serves as one layer: every record, or every record
 - A **Schema** has one UID on every chain, so its **Collection** spans chains.
 - A **Record** has at most one **Geometry**. A record that is not **location-valid** has none.
 - A **Record** that is not **location-valid** is never **compliant**.
-- Every **Record** whose data decodes goes through two passes. The first, the location pass, judges leniently whether its **Location** is valid for its **Location type**, decides **location-valid**, and derives the **Geometry** where it can. The second, the compliance pass, runs the spec's validation flow strictly for the **Version** the record claims, and records the compliance **Issues**. Neither pass stops early: every check runs, and every issue found is recorded. A record with no version, or an unknown one, has its other base-field values checked against every version the rule set lists, with an issue only where all of them reject the value. A record is **compliant** when the compliance pass finds no issue that affects compliant and the location pass finds it location-valid. An **Undecodable** or **Unfetchable** record, or one the engine faulted on, goes through neither pass.
+- Every **Record** whose data decodes goes through two passes: the location pass decides **location-valid** and derives the **Geometry**, then the compliance pass judges it against its claimed **Version**. Neither stops early (ADR 0006, ADR 0010). An **Undecodable** or **Unfetchable** record, or one the engine faulted on, goes through neither.
 - A **Schema**'s **Generation** says which field names to read; the **Version** a record claims says which rules judge it.
 - Every false **Flag** is explained by at least one **Issue**: a record that is not location-valid carries one that affects location-valid, and a location-valid record that is not compliant carries one that affects compliant.

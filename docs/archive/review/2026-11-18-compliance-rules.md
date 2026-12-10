@@ -1,15 +1,17 @@
 # Compliance rule table (draft for the spec author)
 
+> **Archived.** A point-in-time note from the v1 build, not maintained. Where it disagrees with the code, an ADR or the glossary, they win. See [the archive](../README.md).
+
 **Date:** 2026-11-18
-**Status:** the spec author answered every decision in section 4 on 2026-11-18. All but one were answered as recommended: D21 is answered only for now, because the spec will change, and accepting `https` under D4 remains Claude's call. So the rules in sections 1 to 3 that carry a D number now stand. **Revised 2026-11-19:** the user superseded D1, reversed D3 to (b) and answered D3a ([ADR 0009](../adr/0009-compliance-is-judged-against-the-claimed-spec-version.md)); the answers below are marked. The same day the user accepted V0 to V8, the rules for records claiming 0.1 (section 4, "Spec 0.1"), and the two-pass check of design section 7.3. Later the same day the user loosened several rules for 0.1 and 0.2.0 and stopped using the JSON Schema for both (design section 17); the affected answers are marked. Two will be revisited when the spec changes (D11, D21). The rules without a D number, and those marked **(inferred)**, have not been reviewed line by line.
-**Scope:** the rules behind the `compliant` flag on a record ([design](../design/2026-11-17-location-index-api-design.md) sections 1.2 and 7.3). It does not plan the engine.
+**Status:** the spec author answered every decision in section 4 on 2026-11-18. All but one were answered as recommended: D21 is answered only for now, because the spec will change, and accepting `https` under D4 remains Claude's call. So the rules in sections 1 to 3 that carry a D number now stand. **Revised 2026-11-19:** the user superseded D1, reversed D3 to (b) and answered D3a ([ADR 0009](../../adr/0009-compliance-is-judged-against-the-claimed-spec-version.md)); the answers below are marked. The same day the user accepted V0 to V8, the rules for records claiming 0.1 (section 4, "Spec 0.1"), and the two-pass check of design section 7.3. Later the same day the user loosened several rules for 0.1 and 0.2.0 and stopped using the JSON Schema for both (design section 17); the affected answers are marked. Two will be revisited when the spec changes (D11, D21). The rules without a D number, and those marked **(inferred)**, have not been reviewed line by line.
+**Scope:** the rules behind the `compliant` flag on a record ([design](../../design/2026-11-17-location-index-api-design.md) sections 1.2 and 7.3). It does not plan the engine.
 
 How to read it:
 
 - Every rule cites a source key from the list below, with the page and section.
 - **(inferred)** marks a rule I derived that no source states outright.
 - **D1 … D23** (and D3a) point at the decision list in section 4. Every D-numbered decision is now answered: a rule that carries a D number is the user's answer, and the dated notes under each answer show what changed later.
-- "Compliant" and "location-valid" are used as in [GLOSSARY.md](../../GLOSSARY.md). A record that is not location-valid is never compliant (design 7.3), so the per-type value rules in section 2 feed both flags (the design now says so in section 7.3).
+- "Compliant" and "location-valid" are used as in [GLOSSARY.md](../../../GLOSSARY.md). A record that is not location-valid is never compliant (design 7.3), so the per-type value rules in section 2 feed both flags (the design now says so in section 7.3).
 
 ## Sources
 
@@ -64,7 +66,7 @@ Spec 0.1 contradicts itself on three of the four fields, so this table lists eac
 
 ### 1.3 Legacy Astral (generation `legacy`)
 
-> **Superseded in part (2026-11-20).** Since [ADR 0010](../adr/0010-both-passes-run-every-check-location-pass-first.md), pass 1 no longer stops at `missing_base_field` or `unknown_lp_version`: every check runs, and a record with no listed version is checked against every listed version (design 7.3). Where this review says pass 1 "stops", read it as of 2026-11-18.
+> **Superseded in part (2026-11-20).** Since [ADR 0010](../../adr/0010-both-passes-run-every-check-location-pass-first.md), pass 1 no longer stops at `missing_base_field` or `unknown_lp_version`: every check runs, and a record with no listed version is checked against every listed version (design 7.3). Where this review says pass 1 "stops", read it as of 2026-11-18.
 
 No version field. Never compliant (user decision; design 7.3). No rule table is needed: pass 1 stops at `missing_base_field`, and a legacy record is location-valid whenever its location parses.
 
@@ -118,7 +120,7 @@ What the sources say:
 - Onchain (CRAWL): `1.0.0` on 532 sampled records, `0.2.0` on 23 (Sepolia `0x7e142d0c…`).
 - The design records that `1.0.0` is not a version the rule set lists and is not compliant, with `unknown_lp_version` (design 4 and 7.3).
 
-**Proposed accepted set (D1): exactly `"0.2.0"`.** Its rules are the S02 text (D2). Spec 0.1 never used the field name `lp_version`, so `"0.1.0"` is not in the set. **Superseded on 2026-11-19:** each record is judged against the version it claims, for any version the rule set lists; 0.1 records are judged by the 0.1 spec through their `specVersion` ([ADR 0009](../adr/0009-compliance-is-judged-against-the-claimed-spec-version.md)). **Listed today:** `"0.2.0"`, `"0.2"`, `"0.1"` and `"0.1.0"` (V1, loosened on 2026-11-19).
+**Proposed accepted set (D1): exactly `"0.2.0"`.** Its rules are the S02 text (D2). Spec 0.1 never used the field name `lp_version`, so `"0.1.0"` is not in the set. **Superseded on 2026-11-19:** each record is judged against the version it claims, for any version the rule set lists; 0.1 records are judged by the 0.1 spec through their `specVersion` ([ADR 0009](../../adr/0009-compliance-is-judged-against-the-claimed-spec-version.md)). **Listed today:** `"0.2.0"`, `"0.2"`, `"0.1"` and `"0.1.0"` (V1, loosened on 2026-11-19).
 
 ---
 
@@ -132,7 +134,7 @@ Each item is a yes-or-no or pick-one question. "Rec." is my recommended answer. 
 
 > **Answered:** yes. `"0.2.0"` is the only compliant `lp_version`. Decided by the user on 2026-11-18 (design section 17, O7). The user will update ProofMode, which writes `1.0.0`, to be spec compliant.
 >
-> **Superseded on 2026-11-19:** a record is judged against the version it claims, for any version the rule set lists (0.1 and 0.2.0 today, 0.3.0 when released). `1.0.0` is still not compliant: it is not a listed version, and carries `unknown_lp_version` ([ADR 0009](../adr/0009-compliance-is-judged-against-the-claimed-spec-version.md)).
+> **Superseded on 2026-11-19:** a record is judged against the version it claims, for any version the rule set lists (0.1 and 0.2.0 today, 0.3.0 when released). `1.0.0` is still not compliant: it is not a listed version, and carries `unknown_lp_version` ([ADR 0009](../../adr/0009-compliance-is-judged-against-the-claimed-spec-version.md)).
 
 **D2. Does `"0.2.0"` mean the text tagged `v0.2.0-rc.1` (the live site today)?** There is no final 0.2.0 tag. **Rec.: yes**, and the rule set carries the commit hash so a later 0.2.0 final can replace it.
 
@@ -149,7 +151,7 @@ Each item is a yes-or-no or pick-one question. "Rec." is my recommended answer. 
 
 > **Answered:** (a), never compliant. Decided by the user on 2026-11-18 (design section 17, O7). The design has been changed to match.
 >
-> **Reversed on 2026-11-19:** (b). 0.1 records are judged by the 0.1 spec ([ADR 0009](../adr/0009-compliance-is-judged-against-the-claimed-spec-version.md)). Where the 0.1 spec contradicts itself the rule set picks one reading, starting with D3a.
+> **Reversed on 2026-11-19:** (b). 0.1 records are judged by the 0.1 spec ([ADR 0009](../../adr/0009-compliance-is-judged-against-the-claimed-spec-version.md)). Where the 0.1 spec contradicts itself the rule set picks one reading, starting with D3a.
 
 **D3a. Only if D3 is (b) or (c): which `specVersion` form is compliant? Pick one:** `uint8` with value `1` (EAS appendix and examples; what is onchain), or `string` matching `major.minor` (data model). **Rec.: `uint8` value `1`**, since the EAS appendix is the part that governs EAS records.
 

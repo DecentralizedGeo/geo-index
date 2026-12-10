@@ -1,6 +1,6 @@
 # Onchain listener: near-real-time ingestion of onchain attestations — round 1
 
-Workstream `onchain-listener`, issue #38 item 5. Research only, nothing built. Raw notes are in [notes/](notes/), and the adversarial review is in [notes/adversarial-review-r1.md](notes/adversarial-review-r1.md).
+Workstream `onchain-listener`, issue #38 item 5. Research only, nothing built. Raw notes are in [notes/](../notes/), and the adversarial review is in [notes/adversarial-review-r1.md](../notes/adversarial-review-r1.md).
 
 ## 1. Summary
 
@@ -15,7 +15,7 @@ Workstream `onchain-listener`, issue #38 item 5. Research only, nothing built. R
 
 ## 2. Findings
 
-### 2.1 How ingestion works today (detail: [notes/current-ingestion.md](notes/current-ingestion.md))
+### 2.1 How ingestion works today (detail: [notes/current-ingestion.md](../notes/current-ingestion.md))
 
 | Aspect | What the code does |
 |---|---|
@@ -30,7 +30,7 @@ Workstream `onchain-listener`, issue #38 item 5. Research only, nothing built. R
 | Reorgs | Not handled. The index stores what EAS Scan returns and never deletes a record. |
 | Load | 18 synced chains, 33 schemas, 52 (schema, chain) pairs (30 of them on Sepolia), 1,745 records, about 62 GraphQL requests per run. Five synced chains hold no schema. Three testnet endpoints answer HTTP 5xx (live `GET /v1/chain/list`, 2026-12-04). |
 
-### 2.2 Upstream behaviour (primary sources: [notes/eas-primary-sources.md](notes/eas-primary-sources.md))
+### 2.2 Upstream behaviour (primary sources: [notes/eas-primary-sources.md](../notes/eas-primary-sources.md))
 
 - **EAS events** (`eas-contracts` `IEAS.sol`, `ISchemaRegistry.sol`):
   - `Attested(address indexed recipient, address indexed attester, bytes32 uid, bytes32 indexed schemaUID)`, and `Revoked` has the same shape. So `eth_getLogs` can filter on the EAS address, topic0, and topic3 = schema UID, with OR-lists.
@@ -42,7 +42,7 @@ Workstream `onchain-listener`, issue #38 item 5. Research only, nothing built. R
   - There are no GraphQL subscriptions (`subscriptionType: null`), no webhooks and no key.
 - **A cursor gap exists today (confirmed by the review, I3).** Two of EAS Scan's insert batches can land in the same second, and a row in the later batch can have a lower uid than our cursor's id. That row is then skipped for good, because our filter is strictly `(timeCreated, id) > cursor`. Under the open-source code a gap across seconds is impossible. The revocation sweep already guards against this with an overlap; attestation sync does not.
 
-### 2.3 Trigger options compared ([notes/providers.md](notes/providers.md), [notes/rpc-semantics.md](notes/rpc-semantics.md))
+### 2.3 Trigger options compared ([notes/providers.md](../notes/providers.md), [notes/rpc-semantics.md](../notes/rpc-semantics.md))
 
 | Option | Latency | Cost | Reorg / finality | Gap recovery | All 21 chains? | Ops on our Coolify deploy |
 |---|---|---|---|---|---|---|

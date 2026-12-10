@@ -1,10 +1,12 @@
 # EAS schema crawl (2026-11-17)
 
+> **Archived.** A point-in-time note from the v1 build, not maintained. Where it disagrees with the code, an ADR or the glossary, they win. See [the archive](../../README.md).
+
 Snapshot from the [schema-agnostic redesign research](../2026-11-17-schema-agnostic-redesign.md). The research report's "Artifacts" section points at a temporary directory; these are the copies to use.
 
 | File | Contents |
 |---|---|
-| `classified.tsv` | Candidate Location Protocol schemas found on the crawled chains. Columns: chain, schema UID, attestation count, tier, notes, schema string. No header row. Intended as classifier test fixtures. |
+| `classified.tsv` | Candidate Location Protocol schemas found on the crawled chains. Columns: chain, schema UID, attestation count, tier, notes, schema string. No header row. Intended as classifier test fixtures. Now at [`test/fixtures/real-data/classified.tsv`](../../../../test/fixtures/real-data/classified.tsv), which the engine tests read. |
 | `summary.json` | Per indexer host: total schemas crawled and counts per tier. |
 | `values.out` | Counts of the `srs`, location-type and version values seen in real attestations, per chain and schema. It shows what the legacy alias table has to cover, for example `DecimalDegrees<string>`, `GeoJSON:Point`, `gps` and `EPSG:3857`. |
 | `crawl.mjs` | Crawls every schema from the given easscan hosts into `crawl/<host>.json`. |

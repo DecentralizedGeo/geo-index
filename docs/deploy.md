@@ -4,7 +4,7 @@ The live service is `https://indexer.decentralizedgeo.org`. Coolify builds it fr
 
 ## Branches
 
-- `main` is where pull requests land. CI runs the gate and the container smoke test on every push.
+- `main` is where pull requests land. CI runs the gate and the container smoke test on each pull request and each push to `main`, except when the change touches only Markdown or `docs/` (`paths-ignore` in [`ci.yml`](../.github/workflows/ci.yml)). A push to any other branch runs nothing until it has a pull request.
 - `production` is what is live. It only ever moves to a `main` commit whose CI passed.
 
 The Coolify dashboard is reachable only over the tailnet, so GitHub's webhooks cannot reach it, and nothing deploys on a push. A release is a push to `production`, then **Redeploy** in Coolify.
@@ -72,7 +72,7 @@ curl -sI -H 'Origin: https://example.org' https://indexer.decentralizedgeo.org/v
 
 expects `1`.
 
-At start the service runs discovery, then sync and reprocess, so a fresh database fills with onchain records within a minute or so. After that, sync runs every 10 minutes, and discovery and reprocess daily.
+At start the service runs discovery, then sync and reprocess, so a fresh database begins filling with onchain records at once. After that each job runs on its timer (see [Operating](#operating)).
 
 ## The API reference
 
@@ -96,3 +96,56 @@ The hosted page is a third party's: anything typed into it, such as an admin bea
 Migrations run at start, so a deploy that adds one applies it before the service listens. Nothing is backed up: every onchain record and schema is fetched again from EAS Scan, so a lost or reset database refills itself. Offchain attestations would not come back, which matters once offchain intake (v2) holds data.
 
 To reset the database, stop the resource, delete its `db-data` volume (Persistent Storage tab, or `docker volume rm` on the server), and deploy again.
+
+## Operating
+
+### The jobs
+
+Three jobs keep the index current: **discovery** finds the indexable schemas on each synced chain, **sync** fetches new attestations on them and then sweeps for revocations, and **reprocess** runs every stored record through the engine again, so that records take the current rules and unfetchable data is retried. Each runs once at start, discovery first, and then on its timer: the intervals are `schedule` in [`src/main.ts`](../src/main.ts). A run has no time budget and goes on to its end; a tick that finds a run still under way starts nothing. Each job holds a Postgres advisory lock while it runs, so only one run of a job is under way at a time, across instances.
+
+### Running a job by hand
+
+The admin routes start a run now. They need `ADMIN_TOKEN` as a bearer token:
+
+```bash
+curl -s -w '%{http_code}\n' -X POST -H "Authorization: Bearer $ADMIN_TOKEN" \
+  'https://indexer.decentralizedgeo.org/admin/sync?chain=84532'
+```
+
+- `POST /admin/schema/discover`, `POST /admin/sync` and `POST /admin/reprocess`. Sync takes `chain` (a chain id) and `schema` (a schema UID), each optional, to narrow the run; with neither it covers every synced chain and stored schema.
+- The request **blocks until the run ends**, then answers `204`. A full run can take minutes, so narrow a sync where you can.
+- `409 run_in_progress`: a run of that job is already under way, from a timer, at start or from another call. Wait for it to end.
+- `401`: the token is wrong. `404`: the service has no `ADMIN_TOKEN`, which turns the admin routes off.
+
+To rotate the token, set a new `ADMIN_TOKEN` in Coolify (Runtime only, as in first-time setup) and press **Redeploy**. Nothing in the database depends on it.
+
+### Job status
+
+There is no job-status endpoint and no alerting. Three things show how the jobs are going:
+
+- `GET /v1/chain/list` gives each chain's `last_synced_at`, when a sync last finished on it, in Unix seconds, and `last_sync_error`, the error of the last sync or discovery that failed on it. A sync that finishes clears the error.
+
+  ```bash
+  curl -s https://indexer.decentralizedgeo.org/v1/chain/list | jq '.chains[] | select(.synced) | {chain_id, name, last_synced_at, last_sync_error}'
+  ```
+
+- The service log in Coolify (**Logs** tab) has a line `the scheduled <job> run failed` for a timer run that failed as a whole.
+- `GET /health` answers `503` with `"status":"degraded"` when the database or the engine is down.
+
+### Adding a chain
+
+Chains are configured in [`config/chains.json`](../config/chains.json), one entry per chain: `chain_id`, `name`, `testnet`, `eas_address`, `schema_registry_address`, `eas_scan_url`, `explorer_url` and `synced`. The service reads the file only at start.
+
+1. Add the chain's entry. Set `synced` to `true` only if it has an `eas_scan_url`: the service refuses to start with a synced chain that has none. A chain with no EAS Scan endpoint can be listed but not synced.
+2. Land it on `main` through a pull request, then release and **Redeploy** as above.
+3. At start the chain gets its row, discovery finds its schemas and sync fills its records. Check that it appears in `GET /v1/chain/list` with `last_synced_at` set and no `last_sync_error`.
+
+A chain removed from the file keeps its row and its records, and is no longer synced.
+
+### Failure modes
+
+- **An EAS Scan endpoint fails.** Each request is tried 3 times with a growing wait (`src/eas-scan.ts`); a rate limit gets no special handling. A chain that still fails is skipped, its error goes to `last_sync_error`, and the other chains carry on. The next tick tries again.
+- **EAS Scan's own behaviour.** Some responses arrive cut off as invalid JSON, probably because they are too large: sync asks for that page again at half the size. Several testnet endpoints answer `502` at times. EAS Scan's `decodedDataJson` is inconsistent, so the engine decodes the raw data itself. For an offchain attestation, `data` is the signed package as JSON, not ABI hex.
+- **The engine does not start** (for example a missing `libh3.so`). `GET /health` reports `engine` down, and a sync or reprocess run stores nothing and records the error on every chain, rather than fill the index with `engine_error` records.
+- **The database goes away.** `GET /health` reports `database` down. A run in progress fails, and its lock is freed with its session.
+- **Rolling back past a migration.** Migrations only go forward. A release that added one leaves the newer schema in place on rollback, so check the migration first, or reset the database (above).

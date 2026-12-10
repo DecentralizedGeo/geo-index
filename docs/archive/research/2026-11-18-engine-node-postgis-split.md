@@ -1,7 +1,9 @@
 # Where each piece of work runs: engine, Node or PostGIS
 
+> **Archived.** A point-in-time note from the v1 build, not maintained. Where it disagrees with the code, an ADR or the glossary, they win. See [the archive](../README.md).
+
 **Date:** 2026-11-18
-**Status:** research for the user. Nothing in the [design](../design/2026-11-17-location-index-api-design.md) has been changed. Where this report disagrees with the design it says so and gives the section number (section 9 below collects them).
+**Status:** research for the user. Nothing in the [design](../../design/2026-11-17-location-index-api-design.md) has been changed. Where this report disagrees with the design it says so and gives the section number (section 9 below collects them).
 **Question:** for each step between "EAS Scan returns an attestation" and "the API returns a record", which component can do it, which should, and what does that choice mean for later moving the logic into the `location_protocol` Dart package?
 
 ## 1. Answer in short
@@ -622,4 +624,4 @@ Observed from the pub.dev API and the package's repository that day: version 1.0
 
 Consequences: the engine stays on Dart 3.11, and the coordinate range check is the engine's own code.
 
-The [design](../design/2026-11-17-location-index-api-design.md) was updated the same day to match the decisions in 10.5 and this section. Where this report's earlier sections recommend the PostGIS transform or `minted_geography`, the design now says otherwise.
+The [design](../../design/2026-11-17-location-index-api-design.md) was updated the same day to match the decisions in 10.5 and this section. Where this report's earlier sections recommend the PostGIS transform or `minted_geography`, the design now says otherwise.

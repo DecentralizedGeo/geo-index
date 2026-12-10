@@ -1,8 +1,10 @@
 # Changes to make to the spec and the Dart library
 
+> **Archived.** A point-in-time note from the v1 build, not maintained. Where it disagrees with the code, an ADR or the glossary, they win. See [the archive](../README.md).
+
 **Date:** 2026-11-18
 **Status:** a list for the user, who maintains both. Nothing here has been changed in either repository.
-**Where it comes from:** the design review of 2026-11-18. The decisions are recorded in the [design](../design/2026-11-17-location-index-api-design.md), section 17, and the sources behind each are in the [compliance rule draft](2026-11-18-compliance-rules.md) and the [rules against data](2026-11-18-rules-vs-data.md) report.
+**Where it comes from:** the design review of 2026-11-18. The decisions are recorded in the [design](../../design/2026-11-17-location-index-api-design.md), section 17, and the sources behind each are in the [compliance rule draft](2026-11-18-compliance-rules.md) and the [rules against data](2026-11-18-rules-vs-data.md) report.
 
 What was read:
 

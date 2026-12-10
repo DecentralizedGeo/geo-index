@@ -9,7 +9,7 @@ This round narrows scope to the human's answers, relayed on 2026-12-04:
 - The RPC source becomes a separate research issue.
 - The ingestion seam moves to `offchain-onboarding`.
 
-Round 1 is in [rounds/round-1.md](rounds/round-1.md). The notes are in [notes/](notes/).
+Round 1 is in [rounds/round-1.md](../rounds/round-1.md). The notes are in [notes/](../notes/).
 
 ## 1. Summary
 
@@ -19,12 +19,12 @@ Round 1 is in [rounds/round-1.md](rounds/round-1.md). The notes are in [notes/](
   - A **120 s cursor overlap, applied only while a pair's cursor is recent**, which closes a confirmed same-second skip.
 - **Latency:** a new attestation then reaches the index in about 1–3 min, and a schema newly used on a chain in about 1 h.
 - **Cost:** at most ~62 small GraphQL requests per minute, the same requests a run makes today, every minute instead of every 10. No pair re-reads old history, and rows already stored never reach the engine.
-- **The RPC log source** is recorded as a separate research issue, not ready-for-agent: [notes/rpc-research-issue.md](notes/rpc-research-issue.md).
+- **The RPC log source** is recorded as a separate research issue, not ready-for-agent: [notes/rpc-research-issue.md](../notes/rpc-research-issue.md).
 - **Open:** 0 product questions. 2 technical questions, each with a decision taken.
 
 ## 2. Findings
 
-### 2.1 Today (detail: [notes/current-ingestion.md](notes/current-ingestion.md))
+### 2.1 Today (detail: [notes/current-ingestion.md](../notes/current-ingestion.md))
 
 - **Schedule:** sync every 10 min, discovery and reprocess daily (`src/main.ts:33`), driven by `setInterval` (`src/scheduler.ts:22`).
 - **Locking:** one advisory lock per job across all chains (`src/jobs.ts:16-27`). A tick that finds a run still going starts nothing (`src/scheduler.ts:9-11`). There is no time budget (`src/main.ts:29-32`).
@@ -34,7 +34,7 @@ Round 1 is in [rounds/round-1.md](rounds/round-1.md). The notes are in [notes/](
 - **Cursor:** one cursor `(timeCreated, id)` per (chain, schema), compared with strict `>` (`src/eas-scan.ts:60-61`). It is read at `src/sync.ts:89-100` and written in the same statement as the records (`:188-189`), which use `ON CONFLICT DO NOTHING` (`:186`).
 - **Typical latency today:** 10–12 min. Discovery adds up to 24 h for a schema not yet stored on that chain.
 
-### 2.2 The cursor gap ([notes/eas-primary-sources.md](notes/eas-primary-sources.md); [notes/adversarial-review-r2.md](notes/adversarial-review-r2.md) I1–I2)
+### 2.2 The cursor gap ([notes/eas-primary-sources.md](../notes/eas-primary-sources.md); [notes/adversarial-review-r2.md](../notes/adversarial-review-r2.md) I1–I2)
 
 - **How the open-source EAS Scan indexer writes rows** (`eas-indexing-service` @ 9490bfa, `utils.ts:119,218`, `start.ts`):
   - Its log batches run one at a time.
@@ -49,7 +49,7 @@ Round 1 is in [rounds/round-1.md](rounds/round-1.md). The notes are in [notes/](
   - If every writer commits atomically within a second or so, re-reading the cursor's own second suffices.
   - If a large batch is split into several commits, the overlap must cover the batch's whole build time.
   - 120 s covers both cases with margin. The round's earlier "1 s" covered neither.
-- **Measured:** a count reconciliation over all 33 schemas and 52 pairs compared EAS Scan's `aggregateAttestation { _count }` with the index's `record_count`. It found **1,745 = 1,745** ([notes/reconcile-counts.mjs](notes/reconcile-counts.mjs), run 2026-12-04: 52 requests, about 10 s). The gap is real but has not occurred yet. A tenfold tighter cadence makes it likelier.
+- **Measured:** a count reconciliation over all 33 schemas and 52 pairs compared EAS Scan's `aggregateAttestation { _count }` with the index's `record_count`. It found **1,745 = 1,745** ([notes/reconcile-counts.mjs](../notes/reconcile-counts.mjs), run 2026-12-04: 52 requests, about 10 s). The gap is real but has not occurred yet. A tenfold tighter cadence makes it likelier.
 
 ### 2.3 Run cost at a 1-min cadence (measured 2026-12-04)
 
@@ -164,7 +164,7 @@ All values below are my decisions. They are constants in code, as today's are, e
   - The count reconciliation (1,745 = 1,745).
   - `/admin/sync` takes a query string (`src/app.ts:502-511`).
   - The fake EAS Scan has `fail()`, `hold()` and served rows (`test/support/fake-eas-scan.ts:13-26`). `hold()` holds every chain today.
-- **Adversarial review (Opus, high effort)**, [notes/adversarial-review-r2.md](notes/adversarial-review-r2.md), read the open-source indexer @ 9490bfa. It found 2 blocking and 5 important issues, all addressed:
+- **Adversarial review (Opus, high effort)**, [notes/adversarial-review-r2.md](../notes/adversarial-review-r2.md), read the open-source indexer @ 9490bfa. It found 2 blocking and 5 important issues, all addressed:
   - B1: the overlap is gated.
   - B2: the loop cursor and the stored cursor are split.
   - I1, I2: second writer and overlap reasoning.

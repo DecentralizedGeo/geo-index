@@ -1,5 +1,7 @@
 # Making the Astral API schema-agnostic: research report
 
+> **Archived.** A point-in-time note from the v1 build, not maintained. Where it disagrees with the code, an ADR or the glossary, they win. See [the archive](../README.md).
+
 **Date:** 2026-11-17
 **Scope:** astral-api (`main` @ `cf3f342`), astral-sdk (`main` @ `9fdf311`, v0.2.0), Location Protocol spec (live site = `v0.2.0-rc.1`), and live EAS GraphQL indexers.
 **Related issues:** astral-api#13; astral-sdk #40, #26, #45, #42.

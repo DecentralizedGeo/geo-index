@@ -1,5 +1,7 @@
 # Adversarial review 2 of the location index API design
 
+> **Archived.** A point-in-time note from the v1 build, not maintained. Where it disagrees with the code, an ADR or the glossary, they win. See [the archive](../README.md).
+
 **Date:** 2026-11-18
 **Reviewed:** `docs/design/2026-11-17-location-index-api-design.md` (582 lines, read in full), against `GLOSSARY.md`, `README.md`, `docs/README.md`, the compliance rule draft, the rules-vs-data report and its data files, the cold read, the spec-and-library-changes list, the RPC research note and `docs/review/offchain-verify/`.
 **Stance:** fault-finding only. No file other than this one was changed. No network requests were made.
