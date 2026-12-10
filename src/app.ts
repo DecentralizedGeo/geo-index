@@ -499,14 +499,17 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       tags: ['OGC API Features'],
       operationId: 'getLandingPage',
       summary: 'Landing page',
-      description: 'The OGC API landing page: links to the API definition, the conformance declaration and the collections.',
+      description:
+        'The OGC API landing page: links to the API definition and its HTML reference, the conformance declaration and the collections.',
       response: { 200: { ...landingPageBody, description: 'The landing page.' }, 500: internalError },
     },
   }, async (request) => ({
     title: 'geo-index',
     description: 'Location attestations from EAS, as OGC API Features.',
     links: [
+      { rel: 'self', type: 'application/json', href: `${base(request)}/` },
       { rel: 'service-desc', type: `${openApiType};version=3.0`, href: `${base(request)}/openapi.json` },
+      { rel: 'service-doc', type: 'text/html', href: hostedApiReference },
       { rel: 'conformance', type: 'application/json', href: `${base(request)}/conformance` },
       { rel: 'data', type: 'application/json', href: `${base(request)}/collections` },
     ],
@@ -1185,6 +1188,8 @@ const featureCollectionBody = {
 };
 
 const openApiType = 'application/vnd.oai.openapi+json';
+/** The API reference on Scalar's hosted Free plan, published by hand (docs/deploy.md). */
+const hostedApiReference = 'https://decentralizedgeo.apidocumentation.com';
 const geoJsonType = 'application/geo+json';
 
 /** An OGC API link: its relation to the document it is in, its media type and its absolute URL. */
