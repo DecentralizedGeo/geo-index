@@ -92,14 +92,10 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     openapi: {
       // 3.0, as OGC API Features' OpenAPI 3.0 conformance class asks.
       openapi: '3.0.3',
-      info: {
-        title: 'geo-index',
-        version: packageJson.version,
-        description:
-          'Everything in the index is public and permanent: it mirrors attestations that are already public, and there is no takedown or hiding.',
-      },
+      // The consumer guide (#59): its headings are the reference's sidebar.
+      info: { title: 'geo-index', version: packageJson.version, description: guide },
       // In this order in the reference; each operation has exactly one.
-      tags: ['OGC API Features', 'Records', 'Schemas', 'Reference', 'Admin'].map((name) => ({ name })),
+      tags: Object.entries(tagDescriptions).map(([name, description]) => ({ name, description })),
       components: {
         // Also the body of a 404 from a path the document does not list.
         schemas: { ErrorBody: errorBody },
@@ -766,6 +762,131 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   });
   return app;
 }
+
+/** The live service, which the guide's examples call. */
+const liveService = 'https://indexer.decentralizedgeo.org';
+
+/**
+ * An example in the guide: a `curl` of the live service, and the keys its response has. The guide's test runs each
+ * against the test app.
+ */
+const example = (path: string, keys: string) => ['```bash', `curl '${liveService}${path}'`, `# keys: ${keys}`, '```'].join('\n');
+
+/**
+ * The consumer guide, in `info.description`: Markdown, each `##` heading a sidebar entry in the reference. Operation,
+ * parameter and field descriptions say the rest. Examples use Base Sepolia records the tests hold too.
+ */
+const guide = [
+  'geo-index serves location attestations from [EAS](https://attest.org), on every chain it supports, as a REST API and as ' +
+    'OGC API Features. Each record is one attestation, with the geometry and flags the index derived from it under the ' +
+    '[Location Protocol](https://spec.decentralizedgeo.org/introduction/overview/).',
+  'Everything in the index is public and permanent: it mirrors attestations that are already public, and there is no takedown or hiding.',
+  '## Start here',
+  `The base URL is \`${liveService}\`. No key is needed. Each client address may make 300 requests a minute; past that, ` +
+    'the service answers 429, and `Retry-After` gives the seconds to wait. A web page on any origin may call the public routes.',
+  'The same records are served two ways:',
+  [
+    '- **REST**, under `/v1`: `GET /v1/record/list` lists records and `GET /v1/record/{uid}` gives one in full.',
+    '- **OGC API Features**, under `/collections`: the same list, for GIS clients such as QGIS.',
+  ].join('\n'),
+  example('/v1/record/list?limit=10', 'type, features, links'),
+  '## Reading a record',
+  'A list is a GeoJSON `FeatureCollection`. Each feature\'s `geometry` is GeoJSON in CRS84, longitude first, and its ' +
+    '`properties` hold the record:',
+  [
+    '- `uid` and `chain_id` name the attestation: the same UID can exist on more than one chain.',
+    '- `attester`, `recipient`, `schema_uid` and `time` are the attestation as EAS holds it.',
+    '- `lp_version`, `srs`, `location_type` and `location` are the four Location Protocol base fields, exactly as attested.',
+    "- `extras` holds every other field of the attestation, under the schema's own names.",
+    '- `event_time` is when the attested event happened, read from an event-time field in `extras`; null when none gives one.',
+    '- `type` is where the attestation lives: `onchain` or `offchain`.',
+    '- `source` is where the index got it: `eas_scan` from EAS Scan, or `geo_index` when it was submitted to the index directly.',
+    '- `signature_status` is null onchain. An offchain record\'s is `not_verified`: the index has not checked its signature, ' +
+      'so verify the record\'s `signed_package` before you trust it.',
+  ].join('\n'),
+  '**The two flags** judge form, never whether a claim is true:',
+  [
+    '- `location_valid`: the location is geospatially valid for its location type.',
+    '- `compliant`: the record passes every check of the Location Protocol version it claims, and is location-valid. ' +
+      'Legacy records, which claim no version, are never compliant.',
+  ].join('\n'),
+  "`issues` lists the code of each finding about the record: those that turn a flag false, and those that affect neither. " +
+    'A record with a false flag is still kept and served. `GET /v1/issue/list` gives each code\'s message and the flag it affects:',
+  example('/v1/issue/list', 'issues'),
+  'One record in full, by its UID, adds its raw data and each issue\'s message. `chain` chooses the chain when the UID ' +
+    'exists on more than one:',
+  example('/v1/record/0x91b0925813b81dcf6cc4c04de971dcb2d1ca3aa61dd0c5d4b736b0fbfc39b1ec?chain=84532', 'uid, attester, location_valid, compliant, issues'),
+  '**What a list leaves out.** By default a list holds the records that are mappable, which have a geometry, and not revoked. ' +
+    '`has_geometry=any` adds those with no geometry (an address can be location-valid with none), and `revoked=any` the ' +
+    'revoked ones. Filtering by `location_valid` or `issue` lifts the geometry default too.',
+  '## Recipes',
+  'Filters combine with AND. Addresses and UIDs match in any letter case. A parameter the route does not define is ' +
+    'refused with 400, so a misspelt filter never lists everything. `GET /v1/record/list` lists every filter, among them ' +
+    '`schema`, `recipient`, `compliant`, `lp_version` and `geometry_type`.',
+  '**In an area.** `bbox` is `west,south,east,north` in degrees, and keeps the records whose geometry intersects the box. San Francisco:',
+  example('/v1/record/list?bbox=-122.52,37.70,-122.35,37.83', 'features, links'),
+  '**By attester.**',
+  example('/v1/record/list?attester=0x2cc5df15a2418d0daebcc89f88b4384624db9a28', 'features, links'),
+  '**By chain.** `chain` takes an EIP-155 chain id, and `testnet=false` keeps the mainnets. `GET /v1/chain/list` lists the chains:',
+  example('/v1/record/list?chain=84532', 'features, links'),
+  example('/v1/chain/list', 'chains'),
+  '**By attestation time.** `datetime` takes an RFC 3339 instant, or a range `start/end` with both ends included; `..` leaves an end open:',
+  example('/v1/record/list?datetime=2026-01-01T00:00:00Z/..', 'features, links'),
+  '**By event time.** `event_time` is written as `datetime` is, and keeps the records whose event happened within it:',
+  example('/v1/record/list?event_time=2026-10-15T00:00:00Z/2026-10-17T00:00:00Z', 'features, links'),
+  '**By an extra field.** `extras.<name>=<value>` keeps the records whose extra field of that name has that value. ' +
+    'URL-encode the value:',
+  example('/v1/record/list?extras.memo=London%20point%20-%20onchain%20attestation%20demo', 'features, links'),
+  '**Together.** One attester\'s records in London:',
+  example('/v1/record/list?attester=0x2cc5df15a2418d0daebcc89f88b4384624db9a28&bbox=-0.25,51.3,0,51.7', 'features, links'),
+  '## Paging',
+  'A list gives `limit` records a page, 100 by default, newest attestation first. While records remain, `links` holds a ' +
+    'link with `rel` `next`: follow its `href` as given, until a page has none. Never build a `cursor` yourself.',
+  example('/v1/record/list?limit=2', 'features, links'),
+  '`limit` is at most 1000. The REST list refuses a greater limit with 400; the OGC items route takes it as 1000, as OGC API Features asks.',
+  'To keep a copy in step, pull the changes since your last pull with `updated_since`: its description on `GET /v1/record/list` says how.',
+  '## Times',
+  'Every time in a response is an integer in Unix seconds, and a time that is not set is `null`, never 0. The `datetime` ' +
+    'and `event_time` filters take RFC 3339, as OGC API Features does: `2026-01-30T22:39:58Z`, or with an offset, ' +
+    '`2026-01-30T23:39:58+01:00`, its `+` written `%2B` in a URL. A date alone, or a time with no offset, is refused. ' +
+    '`updated_since` takes Unix seconds.',
+  '## Data lag',
+  'The index reads attestations from EAS Scan, every chain in turn, every 10 minutes, and a run that takes longer delays ' +
+    'the next. A new attestation usually appears within 20 minutes of EAS Scan showing it, and so does a revocation. The ' +
+    'index looks for new schemas once a day, so the first attestations of a new schema can take a day. ' +
+    '`GET /v1/chain/list` gives each chain\'s `last_synced_at`, and `last_sync_error` when its last sync failed.',
+  '## Load into QGIS',
+  'QGIS reads the index as OGC API Features:',
+  [
+    '1. Open **Layer → Data Source Manager → WFS / OGC API - Features** and click **New**.',
+    `2. Name the connection, set its URL to \`${liveService}/\` and its version to **OGC API - Features**, and click **OK**.`,
+    '3. Click **Connect**, choose collection `all` or a schema\'s collection, and click **Add**.',
+  ].join('\n'),
+  'Tick **Only request features overlapping the view extent** to load the records in view, not all of them. ' +
+    'Collection `all` holds every record; each schema the index holds a record of is a collection named by its UID. ' +
+    'Items take the same filters and defaults as the REST list:',
+  example('/collections/all/items?bbox=-0.25,51.3,0,51.7&limit=10', 'features, links'),
+].join('\n\n');
+
+/** The tags, in their order in the reference, each with its description. */
+const tagDescriptions = {
+  'OGC API Features':
+    'The records as OGC API Features Part 1, with GeoJSON and OpenAPI 3.0, for GIS clients: see Load into QGIS. Collection ' +
+    '`all` holds every record, and each schema the index holds a record of is a collection named by its UID.\n\n' +
+    example('/collections', 'collections'),
+  Records:
+    'The REST list of records, and one record in full. See Reading a record, Recipes and Paging.',
+  Schemas:
+    'The EAS schemas the index knows, indexable or not, each with its generation (the era of Location Protocol field ' +
+    'names it uses) and record count. A schema\'s UID is the `schema` filter of a list and the id of its OGC collection.\n\n' +
+    example('/v1/schema/list?has_records=true', 'schemas'),
+  Reference:
+    'The service itself: its chains and their sync, the issue lookup table, record counts, its health, and this document.\n\n' +
+    example('/v1/stats', 'chain, schema'),
+  Admin:
+    'For operators, not consumers: manual job runs behind a bearer secret. See the ' +
+    '[deploy guide](https://github.com/DecentralizedGeo/geo-index/blob/main/docs/deploy.md).',
+};
 
 /** Answers with the body every error response has. */
 function sendError(reply: FastifyReply, status: number, code: string, message: string): FastifyReply {
