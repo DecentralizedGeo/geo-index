@@ -1,17 +1,10 @@
 # geo-index
 
-Query geospatial records from any blockchain network that follows the base data model of the [Location Protocol](https://spec.decentralizedgeo.org/introduction/overview/). Search by area, time or attester, across every supported chain at once.
-
-- **Geospatial first.** Each attestation's location becomes a geometry, searchable by area and loadable into GIS tools through OGC API Features. A plain REST API offers the same queries.
-- **Multi-chain.** Attestations from every supported network, mainnet and testnet, can be queried together or filtered by chain.
-- **One location model.** Every record carries the same Location Protocol base fields, so records from different schemas sit side by side. Each is flagged for whether it fully complies with the spec.
-- **Independently verifiable.** Records keep their original attestation data, so anyone can re-verify them without trusting the index. The index does not judge whether a claim is true.
-
-It is a Node/TypeScript server on PostGIS. Protocol logic lives in the [`location_protocol`](https://github.com/DecentralizedGeo/location-protocol-dart) Dart library, compiled to a native engine.
+geo-index serves location attestations from every supported EAS chain, mainnet and testnet, at `https://indexer.decentralizedgeo.org`: as a REST API and as OGC API Features, searchable by area, time, attester and chain, and loadable into GIS tools such as QGIS. Each record keeps its original attestation data and carries two flags, whether its location is valid and whether it complies with the [Location Protocol](https://spec.decentralizedgeo.org/introduction/overview/), which judge form, never whether a claim is true. **Start with the [API reference](https://decentralizedgeo.apidocumentation.com/geo-index)**: its guide covers the base URL, reading a record, query recipes, paging, time formats, data lag and QGIS.
 
 ## Development
 
-Requires [mise](https://mise.jdx.dev/) (pins Node, pnpm, Dart and CMake), a C compiler, git and Docker with Compose.
+A Node/TypeScript server on PostGIS; protocol logic lives in the [`location_protocol`](https://github.com/DecentralizedGeo/location-protocol-dart) Dart library, compiled to a native engine. Requires [mise](https://mise.jdx.dev/) (pins Node, pnpm, Dart and CMake), a C compiler, git and Docker with Compose.
 
 ```bash
 mise install
@@ -21,7 +14,7 @@ mise run check   # the required gate: type-check, Dart analysis and tests, Vites
 
 The tests start PostGIS with Docker Compose and leave it running; `docker compose down` stops it.
 
-Run the service locally. Start only the `db` service: a bare `docker compose up` also starts the containerized service on port 3000, and `mise run start` then fails with `EADDRINUSE`. `mise run engine:build` compiles the engine that `ENGINE_PATH` names; `mise run test` builds it too.
+Run the service locally. Build the engine first with `mise run engine:build` (`mise run test` builds it too): `mise run start` needs the binary that `ENGINE_PATH` names. Start only the `db` service: a bare `docker compose up` also starts the containerized service on port 3000, and `mise run start` then fails with `EADDRINUSE`.
 
 ```bash
 mise run engine:build
@@ -38,6 +31,8 @@ The OpenAPI document is at `/openapi.json` and `GET /health` reports whether the
 
 | Variable | Purpose |
 |---|---|
+| `DATABASE_URL` | Postgres with PostGIS (required) |
+| `ENGINE_PATH` | The compiled engine binary, `packages/index-engine/build/lp_engine` after `mise run engine:build` (required) |
 | `HOST`, `PORT` | Listen address (default `0.0.0.0:3000`) |
 | `ADMIN_TOKEN` | Bearer token for the admin routes; unset turns them off |
 | `TRUST_PROXY` | The proxies to trust, as a proxy-addr trust list (`uniquelocal` behind a proxy on a private network): client addresses and links then come from their `X-Forwarded-*` headers |
