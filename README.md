@@ -21,10 +21,11 @@ mise run check   # the required gate: type-check, Dart analysis and tests, Vites
 
 The tests start PostGIS with Docker Compose and leave it running; `docker compose down` stops it.
 
-Run the service locally:
+Run the service locally. Start only the `db` service: a bare `docker compose up` also starts the containerized service on port 3000, and `mise run start` then fails with `EADDRINUSE`. `mise run engine:build` compiles the engine that `ENGINE_PATH` names; `mise run test` builds it too.
 
 ```bash
-docker compose up --detach --wait
+mise run engine:build
+docker compose up --detach --wait db
 DATABASE_URL=postgres://geo_index:geo_index@127.0.0.1:5432/geo_index \
 ENGINE_PATH=packages/index-engine/build/lp_engine \
 ADMIN_TOKEN=change-me \
