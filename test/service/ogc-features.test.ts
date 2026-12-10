@@ -314,9 +314,10 @@ test('updated_since on the items route lists changes as the REST list does, revo
 });
 
 test('behind a TLS proxy the service is told to trust, links take the scheme the proxy forwards', async () => {
-  const proxied = await startService({ trustProxy: true });
+  // Production's trust list, and a peer on a private network, as Coolify's proxy is.
+  const proxied = await startService({ trustProxy: 'uniquelocal' });
   try {
-    const response = await proxied.request('GET', '/', { headers: { 'x-forwarded-proto': 'https' } });
+    const response = await proxied.request('GET', '/', { headers: { 'x-forwarded-proto': 'https' }, remoteAddress: '10.0.1.5' });
 
     expect(response.status).toBe(200);
     expect(linkOf((response.body as { links: Link[] }).links, 'data').href).toMatch(/^https:\/\//);

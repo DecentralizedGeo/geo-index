@@ -59,8 +59,9 @@ test('every route the service registers is in the document, with a summary, an o
 
 test('every operation documents each status it can send, every response and parameter is described', () => {
   for (const { name, template, operation } of operations()) {
-    // Any handler can fail.
+    // Any handler can fail, and any caller can spend their budget.
     expect(Object.keys(operation.responses), name).toContain('500');
+    expect(Object.keys(operation.responses), name).toContain('429');
     // A path or query parameter the route validates can be refused.
     if (template.includes('{') || operation.parameters?.some((parameter) => parameter.in === 'query')) {
       expect(Object.keys(operation.responses), name).toContain('400');

@@ -3,6 +3,7 @@
 // OpenAPI document.
 import { randomUUID } from 'node:crypto';
 import { Ajv } from 'ajv';
+import type { FastifyInstance } from 'fastify';
 import pg from 'pg';
 import { buildApp } from '../../src/app.ts';
 import { type ChainConfig, readChainConfig } from '../../src/chains.ts';
@@ -24,8 +25,10 @@ export interface ServiceOptions {
   easScanUrl?: (chain: ChainConfig) => string;
   /** The jobs to run on timers; none by default. */
   schedule?: Schedule;
-  /** Whether to trust a proxy's X-Forwarded-* headers; off by default. */
-  trustProxy?: boolean;
+  /** The proxies whose X-Forwarded-* headers to trust, as a proxy-addr trust list; none by default. */
+  trustProxy?: string;
+  /** Adds routes to the service before it starts, as a test needs. */
+  routes?: (app: FastifyInstance) => void;
   /** Collects the service's log, one JSON line per entry as it writes them; no log by default. */
   logs?: string[];
 }
@@ -33,6 +36,7 @@ export interface ServiceOptions {
 export interface Response {
   status: number;
   body: unknown;
+  headers: Record<string, unknown>;
 }
 
 /** What a test reads of an OpenAPI document. */
@@ -50,7 +54,7 @@ export interface Service {
   request(
     method: 'GET' | 'POST',
     template: string,
-    options?: { params?: Record<string, string>; headers?: Record<string, string>; url?: string },
+    options?: { params?: Record<string, string>; headers?: Record<string, string>; url?: string; remoteAddress?: string },
   ): Promise<Response>;
   /** The service's OpenAPI document, its public API documentation. */
   document: OpenApiDocument;
@@ -72,8 +76,8 @@ export async function startService(options: ServiceOptions = {}): Promise<Servic
   const database = `geo_index_test_${randomUUID().replaceAll('-', '')}`;
   await runOnMaintenanceDatabase(`CREATE DATABASE ${database}`);
 
-  const build = ({ adminToken, enginePath = engineBinary, chains = configuredChains, easScanUrl, schedule, trustProxy, logs }: ServiceOptions) =>
-    buildApp({
+  const build = async ({ adminToken, enginePath = engineBinary, chains = configuredChains, easScanUrl, schedule, trustProxy, logs, routes }: ServiceOptions) => {
+    const app = await buildApp({
       schedule,
       trustProxy,
       logger: logs && { stream: { write: (line: string) => void logs.push(line) } },
@@ -82,6 +86,9 @@ export async function startService(options: ServiceOptions = {}): Promise<Servic
       adminToken,
       chains: chains.map((chain) => (easScanUrl && chain.eas_scan_url ? { ...chain, eas_scan_url: easScanUrl(chain) } : chain)),
     });
+    routes?.(app);
+    return app;
+  };
   let app: Awaited<ReturnType<typeof build>>;
   try {
     app = await build(options);
@@ -96,18 +103,19 @@ export async function startService(options: ServiceOptions = {}): Promise<Servic
   return {
     document,
     routes: () => registeredRoutes(app.printRoutes({ commonPrefix: false })),
-    async request(method, template, { params = {}, headers = {}, url } = {}) {
+    async request(method, template, { params = {}, headers = {}, url, remoteAddress } = {}) {
       const response = await app.inject({
         method,
         url: url ?? template.replace(/\{(\w+)\}/g, (_, name: string) => encodeURIComponent(params[name] ?? '')),
         headers,
+        remoteAddress,
       });
       const body = response.body === '' ? undefined : response.json();
       if (!document.paths?.[template]) {
         if (response.statusCode !== 404 || !ajv.validate(document.components.schemas.ErrorBody, body)) {
           throw new Error(`${method} ${template}, which the OpenAPI document does not list, answered ${response.statusCode} ${response.body}`);
         }
-        return { status: response.statusCode, body };
+        return { status: response.statusCode, body, headers: response.headers };
       }
       const documented = document.paths?.[template]?.[method.toLowerCase()]?.responses?.[String(response.statusCode)];
       if (!documented) throw new Error(`${method} ${template} answered ${response.statusCode}, which its OpenAPI document does not list`);
@@ -117,7 +125,7 @@ export async function startService(options: ServiceOptions = {}): Promise<Servic
         throw new Error(`${method} ${template} ${response.statusCode} does not match its OpenAPI document: ${ajv.errorsText()}`);
       }
       if (!schema && body !== undefined) throw new Error(`${method} ${template} ${response.statusCode} has a body its OpenAPI document does not describe`);
-      return { status: response.statusCode, body };
+      return { status: response.statusCode, body, headers: response.headers };
     },
     async restart(restartOptions = {}) {
       await app.close();

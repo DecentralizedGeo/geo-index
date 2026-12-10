@@ -10,8 +10,9 @@ services:
     environment:
       DATABASE_URL: postgres://geo_index:${POSTGRES_PASSWORD:?}@db:5432/geo_index
       ADMIN_TOKEN: ${ADMIN_TOKEN:?}
-      # Behind Coolify's proxy, so links take the forwarded https scheme and host.
-      TRUST_PROXY: "true"
+      # Coolify's proxy reaches the service from its private Docker network: trust it, so the rate limit counts the
+      # real client's address and links take the forwarded https scheme and host.
+      TRUST_PROXY: uniquelocal
     depends_on:
       db:
         condition: service_healthy
