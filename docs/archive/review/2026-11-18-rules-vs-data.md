@@ -1,7 +1,9 @@
 # The design's rules applied to real EAS data
 
+> **Archived.** A point-in-time note from the v1 build, not maintained. Where it disagrees with the code, an ADR or the glossary, they win. See [the archive](../README.md).
+
 **Date:** 2026-11-18
-**Design checked:** [2026-11-17-location-index-api-design.md](../design/2026-11-17-location-index-api-design.md), sections 1.2 and 7.3
+**Design checked:** [2026-11-17-location-index-api-design.md](../../design/2026-11-17-location-index-api-design.md), sections 1.2 and 7.3
 **Data:** [docs/research/eas-crawl/](../research/eas-crawl/) plus a fresh read-only fetch from EAS Scan (described under "What was fetched")
 **Scripts and outputs:** [rules-vs-data/](rules-vs-data/). All throwaway analysis, not product code.
 
@@ -85,7 +87,7 @@ Details in table 1. Nothing got in that is plainly not location data. What is ke
 
 ## Table 1: indexable
 
-Rule (section 1.2): the schema string has fields named `srs`, `location`, and `location_type` or `locationType`, whatever their types. Applied by [indexable.mjs](rules-vs-data/indexable.mjs) with exact, case-sensitive names; a second pass ignoring case, `_` and `-` gave the same answer for every row. Per-row output: [indexable.tsv](rules-vs-data/indexable.tsv).
+Rule (section 1.2): the schema string has fields named `srs`, `location`, and `location_type` or `locationType`, whatever their types. Applied by [indexable.mjs](rules-vs-data/indexable.mjs) with exact, case-sensitive names; a second pass ignoring case, `_` and `-` gave the same answer for every row. Per-row output: [indexable.tsv](../../../test/fixtures/real-data/indexable.tsv).
 
 **Measured result:** 50 of 62 rows are indexable (33 of 45 distinct UIDs), holding 1,701 attestations by the crawl's counts. 12 rows (12 UIDs, 39 attestations, all Sepolia) are not.
 
@@ -244,7 +246,7 @@ Other measured facts:
 
 All requests were read-only GraphQL queries to EAS Scan's public endpoints on 2026-11-18. Nothing was written anywhere but this directory.
 
-1. **Attestations** ([fetch.mjs](rules-vs-data/fetch.mjs), log in [fetch.log](rules-vs-data/fetch.log)): every attestation on each of the 39 schema-chain pairs in `classified.tsv` with a non-zero count, 30 rows per page, 87 pages, 1,742 rows. Fields: `id`, `decodedDataJson`, `isOffchain`, `revoked`, `time`. Hosts: `arbitrum`, `base-sepolia`, `base`, `celo`, `optimism-sepolia`, `optimism`, `sepolia` (all `.easscan.org`) and `easscan.org`. Fetched counts equal the crawl's except Base Sepolia `0xde87be8a…` (38 now, 36 then). The location-field values are saved in [samples.ndjson](rules-vs-data/samples.ndjson); other fields were dropped.
+1. **Attestations** ([fetch.mjs](rules-vs-data/fetch.mjs), log in [fetch.log](rules-vs-data/fetch.log)): every attestation on each of the 39 schema-chain pairs in `classified.tsv` with a non-zero count, 30 rows per page, 87 pages, 1,742 rows. Fields: `id`, `decodedDataJson`, `isOffchain`, `revoked`, `time`. Hosts: `arbitrum`, `base-sepolia`, `base`, `celo`, `optimism-sepolia`, `optimism`, `sepolia` (all `.easscan.org`) and `easscan.org`. Fetched counts equal the crawl's except Base Sepolia `0xde87be8a…` (38 now, 36 then). The location-field values are saved in [samples.ndjson](../../../test/fixtures/real-data/samples.ndjson); other fields were dropped.
 2. **Undecodable rows** ([undecoded.mjs](rules-vs-data/undecoded.mjs), output in [undecoded.out](rules-vs-data/undecoded.out)): the raw `data` and attester of the 135 rows with an empty `decodedDataJson`, 30 ids per request, 6 requests, plus one single-attestation lookup.
 3. **Schema counts** ([kept-out-counts.txt](rules-vs-data/kept-out-counts.txt)): 15 `aggregateSchema` count queries (schema string contains `location`, `latitude`, `geohash`, `coordinates`, `h3`) on the Sepolia, Base and Optimism hosts. Counts only; no schema strings were read.
 

@@ -1,5 +1,7 @@
 # H3 build spike
 
+> **Archived.** A point-in-time note from the v1 build, not maintained. Where it disagrees with the code, an ADR or the glossary, they win. See [the archive](../README.md).
+
 **Date:** 2026-11-19
 **Question:** can the H3 C library be compiled in the engine's Docker stage and loaded from an engine built with `dart compile exe`? The design (section 14) left this untried, and the fourth adversarial review asked for it to be tried before the engine's plan is written.
 

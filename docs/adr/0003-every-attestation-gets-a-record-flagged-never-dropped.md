@@ -10,7 +10,7 @@ There is no approval step. Any schema that is indexable is indexed, and every at
 
 ## Considered options
 
-- **An approval gate or an allowlist of trusted schema creators,** as proposed in the [schema-agnostic redesign research](../research/2026-11-17-schema-agnostic-redesign.md). Rejected by the user.
+- **An approval gate or an allowlist of trusted schema creators,** as proposed in the [schema-agnostic redesign research](../archive/research/2026-11-17-schema-agnostic-redesign.md). Rejected by the user.
 - **Dropping attestations that fail validation.** Listed as an anti-goal.
 - **Skipping an item the engine faults on.** It would be lost, or the cursor could not advance past it.
 

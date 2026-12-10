@@ -2,7 +2,7 @@
 
 Read top to bottom: the tables first, then how a record is validated and how its state changes, then which route reads and writes which columns.
 
-The code on `feat/2-geo-index-v1` is the truth: `migrations/`, `packages/index-engine/lib/src/`, and `src/`. The design doc (§7.3, §8, §9.2, §10) and the ADRs explain the intent. Where they disagree with the code, the disagreement is under [Open questions](#open-questions), not in a diagram. Terms are the ones in `GLOSSARY.md`.
+The code on `main` is the truth: `migrations/`, `packages/index-engine/lib/src/`, and `src/`. The ADRs explain the intent, and the frozen design doc (§7.3, §8, §9.2, §10) the history. Where they disagree with the code, the disagreement is under [Open questions](#open-questions), not in a diagram. Terms are the ones in `GLOSSARY.md`.
 
 ---
 
@@ -10,7 +10,7 @@ The code on `feat/2-geo-index-v1` is the truth: `migrations/`, `packages/index-e
 
 ### 1.1 Tables and keys
 
-Which tables exist, what keys them, and how they relate. Only the key columns are shown. Every record and every sync cursor belongs to one chain and one schema.
+Which tables exist, what keys them, and how they relate. Only the keys and the most used columns are shown; `migrations/` has the rest. Every record and every sync cursor belongs to one chain and one schema.
 
 ```mermaid
 erDiagram
@@ -25,7 +25,7 @@ erDiagram
         bigint chain_id PK
         text name
         boolean testnet
-        text eas_scan_url "null when not synced"
+        text eas_scan_url "null when the chain has no EAS Scan endpoint"
         boolean synced
         timestamptz revocation_cursor_time
         timestamptz last_synced_at "added by 0002"
@@ -146,7 +146,7 @@ flowchart TD
 
 Notes from the code:
 
-- The engine is sent a whole page as one batch. If the batch fails, it is tried once more, then item by item (`src/engine.ts`). Only an item that fails alone becomes `engine_error`. Its `detail` is the engine's error code, or null when the runner gave none.
+- The engine is sent a whole page as one batch. If the batch fails, it is tried once more, then item by item (`src/engine.ts`). An item that fails alone becomes `engine_error`, and so does an item the engine answers with an error entry inside a batch that succeeded (`src/sync.ts`). Its `detail` is the engine's error code, or null when the runner gave none.
 - Data that holds U+0000 in a decoded string does not decode. Postgres cannot store that character in text or JSON (`decode` in `process.dart`).
 - If Postgres refuses a page, each record is stored alone. A record Postgres refuses even alone is stored as `engine_error`, with a null `detail` (`storePage` in `sync.ts`).
 
@@ -402,7 +402,7 @@ flowchart LR
 
 ### 3.2 Discovery and reprocess: tables
 
-Which tables discovery and a reprocess read and write. Each admin route only starts its job, and the scheduler's timers call the same entry points. Each job runs under its own Postgres advisory lock, `pg_try_advisory_lock(hashtext('geo-index <job>'))`, so a second run of the same job answers 409 and runs nothing. Start-up, not a route, writes `schema_migrations` and the configuration columns of `chains`.
+Which tables discovery and a reprocess read and write. Each admin route runs its job and answers when the run ends, and the scheduler's timers call the same entry points. Each job also runs at start, discovery first; the intervals are `schedule` in `src/main.ts`. Each job runs under its own Postgres advisory lock, `pg_try_advisory_lock(hashtext('geo-index <job>'))`, so a second run of the same job answers 409 and runs nothing. Start-up, not a route, writes `schema_migrations` and the configuration columns of `chains`.
 
 ```mermaid
 flowchart LR
@@ -607,13 +607,13 @@ sequenceDiagram
 
 ## Open questions
 
-Each item is a place where the code and the docs disagree. None of them is drawn above, since the diagrams follow the code.
+Each is a place where the code and the design disagree. None is drawn above, since the diagrams follow the code. Each is tracked as an issue:
 
-1. **Columns from §8 that no code uses.** The design gives `chains` a discovery cursor and a revocation cursor, each with `last_run_at` and `last_error`. The code keeps no discovery cursor ("Discovery keeps no cursor", `discovery.ts`), and the revocation sweep writes only `revocation_cursor_time`. So `discovery_cursor_time`, `discovery_cursor_id`, `discovery_last_run_at`, `discovery_last_error`, `revocation_cursor_id`, `revocation_last_run_at` and `revocation_last_error` are never read or written. Discovery and revocation errors go to `last_sync_error` (added by `0002`) instead. Likewise `sync_state.last_run_at` and `sync_state.last_error` are never written: a failure is recorded on the chain, not on the schema's cursor. Should these columns be dropped, or should the code fill them?
-2. **The revocation cursor is not a pair.** §9.2 says the cursor is `(revocationTime, id)`, so revocations in the same second are not skipped. The sweep pages by the pair within one run, but stores only `revocation_cursor_time`, and each sweep starts again from one hour before it with an empty `id`. Nothing is skipped thanks to the overlap, but `revocation_cursor_id` is never used.
-3. **`schemas.field_map` is never stored.** §8 lists `field_map` (jsonb), and the engine's `classify-schema` returns `fieldMap`, but discovery does not write it, so it is always null. The glossary and §7.3 also say a schema's generation tells the index which field names to read. In the code, `process` never looks at the generation: it reads a fixed fallback (`lp_version` else `specVersion`, `location_type` else `locationType`). The two differ only on a schema with mixed base-field names, such as a legacy schema with `lp_version` and `locationType`. §7.3 says such a record's version is missing. The code reads its `lp_version`. Either way the record is not compliant, because of `mixed_base_field_names`.
-4. **`schema_chains` holds only the pair.** §8 says each entry has `creator`, `registered_at` and `attestation_count`, as last reported by EAS Scan. Discovery inserts only `(chain_id, uid)`, so the three columns are always null.
-5. **`engine_error` covers more than an engine fault.** The issue lookup table's message, and §7.1, say `engine_error` means the engine faulted on the item. Sync also stores `engine_error` (with a null `detail`) for a record Postgres refused even alone (`storePage` in `sync.ts`). A consumer filtering `issue=engine_error` cannot tell the two apart.
-6. **Sync inserts, it does not upsert.** §9.2 step 6 says "Upsert records and advance the cursor". The code inserts with `ON CONFLICT (chain_id, uid) DO NOTHING`. A record that exists is never changed by sync, so a revocation or anything else EAS Scan reports later reaches the record only through the revocation sweep or a reprocess.
-7. **Reprocess does not rewrite every record's versions.** §8 says `engine_version` and `rules_version` "are rewritten by every reprocess". The code skips a record the engine faults on, an unfetchable record whose fetch fails again, and a record Postgres refuses. Those keep their old versions. That keeps `rules_version` honest about which rules judged the record, but it is not what §8 says.
-8. **Signature status in the record schema.** §8, the column's check and the `signature_status` filter allow `verified`, `failed` and `not_verified`. The response schema of `GET /v1/record/{uid}` (and so the OpenAPI document) allows only `not_verified` or null. In v1 only those two are ever written, so nothing breaks today, but the v2 work will need to widen it.
+1. Columns from §8 that no code uses (the `chains` discovery and revocation cursors, `sync_state.last_*`): [#74](https://github.com/DecentralizedGeo/geo-index/issues/74).
+2. The revocation cursor stores only its time, not the `(revocationTime, id)` pair: [#68](https://github.com/DecentralizedGeo/geo-index/issues/68).
+3. `schemas.field_map` is never stored, and `process` reads a fixed name fallback instead of the generation: [#69](https://github.com/DecentralizedGeo/geo-index/issues/69).
+4. `schema_chains` holds only the pair; `creator`, `registered_at` and `attestation_count` are never written: [#70](https://github.com/DecentralizedGeo/geo-index/issues/70).
+5. `engine_error` also marks a record Postgres refused: [#71](https://github.com/DecentralizedGeo/geo-index/issues/71).
+6. Sync inserts and never updates a stored record: [#72](https://github.com/DecentralizedGeo/geo-index/issues/72).
+7. Reprocess keeps the old versions on a record it cannot store: [#73](https://github.com/DecentralizedGeo/geo-index/issues/73).
+8. The single-record response schema allows only `not_verified` or null for `signature_status`; v2 widens it ([#50](https://github.com/DecentralizedGeo/geo-index/issues/50), requirement 9).

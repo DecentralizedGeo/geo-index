@@ -1,7 +1,9 @@
 # Section 18 calls: approved by the user
 
+> **Archived.** A point-in-time note from the v1 build, not maintained. Where it disagrees with the code, an ADR or the glossary, they win. See [the archive](../README.md).
+
 **Date:** 2026-11-19
-**About:** [the design](../design/2026-11-17-location-index-api-design.md), section 18, the calls listed there as "not reviewed".
+**About:** [the design](../../design/2026-11-17-location-index-api-design.md), section 18, the calls listed there as "not reviewed".
 
 The user went through every call that section 18 lists as made by Claude and not reviewed. Each was traced to the decision it follows from, and the user approved all of them. The design's section 18 was updated on 2026-11-19 to mark them approved.
 
@@ -18,7 +20,7 @@ Lines are design lines as of commit `507ca7d`; later edits have moved them.
 - **707:** the issue-code table and its invariant. Follows from the issue lookup table decision (316).
 - **708**, every item:
   - an issue's `detail` and `GET /v1/issue/list`
-  - `invalid_lp_version` only on 0.2 records. Superseded on 2026-11-19: the code is replaced by `unknown_lp_version` and `missing_base_field`, raised on 0.1 and 0.2 records ([ADR 0009](../adr/0009-compliance-is-judged-against-the-claimed-spec-version.md))
+  - `invalid_lp_version` only on 0.2 records. Superseded on 2026-11-19: the code is replaced by `unknown_lp_version` and `missing_base_field`, raised on 0.1 and 0.2 records ([ADR 0009](../../adr/0009-compliance-is-judged-against-the-claimed-spec-version.md))
   - `location_wrapped_in_feature` and `axis_order_differs_from_srs`
   - the revocation cursor pair and its overlap
   - a reprocess never overwrites a good record with an `engine_error` one

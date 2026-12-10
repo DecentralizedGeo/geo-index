@@ -285,9 +285,9 @@ void main() {
     // Every schema string of the EAS crawl's research sample, with the
     // indexable and generation columns the rules-vs-data review gave each row
     // by ADR 0004's field-name rule (`indexable.tsv`, the same rows in order).
-    final crawl = tsvRows('../../docs/research/eas-crawl/classified.tsv');
+    final crawl = tsvRows('../../test/fixtures/real-data/classified.tsv');
     final review = tsvRows(
-      '../../docs/review/rules-vs-data/indexable.tsv',
+      '../../test/fixtures/real-data/indexable.tsv',
     ).skip(1).toList();
     for (final (i, row) in crawl.indexed) {
       final (chain, uid, schema) = (row[0], row[1], row[5]);

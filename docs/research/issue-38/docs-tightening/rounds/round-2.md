@@ -1,6 +1,6 @@
 # Docs tightening — report, round 2
 
-Workstream `docs-tightening`, item 3 of #38. Raw audits: [notes/](notes/) (per-doc table: [notes/doc-map.md](notes/doc-map.md); review: [notes/adversarial-review-r1.md](notes/adversarial-review-r1.md)). Audited at `a57426e`. Round 2 applies the human's answers (API consumers first; archive what is cited, delete what nothing cites; LICENSE/CHANGELOG/`.claude/settings.json` out of scope) and reads the `api-swagger` and `onchain-listener` reports.
+Workstream `docs-tightening`, item 3 of #38. Raw audits: [notes/](../notes/) (per-doc table: [notes/doc-map.md](../notes/doc-map.md); review: [notes/adversarial-review-r1.md](../notes/adversarial-review-r1.md)). Audited at `a57426e`. Round 2 applies the human's answers (API consumers first; archive what is cited, delete what nothing cites; LICENSE/CHANGELOG/`.claude/settings.json` out of scope) and reads the `api-swagger` and `onchain-listener` reports.
 
 ## 1. Summary
 
@@ -21,7 +21,7 @@ Workstream `docs-tightening`, item 3 of #38. Raw audits: [notes/](notes/) (per-d
 | Contributors | README dev section, ADRs, GLOSSARY, `data-model.md` | ADR index; `AGENTS.md` docs map |
 | Agents | `AGENTS.md` (25 lines of pointers), `CODING_STANDARDS.md` (good), `docs/agents/*` | repo layout, single-test command; `docs/agents/*` is template residue |
 
-**Stale or wrong, verified** ([audit-operator-readme](notes/audit-operator-readme.md), [audit-design-diagrams](notes/audit-design-diagrams.md), [audit-glossary-adr-agents](notes/audit-glossary-adr-agents.md)):
+**Stale or wrong, verified** ([audit-operator-readme](../notes/audit-operator-readme.md), [audit-design-diagrams](../notes/audit-design-diagrams.md), [audit-glossary-adr-agents](../notes/audit-glossary-adr-agents.md)):
 - README env table omits required `DATABASE_URL`, `ENGINE_PATH` (`src/main.ts:1-7`); `mise run start` needs the engine built first.
 - `docs/deploy.md:7` "CI runs on every push": `paths-ignore` (`.github/workflows/ci.yml:8-12`) skips docs-only and branch-without-PR pushes. The test TSVs under `docs/**` sit inside that ignore today.
 - Design doc: discovery cursor (`D:408`), "upsert" and time budget (`D:428-429`), admin "only starts a job" (`D:495`), seven never-written chain columns plus `field_map`, `schema_chains` metadata, `sync_state.last_*` (`D:368-394`), cadence "left to builder" (`D:542`). `data-model.md:5` names a merged branch; its 8 open questions all still hold.

@@ -16,7 +16,7 @@ A schema whose base-field names come from more than one spec version (both `loca
 
 ## Considered options
 
-- **The research crawl's classification** (`docs/research/eas-crawl/classify.mjs`). It matched names regardless of case and underscores, and it sorted schemas into tiers by their data types.
+- **The research crawl's classification** (`docs/archive/research/eas-crawl/classify.mjs`). It matched names regardless of case and underscores, and it sorted schemas into tiers by their data types.
 - **One canonical v0.2 schema UID.** Dropped: once every indexable schema is indexed, nothing depends on one UID being "the" v0.2 schema.
 
 ## Consequences

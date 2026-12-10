@@ -1,5 +1,5 @@
 // Builds test/fixtures/rules-vs-data/sample.json.gz from the 2026-11-18
-// rules-vs-data review's sample (docs/review/rules-vs-data/): each of its 1,742
+// rules-vs-data review's sample (test/fixtures/real-data/): each of its 1,742
 // attestations as raw ABI data, re-encoded from its decoded fields against its
 // schema string. No network fetch. Run from packages/index-engine:
 //
@@ -12,7 +12,7 @@ import 'package:index_engine/index_engine.dart';
 import 'package:location_protocol/location_protocol.dart';
 import 'package:on_chain/on_chain.dart';
 
-const _review = '../../docs/review/rules-vs-data';
+const _realData = '../../test/fixtures/real-data';
 const _out = '../../test/fixtures/rules-vs-data/sample.json.gz';
 
 /// The sample's chain names, as EAS Scan hosts, to chain ids.
@@ -41,13 +41,13 @@ const _resolver = '0x0000000000000000000000000000000000000000';
 void main() {
   final schemaStrings = {
     for (final row in File(
-      '$_review/indexable.tsv',
+      '$_realData/indexable.tsv',
     ).readAsLinesSync().skip(1).map((line) => line.split('\t')))
       '${row[0]} ${row[1]}': row[10],
   };
   final schemas = <String, String>{};
   final attestations = <Map<String, Object?>>[];
-  for (final line in File('$_review/samples.ndjson').readAsLinesSync()) {
+  for (final line in File('$_realData/samples.ndjson').readAsLinesSync()) {
     final row = jsonDecode(line) as Map<String, Object?>;
     final uid = row['schema'] as String;
     final schema = schemaStrings['${row['chain']} $uid']!;

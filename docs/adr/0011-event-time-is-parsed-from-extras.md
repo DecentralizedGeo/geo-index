@@ -21,11 +21,11 @@ The field may be an integer of any width or a string. The parser reads only valu
 - **Strings:** RFC 3339 and ISO 8601 date-times, a date alone and a year alone are read, each as UTC where no offset is given.
 - **Rejected:** date ranges and every other form.
 
-The index no longer judges whether an event time is plausible: it does not compare the attester's value with the time the attestation was made. Each reading other than plain seconds or an offset date-time leaves an issue that names its field. The codes are listed in [#39](https://github.com/DecentralizedGeo/geo-index/issues/39).
+The index no longer judges whether an event time is plausible: it does not compare the attester's value with the time the attestation was made. Each reading other than plain seconds or an offset date-time leaves an issue that names its field. The codes were chosen in [#39](https://github.com/DecentralizedGeo/geo-index/issues/39); the engine's issue table (`packages/index-engine/lib/src/rule_set.dart`, served at `GET /v1/issue/list`) lists them.
 
 ## Considered options
 
-- **A plausibility check: a 2000-01-01 floor, and at most a day after the attestation's `time`.** This was the v1 rule (design §7.3, O9). It is dropped because the value is the user's own claim about their event, and the index should read it, not overrule it. The comparison is also weak for offchain records, whose `time` is written by the signer.
+- **A plausibility check: a 2000-01-01 floor, and at most a day after the attestation's `time`.** This was the v1 rule ([design](../design/2026-11-17-location-index-api-design.md) §17, O9). It is dropped because the value is the user's own claim about their event, and the index should read it, not overrule it. The comparison is also weak for offchain records, whose `time` is written by the signer.
 - **Keeping the raw value outside `extras` as `event_timestamp`.** It duplicated `event_time` for every value in seconds, and was the only time not in Unix seconds. The raw value is still in `extras`, under the name the attester used.
 - **One allowlist, sorted alphabetically.** It would rank `actionDate` above the spec's `event_timestamp`. The strict list keeps the spec's names first. Sorting the loose list means its order never depends on how it was typed.
 - **Natural-language date parsers** (chrono, dateparser). They read relative phrases against today's date and guess on ambiguous forms such as `03/04/2026`, so a reprocess could change a record's event time, and its `updated_at`, with no change to the data.

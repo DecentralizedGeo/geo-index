@@ -1,6 +1,6 @@
 # Docs tightening — report, round 1
 
-Workstream `docs-tightening`, item 3 of #38. Raw audits: [notes/](notes/) (per-doc table: [notes/doc-map.md](notes/doc-map.md)). Audited at `a57426e`.
+Workstream `docs-tightening`, item 3 of #38. Raw audits: [notes/](../notes/) (per-doc table: [notes/doc-map.md](../notes/doc-map.md)). Audited at `a57426e`.
 
 ## 1. Summary
 
@@ -20,7 +20,7 @@ Workstream `docs-tightening`, item 3 of #38. Raw audits: [notes/](notes/) (per-d
 | Contributors | README dev section, ADRs, GLOSSARY, `data-model.md` | ADR index, single-test command in `AGENTS.md`; (a short architecture overview is optional, see section 3) |
 | Agents | `AGENTS.md` (25 lines of pointers), `CODING_STANDARDS.md`, `docs/agents/*` | repo layout and docs map in `AGENTS.md`; `docs/agents/*` is template residue |
 
-**Stale or wrong, verified against code** ([notes/audit-operator-readme.md](notes/audit-operator-readme.md), [audit-design-diagrams.md](notes/audit-design-diagrams.md)):
+**Stale or wrong, verified against code** ([notes/audit-operator-readme.md](../notes/audit-operator-readme.md), [audit-design-diagrams.md](../notes/audit-design-diagrams.md)):
 - README env table omits required `DATABASE_URL`, `ENGINE_PATH` (`src/main.ts:1-7`); the `mise run start` example needs the engine built first.
 - `docs/deploy.md:7` "CI runs on every push": `paths-ignore` (`.github/workflows/ci.yml:8-12`) skips docs-only pushes and branch pushes without a PR. Note the test TSVs under `docs/**` currently sit inside that ignore, so editing only them skips CI; rehoming fixes that.
 - Design doc: discovery cursor (`D:408`), "upsert" and time budget (`D:428-429`), admin routes "only start a job" (`D:495`), unused columns still described (`D:368-394`; seven chain columns, `field_map`, `schema_chains` metadata, `sync_state.last_*` are never written), job cadence "left to builder" (`D:542`, decided: 10 min / daily).
@@ -92,4 +92,4 @@ Follow-up (not in the epic): retarget the 76 `design §N` comments to ADRs/code,
 
 ## 6. Confidence and what was verified
 
-Four read-only audits against `a57426e` and the live service (GET only: `/health`, `/`, `/collections`, `/openapi.json`, `/conformance`, `/v1/stats`, `/v1/chain/list`, all 200, links https): job cadence, health body, env vars, admin route behaviour, route list, migration columns, link integrity, inbound references from code. Confidence high on stale-claim lists and on the move cost; medium on "only home" calls for research notes (not re-checked against every ADR) and on the glossary overlap percentage. **Adversarial review** ([notes/adversarial-review-r1.md](notes/adversarial-review-r1.md)) confirmed 14 claims and corrected the rest above (21 chains not 22, 76 anchors, 15 notes, `deploy.md:7`, missed fixture links, scope cut from 4 issues to 2). **Not yet done:** a read of the `api-swagger` and `onchain-listener` reports (not yet written; only `offchain-onboarding` was read), and a QGIS/OGC walkthrough to prove the API guide steps.
+Four read-only audits against `a57426e` and the live service (GET only: `/health`, `/`, `/collections`, `/openapi.json`, `/conformance`, `/v1/stats`, `/v1/chain/list`, all 200, links https): job cadence, health body, env vars, admin route behaviour, route list, migration columns, link integrity, inbound references from code. Confidence high on stale-claim lists and on the move cost; medium on "only home" calls for research notes (not re-checked against every ADR) and on the glossary overlap percentage. **Adversarial review** ([notes/adversarial-review-r1.md](../notes/adversarial-review-r1.md)) confirmed 14 claims and corrected the rest above (21 chains not 22, 76 anchors, 15 notes, `deploy.md:7`, missed fixture links, scope cut from 4 issues to 2). **Not yet done:** a read of the `api-swagger` and `onchain-listener` reports (not yet written; only `offchain-onboarding` was read), and a QGIS/OGC walkthrough to prove the API guide steps.

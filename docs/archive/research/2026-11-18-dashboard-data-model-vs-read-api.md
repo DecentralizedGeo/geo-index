@@ -1,10 +1,12 @@
 # The Garden Crawl Dashboard's data model against the read API: research note
 
+> **Archived.** A point-in-time note from the v1 build, not maintained. Where it disagrees with the code, an ADR or the glossary, they win. See [the archive](../README.md).
+
 **Date:** 2026-11-18
-**Status:** research only. Nothing in the [design](../design/2026-11-17-location-index-api-design.md) is changed by this note. It answers "Gap 2": whether the read API in design section 10 can feed the dashboard's ETL.
+**Status:** research only. Nothing in the [design](../../design/2026-11-17-location-index-api-design.md) is changed by this note. It answers "Gap 2": whether the read API in design section 10 can feed the dashboard's ETL.
 **Scope read:**
 
-- geo-index `main` @ `87391da`: design sections 1.1, 2.1, 3, 7.3, 8, 9.2, 10, 14, 16 and 17, and [GLOSSARY.md](../../GLOSSARY.md).
+- geo-index `main` @ `87391da`: design sections 1.1, 2.1, 3, 7.3, 8, 9.2, 10, 14, 16 and 17, and [GLOSSARY.md](../../../GLOSSARY.md).
 - garden-crawl-dashboard (`/home/danny/Projects/garden-crawl-dashboard`), branch `feat/dashboard-mvp` @ `ca1ad4b` (2026-11-09). The working tree had one uncommitted change, to `docs/references/whiteboard.tldraw`, which this note does not use.
 
 Paths below that start with `frontend/`, `docs/references/`, `docs/superpowers/`, `data/` or `README.md` are in the dashboard repository. "Design §N" is the geo-index design. Each statement is marked as observed (read in a file), inferred, or a recommendation where that is not obvious from its wording.

@@ -1,5 +1,7 @@
 # Adversarial review 4 of the location index API design
 
+> **Archived.** A point-in-time note from the v1 build, not maintained. Where it disagrees with the code, an ADR or the glossary, they win. See [the archive](../README.md).
+
 **Date:** 2026-11-19
 **Reviewed:** `docs/design/2026-11-17-location-index-api-design.md` at commit `e7d9eab` (741 lines, read in full), with `git diff 42868b0..e7d9eab -- docs/design/`, against `GLOSSARY.md`, the compliance rule draft, the spec-and-library-changes list, sections 9 to 11 of the engine, Node and PostGIS research and sections 6 and 7 of the dashboard research.
 **Stance:** fault-finding only, limited to what the two unreviewed changes touched (the move of all location work into the engine, and the API changes of 2026-11-19). No file other than this one was changed. No code was run and no library behaviour was re-checked.

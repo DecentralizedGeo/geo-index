@@ -2,8 +2,8 @@
 
 The skills speak in terms of seven canonical triage roles: two category roles and five state roles. This file maps those roles to the actual label strings used in this repo's issue tracker.
 
-| Label in supermatt | Label in our tracker | Meaning                                  |
-| -------------------------- | -------------------- | ---------------------------------------- |
+| Role | Label in our tracker | Meaning                                  |
+| --- | --- | ---------------------------------------- |
 | `bug`                      | `bug`                | Something is broken                      |
 | `enhancement`              | `enhancement`        | New feature or improvement               |
 | `needs-triage`             | `needs-triage`       | Maintainer needs to evaluate this issue  |
@@ -14,4 +14,4 @@ The skills speak in terms of seven canonical triage roles: two category roles an
 
 When a skill mentions a role (e.g. "apply the `ready-for-agent` triage label"), use the corresponding label string from this table.
 
-Edit the right-hand column to match whatever vocabulary you actually use.
+All seven labels exist in the repo.

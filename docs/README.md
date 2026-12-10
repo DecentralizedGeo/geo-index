@@ -1,12 +1,19 @@
 # geo-index docs
 
-| Folder | What it holds |
-|---|---|
-| [design/](design/) | The design for the service: a schema-agnostic Location Protocol index built around a Dart engine, ingesting from EAS Scan and serving a read API. |
-| [adr/](adr/) | Architecture decision records: one file per settled decision, with its reasoning. |
-| [diagrams/](diagrams/) | Diagrams of the index's data model: its tables, how a record is validated and how its state changes, and which routes read and write which columns. |
-| [research/](research/) | Investigations that shaped the design, such as schema discovery on EAS, the engine, Node and PostGIS split, and ingesting over RPC. Data and scripts sit in subfolders beside the write-ups. |
-| [review/](review/) | Reviews of the design before it was built: cold reads, adversarial reviews, the compliance rules tested against real data, and the changes it asks of the spec and the Dart library. |
-| [agents/](agents/) | Configuration for coding agents: the issue tracker, triage labels, domain docs and cross-model review. |
+Each doc has one audience. Start from the row that fits you.
 
-[deploy.md](deploy.md) covers deploying to Coolify, releasing and rollback.
+| You are | Read |
+|---|---|
+| **Using the API** | The [API reference](https://decentralizedgeo.apidocumentation.com/geo-index), or `/openapi.json` on the service. Consumer docs live in the OpenAPI document, not here. |
+| **Running the service** | [deploy.md](deploy.md): releasing, first-time setup, checking a deploy, publishing the API reference, the database, and operating it (admin jobs, job status, adding a chain, failure modes). |
+| **Changing the code** | The [README](../README.md) development section, [CODING_STANDARDS.md](../CODING_STANDARDS.md), the [glossary](../GLOSSARY.md), the [ADRs](adr/README.md) for why things are as they are, and the [data model](diagrams/data-model.md) for tables, record states and which routes read and write which columns. |
+| **A coding agent** | [AGENTS.md](../AGENTS.md), then [agents/](agents/): the issue tracker, triage labels, domain docs and cross-model review. |
+
+| Folder | What it holds | Status |
+|---|---|---|
+| [adr/](adr/) | Architecture decision records, one per settled decision | Current; edited in place |
+| [diagrams/](diagrams/) | The data model: tables, how a record is validated, its states, and the routes | Current |
+| [agents/](agents/) | Configuration for coding agents | Current |
+| [design/](design/) | The design v1 was built from | Frozen, point-in-time; the code wins. It stays in place because code comments cite its sections (`design §N`) |
+| [research/](research/) | Open research: the RPC ingestion route (input to [#42](https://github.com/DecentralizedGeo/geo-index/issues/42)) and the `issue-38/` workstreams | Research, not maintained |
+| [archive/](archive/README.md) | Build-phase research and design reviews that something still cites | History, not maintained |

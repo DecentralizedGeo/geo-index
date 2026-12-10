@@ -2,7 +2,7 @@
 # Builds the H3 C library, version 4.5.0, and writes it to DIR/libh3.so, beside
 # where lp_engine is compiled. The sources and the cmake build go in DIR/h3.
 # The commit is the one h3_ffi 0.8.0 pins as its submodule, and the flags are
-# from the H3 build spike (docs/research/2026-11-19-h3-build-spike.md), with
+# from the H3 build spike (docs/archive/research/2026-11-19-h3-build-spike.md), with
 # linting off so an installed clang-tidy is not run over the library.
 # Usage: tool/build_h3.sh DIR
 set -eu
