@@ -1189,7 +1189,7 @@ const featureCollectionBody = {
 
 const openApiType = 'application/vnd.oai.openapi+json';
 /** The API reference on Scalar's hosted Free plan, published by hand (docs/deploy.md). */
-const hostedApiReference = 'https://decentralizedgeo.apidocumentation.com';
+const hostedApiReference = 'https://decentralizedgeo.apidocumentation.com/geo-index';
 const geoJsonType = 'application/geo+json';
 
 /** An OGC API link: its relation to the document it is in, its media type and its absolute URL. */
