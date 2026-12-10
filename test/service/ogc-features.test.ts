@@ -196,6 +196,24 @@ test('the items routes take the REST list\'s filters and defaults, and return th
   }
 });
 
+test('the items routes take a time range with an empty open end as the `..` form, and refuse one open at both ends', async () => {
+  for (const name of ['datetime', 'event_time']) {
+    for (const [empty, dots] of [
+      ['2026-10-15T12:31:16Z/', '2026-10-15T12:31:16Z/..'],
+      ['/2026-10-16T04:30:30Z', '../2026-10-16T04:30:30Z'],
+    ]) {
+      const { features } = await itemsOf('all', `${name}=${empty}&limit=1000`);
+      expect(features, `${name}=${empty}`).toEqual(await listed(`${name}=${dots}&limit=1000`));
+      expect(features.length, `${name}=${empty}`).toBeGreaterThan(0);
+    }
+    for (const value of ['', '/', '../..', '2024-05-01']) {
+      const response = await service.request('GET', '/collections/{collectionId}/items', { url: `/collections/all/items?${name}=${value}` });
+      expect(response.status, `${name}=${value}`).toBe(400);
+      expect(response.body).toMatchObject({ code: 'bad_request' });
+    }
+  }
+});
+
 test('a limit over the maximum of 1000 is taken as 1000, as Part 1 Core asks, where the REST list refuses it', async () => {
   const response = await service.request('GET', '/collections/{collectionId}/items', { url: '/collections/all/items?limit=1001' });
 

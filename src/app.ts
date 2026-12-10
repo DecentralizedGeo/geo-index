@@ -721,7 +721,7 @@ const listParameters = {
   geometry_type: { type: 'string', enum: geometryKinds },
   /** `west,south,east,north` in degrees: keeps the records whose geometry intersects the box. */
   bbox: { type: 'string', pattern: `^${decimal},${decimal},${decimal},${decimal}$` },
-  /** Attestation time: an RFC 3339 instant, or a range `start/end` with both ends included, either end `..` to leave it open. */
+  /** Attestation time: an RFC 3339 instant, or a range `start/end` with both ends included, either end `..` or empty to leave it open, but not both. */
   datetime: { type: 'string' },
   /** Event time, as `datetime`. */
   event_time: { type: 'string' },
