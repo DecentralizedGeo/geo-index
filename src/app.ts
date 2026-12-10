@@ -10,6 +10,7 @@ import { geometryKinds, isGeometryKind, type ListParameters, type ListQuery, lis
 import { reprocessRecords } from './reprocess.ts';
 import { type Schedule, startScheduler } from './scheduler.ts';
 import { type SyncScope, syncAttestations } from './sync.ts';
+import packageJson from '../package.json' with { type: 'json' };
 
 export interface AppOptions {
   databaseUrl: string;
@@ -67,37 +68,76 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       openapi: '3.0.3',
       info: {
         title: 'geo-index',
-        version: '0.1.0',
+        version: packageJson.version,
         description:
           'Everything in the index is public and permanent: it mirrors attestations that are already public, and there is no takedown or hiding.',
       },
-      // Also the body of a 404 from a path the document does not list.
-      components: { schemas: { ErrorBody: errorBody } },
+      // In this order in the reference; each operation has exactly one.
+      tags: ['OGC API Features', 'Records', 'Schemas', 'Reference', 'Admin'].map((name) => ({ name })),
+      components: {
+        // Also the body of a 404 from a path the document does not list.
+        schemas: { ErrorBody: errorBody },
+        securitySchemes: { adminBearer: { type: 'http', scheme: 'bearer' } },
+      },
     },
     transformObject: (document) =>
       'openapiObject' in document ? withItemsParameterDefinitions(document.openapiObject) : document.swaggerObject,
   });
-  // The API definition, as OGC API Features' OpenAPI 3.0 conformance class serves it.
   app.get(
     '/openapi.json',
-    { schema: { response: { 200: { content: { [openApiType]: { schema: { type: 'object', additionalProperties: true } } } } } } },
+    {
+      schema: {
+        tags: ['Reference'],
+        operationId: 'getApiDefinition',
+        summary: 'The API definition',
+        description: "This OpenAPI 3.0 document, as OGC API Features' OpenAPI 3.0 conformance class serves it.",
+        response: {
+          200: {
+            description: 'The OpenAPI document.',
+            content: { [openApiType]: { schema: { type: 'object', additionalProperties: true } } },
+          },
+          500: internalError,
+        },
+      },
+    },
     async (_request, reply) => reply.type(`${openApiType};version=3.0`).send(app.swagger()),
   );
 
-  app.get('/health', { schema: { response: { 200: healthBody, 503: healthBody } } }, async (_request, reply) => {
-    const [database, engine] = await Promise.all([
-      pool.query('SELECT 1').then(up, down),
-      engineInfo(options.enginePath).then(up, down),
-    ]);
-    const ok = database === 'up' && engine === 'up';
-    return reply.code(ok ? 200 : 503).send({ status: ok ? 'ok' : 'degraded', database, engine });
-  });
+  app.get(
+    '/health',
+    {
+      schema: {
+        tags: ['Reference'],
+        operationId: 'getHealth',
+        summary: 'Service health',
+        description: 'Whether the service can reach its database and run its engine.',
+        response: {
+          200: { ...healthBody, description: 'The database and the engine are both up: `status` is `ok`.' },
+          503: { ...healthBody, description: 'The database or the engine is down: `status` is `degraded`.' },
+          500: internalError,
+        },
+      },
+    },
+    async (_request, reply) => {
+      const [database, engine] = await Promise.all([
+        pool.query('SELECT 1').then(up, down),
+        engineInfo(options.enginePath).then(up, down),
+      ]);
+      const ok = database === 'up' && engine === 'up';
+      return reply.code(ok ? 200 : 503).send({ status: ok ? 'ok' : 'degraded', database, engine });
+    },
+  );
   app.get(
     '/v1/chain/list',
     {
       schema: {
+        tags: ['Reference'],
+        operationId: 'listChains',
+        summary: 'The chains',
+        description: 'Every chain the index knows, whether it is synced, and how its last sync went.',
         response: {
           200: {
+            description: 'The chains, by chain id.',
             type: 'object',
             required: ['chains'],
             additionalProperties: false,
@@ -112,25 +152,22 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
                   ],
                   additionalProperties: false,
                   properties: {
-                    chain_id: { type: 'integer' },
+                    chain_id: { type: 'integer', description: 'The EIP-155 chain id.' },
                     name: { type: 'string' },
                     testnet: { type: 'boolean' },
-                    eas_address: { type: 'string' },
-                    schema_registry_address: { type: 'string' },
-                    /** Null for a chain with no EAS Scan endpoint, which is not synced. */
-                    eas_scan_url: nullable('string'),
-                    explorer_url: { type: 'string' },
-                    synced: { type: 'boolean' },
-                    /** When a sync run last finished this chain without error, in Unix seconds; null if never. */
-                    last_synced_at: nullable('integer'),
-                    /** The error of the last sync run that failed on this chain; null once a run succeeds. */
-                    last_sync_error: nullable('string'),
+                    eas_address: { type: 'string', description: 'The EAS contract on this chain.' },
+                    schema_registry_address: { type: 'string', description: 'The EAS schema registry contract on this chain.' },
+                    eas_scan_url: nullable('string', 'Null for a chain with no EAS Scan endpoint, which is not synced.'),
+                    explorer_url: { type: 'string', description: "The chain's block explorer." },
+                    synced: { type: 'boolean', description: 'Whether the index syncs attestations from this chain.' },
+                    last_synced_at: nullable('integer', 'When a sync run last finished this chain without error, in Unix seconds; null if never.'),
+                    last_sync_error: nullable('string', 'The error of the last sync run that failed on this chain; null once a run succeeds.'),
                   },
                 },
               },
             },
           },
-          500: errorBody,
+          500: internalError,
         },
       },
     },
@@ -148,8 +185,13 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     '/v1/issue/list',
     {
       schema: {
+        tags: ['Reference'],
+        operationId: 'listIssues',
+        summary: 'The issue lookup table',
+        description: 'Every issue code a record can carry: its message, and the flag it turns false.',
         response: {
           200: {
+            description: 'The issues.',
             type: 'object',
             required: ['issues'],
             additionalProperties: false,
@@ -163,14 +205,13 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
                   properties: {
                     code: { type: 'string' },
                     message: { type: 'string' },
-                    /** The flag the issue turns false, if any. */
-                    affects: { type: 'string', enum: ['location_valid', 'compliant', 'none'] },
+                    affects: { type: 'string', enum: ['location_valid', 'compliant', 'none'], description: 'The flag the issue turns false, if any.' },
                   },
                 },
               },
             },
           },
-          500: errorBody,
+          500: internalError,
         },
       },
     },
@@ -179,19 +220,24 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       return { issues: (await engineInfo(options.enginePath)).issues };
     },
   );
-  // Counts every record the index holds (design §10.2). Each breakdown is named after the list filter it matches.
+  // Design §10.2.
   app.get(
     '/v1/stats',
     {
       schema: {
+        tags: ['Reference'],
+        operationId: 'getStats',
+        summary: 'Record counts',
+        description: 'Counts every record the index holds. Each breakdown is named after the list filter it matches.',
         response: {
           200: {
+            description: 'The counts.',
             type: 'object',
             required: ['chain', 'schema', 'type', 'source', 'location_valid', 'compliant', 'has_geometry', 'geometry_type'],
             additionalProperties: false,
             properties: {
-              /** Each chain the index holds records on, by chain id. */
               chain: {
+                description: 'Each chain the index holds records on, by chain id.',
                 type: 'array',
                 items: {
                   type: 'object',
@@ -200,8 +246,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
                   properties: { chain_id: { type: 'integer' }, record_count: { type: 'integer' } },
                 },
               },
-              /** Each schema the index holds records of, on every chain, by schema UID. */
               schema: {
+                description: 'Each schema the index holds records of, on every chain, by schema UID.',
                 type: 'array',
                 items: {
                   type: 'object',
@@ -214,13 +260,12 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
               source: counts('eas_scan', 'geo_index'),
               location_valid: counts('true', 'false'),
               compliant: counts('true', 'false'),
-              /** Whether the record is mappable: read from its geometry, not a flag (ADR 0006). */
-              has_geometry: counts('true', 'false'),
-              /** The kind of each record's geometry, for the records that have one. */
-              geometry_type: counts(...geometryKinds),
+              // ADR 0006.
+              has_geometry: { ...counts('true', 'false'), description: 'Whether the record is mappable: read from its geometry, not a flag.' },
+              geometry_type: { ...counts(...geometryKinds), description: "The kind of each record's geometry, for the records that have one." },
             },
           },
-          500: errorBody,
+          500: internalError,
         },
       },
     },
@@ -252,26 +297,36 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     '/v1/schema/list',
     {
       schema: {
+        tags: ['Schemas'],
+        operationId: 'listSchemas',
+        summary: 'List schemas',
+        description: 'The EAS schemas the index knows, indexable or not, each with its record count and chains. With no filter, every one.',
         querystring: {
           type: 'object',
           properties: {
-            /** Keeps the schemas registered on this chain. */
-            chain: chainParam,
-            generation: { type: 'string', enum: ['legacy', '0.1', '0.2'] },
-            origin: { type: 'string', enum: ['eas_scan', 'registered'] },
-            /** Keeps the schemas the index holds records of (true), or those it holds none of (false). */
-            has_records: { type: 'boolean' },
+            chain: { ...chainParam, description: 'Keeps the schemas registered on this chain.' },
+            generation: { type: 'string', enum: ['legacy', '0.1', '0.2'], description: 'Keeps the schemas of this generation: the era of Location Protocol field names they use.' },
+            origin: {
+              type: 'string',
+              enum: ['eas_scan', 'registered'],
+              description: 'Keeps the schemas by how the index first learned of them: found on EAS Scan, or registered with the index.',
+            },
+            has_records: {
+              type: 'boolean',
+              description: 'Keeps the schemas the index holds records of (true), or those it holds none of (false).',
+            },
           },
         },
         response: {
           200: {
+            description: 'The schemas.',
             type: 'object',
             required: ['schemas'],
             additionalProperties: false,
             properties: { schemas: { type: 'array', items: schemaBody } },
           },
-          400: errorBody,
-          500: errorBody,
+          400: badRequest,
+          500: internalError,
         },
       },
     },
@@ -292,12 +347,16 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     '/v1/schema/:uid',
     {
       schema: {
-        params: { type: 'object', required: ['uid'], properties: { uid: { type: 'string', pattern: '^0x[0-9a-fA-F]{64}$' } } },
+        tags: ['Schemas'],
+        operationId: 'getSchema',
+        summary: 'One schema',
+        description: 'A schema in full, by its UID, whether or not it is indexable.',
+        params: { type: 'object', required: ['uid'], properties: { uid: { ...uidParam, description: "The schema's UID." } } },
         response: {
-          200: schemaBody,
-          400: errorBody,
-          404: errorBody,
-          500: errorBody,
+          200: { ...schemaBody, description: 'The schema.' },
+          400: badRequest,
+          404: errorResponse('No schema has this UID.'),
+          500: internalError,
         },
       },
     },
@@ -310,10 +369,23 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     },
   );
 
-  // Lists records across every chain (design §10.1): mappable and not revoked by default, newest first.
+  // Design §10.1.
   app.get(
     '/v1/record/list',
-    { schema: { querystring: listQuerystring, response: { 200: featureCollectionBody, 400: errorBody, 500: errorBody } } },
+    {
+      schema: {
+        tags: ['Records'],
+        operationId: 'listRecords',
+        summary: 'List records',
+        description:
+          'Records across every chain, as GeoJSON features, newest attestation first. By default a list holds the records that are ' +
+          'mappable and not revoked; `has_geometry` and `revoked` lift those defaults. Filters combine with AND.\n\n' +
+          `${extrasFilterText}\n\n` +
+          'While records remain, the response has a `next` link: follow it as given to read the next page.',
+        querystring: listQuerystring,
+        response: { 200: { ...featureCollectionBody, description: 'A page of records.' }, 400: badRequest, 500: internalError },
+      },
+    },
     async (request, reply) => {
       const query = readListQuery(request.query as ListParameters);
       if (typeof query === 'string') return sendError(reply, 400, 'bad_request', query);
@@ -326,9 +398,25 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     '/v1/record/:uid',
     {
       schema: {
-        params: { type: 'object', required: ['uid'], properties: { uid: { type: 'string', pattern: '^0x[0-9a-fA-F]{64}$' } } },
-        querystring: { type: 'object', additionalProperties: false, properties: { chain: chainParam } },
-        response: { 200: recordBody, 400: errorBody, 404: errorBody, 409: errorBody, 500: errorBody },
+        tags: ['Records'],
+        operationId: 'getRecord',
+        summary: 'One record',
+        description:
+          'A record in full, by its UID, whether or not it is mappable or revoked: with its raw data, its signed package if offchain, ' +
+          'and each issue with its message.',
+        params: { type: 'object', required: ['uid'], properties: { uid: { ...uidParam, description: "The attestation's UID." } } },
+        querystring: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { chain: { ...chainParam, description: 'The chain to read the record from; needed when its UID exists on more than one.' } },
+        },
+        response: {
+          200: { ...recordBody, description: 'The record.' },
+          400: badRequest,
+          404: errorResponse('No record has this UID.'),
+          409: errorResponse('This UID exists on more than one chain: `chains` lists them, and `chain` chooses one.'),
+          500: internalError,
+        },
       },
     },
     async (request, reply) => {
@@ -372,7 +460,15 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   // OGC API Features Part 1 Core, with GeoJSON and OpenAPI 3.0 (design §10.1, ADR 0007). Links are absolute,
   // from the request's own host, so that a GIS client can follow them as given.
   const base = (request: FastifyRequest) => `${request.protocol}://${request.host}`;
-  app.get('/', { schema: { response: { 200: landingPageBody, 500: errorBody } } }, async (request) => ({
+  app.get('/', {
+    schema: {
+      tags: ['OGC API Features'],
+      operationId: 'getLandingPage',
+      summary: 'Landing page',
+      description: 'The OGC API landing page: links to the API definition, the conformance declaration and the collections.',
+      response: { 200: { ...landingPageBody, description: 'The landing page.' }, 500: internalError },
+    },
+  }, async (request) => ({
     title: 'geo-index',
     description: 'Location attestations from EAS, as OGC API Features.',
     links: [
@@ -381,7 +477,15 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       { rel: 'data', type: 'application/json', href: `${base(request)}/collections` },
     ],
   }));
-  app.get('/conformance', { schema: { response: { 200: conformanceBody, 500: errorBody } } }, async () => ({
+  app.get('/conformance', {
+    schema: {
+      tags: ['OGC API Features'],
+      operationId: 'getConformance',
+      summary: 'Conformance declaration',
+      description: 'The OGC API Features Part 1 conformance classes the service implements: Core, GeoJSON and OpenAPI 3.0.',
+      response: { 200: { ...conformanceBody, description: 'The conformance declaration.' }, 500: internalError },
+    },
+  }, async () => ({
     conformsTo: ['core', 'geojson', 'oas30'].map((name) => `http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/${name}`),
   }));
   /**
@@ -398,7 +502,15 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       { rel: 'items', type: geoJsonType, href: `${base(request)}/collections/${id}/items` },
     ],
   });
-  app.get('/collections', { schema: { response: { 200: collectionsBody, 500: errorBody } } }, async (request) => {
+  app.get('/collections', {
+    schema: {
+      tags: ['OGC API Features'],
+      operationId: 'listCollections',
+      summary: 'Collections',
+      description: 'Collection `all`, which holds every record, and one collection for each schema the index holds a record of, by its UID.',
+      response: { 200: { ...collectionsBody, description: 'The collections.' }, 500: internalError },
+    },
+  }, async (request) => {
     // A schema is a collection while the index holds a record of it, on any chain.
     const { rows } = await pool.query('SELECT DISTINCT schema_uid FROM records ORDER BY schema_uid');
     return {
@@ -410,8 +522,17 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     '/collections/:collectionId',
     {
       schema: {
-        params: { type: 'object', required: ['collectionId'], properties: { collectionId: { type: 'string' } } },
-        response: { 200: collectionBody, 404: errorBody, 500: errorBody },
+        tags: ['OGC API Features'],
+        operationId: 'getCollection',
+        summary: 'One collection',
+        description: 'A collection, with a link to its items.',
+        params: collectionParams,
+        response: {
+          200: { ...collectionBody, description: 'The collection.' },
+          400: badRequest,
+          404: errorResponse('No collection has this id.'),
+          500: internalError,
+        },
       },
     },
     async (request, reply) => {
@@ -425,9 +546,22 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     '/collections/:collectionId/items',
     {
       schema: {
-        params: { type: 'object', required: ['collectionId'], properties: { collectionId: { type: 'string' } } },
+        tags: ['OGC API Features'],
+        operationId: 'getFeatures',
+        summary: "A collection's items",
+        description:
+          "The collection's records, as GeoJSON features: the same list query as `GET /v1/record/list`, with the same filters and " +
+          "defaults, a schema's collection keeping that schema's records.\n\n" +
+          `${extrasFilterText}\n\n` +
+          'While records remain, the response has a `next` link: follow it as given to read the next page.',
+        params: collectionParams,
         querystring: itemsQuerystring,
-        response: { 200: { content: { [geoJsonType]: { schema: itemsBody } } }, 400: errorBody, 404: errorBody, 500: errorBody },
+        response: {
+          200: { description: 'A page of items.', content: { [geoJsonType]: { schema: itemsBody } } },
+          400: badRequest,
+          404: errorResponse('No collection has this id.'),
+          500: internalError,
+        },
       },
     },
     async (request, reply) => {
@@ -445,17 +579,32 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       return reply.type(geoJsonType).send({ type: 'FeatureCollection', features, links });
     },
   );
-  // One record by its feature id, `{chainId}:{uid}` (design §10.1), whether or not it is mappable or revoked.
+  // A feature id is `{chainId}:{uid}` (design §10.1); the document calls it opaque, so that callers never build one.
   app.get(
     '/collections/:collectionId/items/:featureId',
     {
       schema: {
+        tags: ['OGC API Features'],
+        operationId: 'getFeature',
+        summary: 'One item',
+        description: 'One record of a collection, as a GeoJSON feature, whether or not it is mappable or revoked.',
         params: {
           type: 'object',
           required: ['collectionId', 'featureId'],
-          properties: { collectionId: { type: 'string' }, featureId: { type: 'string' } },
+          properties: {
+            collectionId: collectionParams.properties.collectionId,
+            featureId: {
+              type: 'string',
+              description: "Opaque: use a feature's `id`, or the `self` link of a feature, as given.",
+            },
+          },
         },
-        response: { 200: { content: { [geoJsonType]: { schema: itemBody } } }, 404: errorBody, 500: errorBody },
+        response: {
+          200: { description: 'The item.', content: { [geoJsonType]: { schema: itemBody } } },
+          400: badRequest,
+          404: errorResponse('This collection has no record with this feature id.'),
+          500: internalError,
+        },
       },
     },
     async (request, reply) => {
@@ -487,23 +636,57 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         return sendError(reply, 401, 'unauthorized', 'An admin route needs the bearer secret.');
       }
     });
-    // 409: a run of the same job is already in progress, here or on another instance.
-    const adminResponses = { 401: errorBody, 404: errorBody, 409: errorBody, 500: errorBody };
-
-    admin.post('/admin/schema/discover', { schema: { response: { 204: { type: 'null' }, ...adminResponses } } }, async (_request, reply) => {
-      if (!(await jobs.discover())) return sendError(reply, 409, 'run_in_progress', 'A discovery run is already in progress.');
-      return reply.code(204).send();
+    /** What every admin operation declares: its tag, its bearer secret and its responses, its description's first line given. */
+    const adminSchema = (operationId: string, summary: string, firstLine: string, more: string) => ({
+      tags: ['Admin'],
+      operationId,
+      summary,
+      description: `${firstLine}\n\n${more}`,
+      security: [{ adminBearer: [] }],
+      response: {
+        204: { type: 'null', description: 'The run ended.' },
+        401: errorResponse('The bearer secret is missing or wrong.'),
+        404: errorResponse('The admin routes are off: the service has no admin secret.'),
+        409: errorResponse('A run of this job is already in progress, here or on another instance.'),
+        500: internalError,
+      },
     });
+
+    admin.post(
+      '/admin/schema/discover',
+      {
+        schema: adminSchema(
+          'discoverSchemas',
+          'Run schema discovery',
+          'Starts a real discovery run on the live index and blocks until the run ends; a second call during a run answers 409.',
+          "Finds the indexable schemas on each synced chain's EAS Scan endpoint and stores them. The timer runs it too.",
+        ),
+      },
+      async (_request, reply) => {
+        if (!(await jobs.discover())) return sendError(reply, 409, 'run_in_progress', 'A discovery run is already in progress.');
+        return reply.code(204).send();
+      },
+    );
+    const syncSchema = adminSchema(
+      'syncAttestations',
+      'Run a sync',
+      'Starts a real sync run on the live index and blocks until the run ends; a second call during a run answers 409.',
+      'Fetches new attestations on the stored indexable schemas from EAS Scan and stores a record for each. ' +
+        '`chain` and `schema` each narrow the run; with neither, it covers every synced chain and stored schema. The timer runs it too.',
+    );
     admin.post(
       '/admin/sync',
       {
         schema: {
-          // Each one narrows the run; with neither, it covers every synced chain and stored schema.
+          ...syncSchema,
           querystring: {
             type: 'object',
-            properties: { chain: chainParam, schema: text },
+            properties: {
+              chain: { ...chainParam, description: 'Syncs only this chain.' },
+              schema: { ...text, description: 'Syncs only the attestations of this schema, by its UID.' },
+            },
           },
-          response: { 204: { type: 'null' }, 400: errorBody, ...adminResponses },
+          response: { ...syncSchema.response, 400: badRequest },
         },
       },
       async (request, reply) => {
@@ -514,10 +697,22 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         return reply.code(204).send();
       },
     );
-    admin.post('/admin/reprocess', { schema: { response: { 204: { type: 'null' }, ...adminResponses } } }, async (_request, reply) => {
-      if (!(await jobs.reprocess())) return sendError(reply, 409, 'run_in_progress', 'A reprocess run is already in progress.');
-      return reply.code(204).send();
-    });
+    admin.post(
+      '/admin/reprocess',
+      {
+        schema: adminSchema(
+          'reprocessRecords',
+          'Run a reprocess',
+          'Starts a real reprocess run on the live index and blocks until the run ends; a second call during a run answers 409.',
+          "Runs every stored record's raw data through the engine again, so that records take the current rules. " +
+            'A record the run cannot store keeps its stored result. The timer runs it too.',
+        ),
+      },
+      async (_request, reply) => {
+        if (!(await jobs.reprocess())) return sendError(reply, 409, 'run_in_progress', 'A reprocess run is already in progress.');
+        return reply.code(204).send();
+      },
+    );
   });
 
   const stopScheduler = startScheduler(options.schedule ?? {}, jobs, (job, error) =>
@@ -542,12 +737,33 @@ const errorBody = {
   required: ['code', 'message'],
   additionalProperties: false,
   properties: {
-    code: { type: 'string' as const },
-    message: { type: 'string' as const },
-    /** The chains to choose from, when a UID exists on more than one. */
-    chains: { type: 'array' as const, items: { type: 'integer' as const } },
+    code: { type: 'string' as const, description: 'What went wrong, as a stable code, such as `bad_request` or `not_found`.' },
+    message: { type: 'string' as const, description: 'What went wrong, for a person to read.' },
+    chains: { type: 'array' as const, items: { type: 'integer' as const }, description: 'The chains to choose from, when a UID exists on more than one.' },
   },
 };
+
+/** An error response, as the document describes it. */
+const errorResponse = (description: string) => ({ ...errorBody, description });
+const badRequest = errorResponse('A parameter is not valid, or is not one the route defines: the message says which.');
+const internalError = errorResponse('Internal error.');
+
+/** A UID in a path: `0x` and 64 hex digits, in any letter case. */
+const uidParam = { type: 'string' as const, pattern: '^0x[0-9a-fA-F]{64}$' };
+
+/** The path parameters of a collection's routes. */
+const collectionParams = {
+  type: 'object' as const,
+  required: ['collectionId'],
+  properties: {
+    collectionId: { type: 'string' as const, description: '`all`, or the UID of a schema the index holds a record of.' },
+  },
+};
+
+/** How the list operations describe the `extras.<name>` filters, which OpenAPI 3.0 cannot declare as parameters by name pattern. */
+const extrasFilterText =
+  '**Extra fields.** A parameter `extras.<name>` keeps the records whose extra field of that name has the value given, ' +
+  'such as `extras.memo=hello` for the records whose attestation has a field `memo` equal to `hello`.';
 
 const up = () => 'up' as const;
 const down = () => 'down' as const;
@@ -571,18 +787,22 @@ const schemaBody = {
   additionalProperties: false,
   properties: {
     uid: { type: 'string' as const },
-    schema_string: { type: 'string' as const },
-    /** False only for a stored schema a later rule set no longer finds indexable: its records are kept and served, and no new ones are synced (ADR 0004). */
-    indexable: { type: 'boolean' as const },
-    generation: { type: ['string', 'null'], enum: ['legacy', '0.1', '0.2', null] },
-    /** The schema's problem codes. */
-    problems: { type: 'array' as const, items: { type: 'string' as const } },
-    /** The rule set the schema was last classified under. */
-    rules_version: { type: 'string' as const },
-    /** How many records the index holds of the schema, on every chain. */
-    record_count: { type: 'integer' as const },
-    /** The chains the schema is registered on. */
-    chains: { type: 'array' as const, items: { type: 'integer' as const } },
+    schema_string: { type: 'string' as const, description: 'The schema as EAS registers it: its fields, by type and name.' },
+    // ADR 0004.
+    indexable: {
+      type: 'boolean' as const,
+      description:
+        'False only for a stored schema a later rule set no longer finds indexable: its records are kept and served, and no new ones are synced.',
+    },
+    generation: {
+      type: ['string', 'null'],
+      enum: ['legacy', '0.1', '0.2', null],
+      description: 'The era of Location Protocol field names the schema uses; null for a schema that is not indexable.',
+    },
+    problems: { type: 'array' as const, items: { type: 'string' as const }, description: "The schema's problem codes." },
+    rules_version: { type: 'string' as const, description: 'The rule set the schema was last classified under.' },
+    record_count: { type: 'integer' as const, description: 'How many records the index holds of the schema, on every chain.' },
+    chains: { type: 'array' as const, items: { type: 'integer' as const }, description: 'The chains the schema is registered on.' },
   },
 };
 /** The columns of `schemas s` that give a schema in full. */
@@ -599,7 +819,7 @@ const chainParam = { type: 'integer' as const, minimum: -Number.MAX_SAFE_INTEGER
 /** A decimal number in a query string pattern, such as a `bbox` coordinate. */
 const decimal = String.raw`-?\d+(?:\.\d+)?`;
 
-const nullable = (type: string) => ({ type: [type, 'null'] });
+const nullable = (type: string, description?: string) => ({ type: [type, 'null'], ...(description && { description }) });
 
 /** A record count for each of the given values. */
 const counts = (...values: string[]) => ({
@@ -620,51 +840,60 @@ const recordBody = {
   ],
   additionalProperties: false,
   properties: {
-    uid: { type: 'string' },
-    chain_id: { type: 'integer' },
+    uid: { type: 'string', description: "The attestation's UID." },
+    chain_id: { type: 'integer', description: 'The chain the record is keyed on, with its UID.' },
     schema_uid: { type: 'string' },
-    type: { type: 'string', enum: ['onchain', 'offchain'] },
-    source: { type: 'string', enum: ['eas_scan', 'geo_index'] },
-    attester: { type: 'string' },
+    type: { type: 'string', enum: ['onchain', 'offchain'], description: "Where the record's attestation lives." },
+    source: { type: 'string', enum: ['eas_scan', 'geo_index'], description: "Where the index got the record's attestation." },
+    attester: { type: 'string', description: 'The address that made the attestation; offchain, the address that signed it.' },
     recipient: nullable('string'),
-    time: { type: 'integer' },
+    time: { type: 'integer', description: 'When the attestation was made: its block time onchain, the time its signer wrote offchain.' },
     expiration_time: nullable('integer'),
-    revocation_time: nullable('integer'),
-    ref_uid: nullable('string'),
+    revocation_time: nullable('integer', 'When the attestation was revoked; null while the index knows of no revocation.'),
+    ref_uid: nullable('string', 'The UID of the attestation this one refers to, if any.'),
     revocable: { type: 'boolean' },
-    /** The onchain transaction, so a caller can check the record against the chain. */
-    tx_hash: nullable('string'),
-    lp_version: nullable('string'),
-    srs: nullable('string'),
-    location_type: nullable('string'),
-    /** As attested, in JSON-safe form: a string, or an array for an array-typed field. */
-    location: { type: ['array', 'string', 'null'], items: { type: 'string' } },
-    /**
-     * When the attested event happened, in Unix seconds (ADR 0011): read from the first of the fields `event_timestamp`,
-     * `eventTimestamp`, `actionDate` and `timestamp` that gives one instant, whose value stays in `extras` as attested.
-     * The issues say how it was read (a unit by size, a year or date alone, a time with no offset) or that a field was
-     * skipped. Null when no field gives one.
-     */
-    event_time: nullable('integer'),
-    /** Every other field of the attestation, event-time fields included, by the schema's own name, never flattened into the record. */
-    extras: { type: 'object', additionalProperties: true },
-    /** GeoJSON in CRS84, or null when the record has none. */
+    tx_hash: nullable('string', 'The onchain transaction, so a caller can check the record against the chain.'),
+    lp_version: nullable('string', 'The Location Protocol version the attestation claims, as attested.'),
+    srs: nullable('string', 'The spatial reference system of the location, as attested.'),
+    location_type: nullable('string', 'The form of the location, as attested.'),
+    location: {
+      type: ['array', 'string', 'null'],
+      items: { type: 'string' },
+      description: 'As attested, in JSON-safe form: a string, or an array for an array-typed field.',
+    },
+    // ADR 0011.
+    event_time: nullable(
+      'integer',
+      'When the attested event happened, in Unix seconds: read from the first of the fields `event_timestamp`, `eventTimestamp`, ' +
+        '`actionDate` and `timestamp` that gives one instant, whose value stays in `extras` as attested. The issues say how it was ' +
+        'read (a unit by size, a year or date alone, a time with no offset) or that a field was skipped. Null when no field gives one.',
+    ),
+    extras: {
+      type: 'object',
+      additionalProperties: true,
+      description: "Every other field of the attestation, event-time fields included, by the schema's own name, never flattened into the record.",
+    },
     geometry: {
+      description: 'GeoJSON in CRS84, or null when the record has none.',
       type: ['object', 'null'],
       required: ['type', 'coordinates'],
       additionalProperties: false,
       properties: { type: { type: 'string' }, coordinates: { type: 'array' } },
     },
-    /** The attestation's ABI data exactly as received (an offchain record's from its signed package), so a caller can decode it and compare. */
-    data_hex: nullable('string'),
-    /** An offchain record's signed package, exactly as received, so a caller can verify its signature; null onchain. */
-    signed_package: nullable('string'),
-    /** Whether the index has verified an offchain record's signature itself; null onchain. */
-    signature_status: { type: ['string', 'null'], enum: ['not_verified', null] },
-    location_valid: { type: 'boolean' },
-    compliant: { type: 'boolean' },
-    /** Every issue in full: the issue lookup table gives its message and the flag it affects. */
+    data_hex: nullable(
+      'string',
+      "The attestation's ABI data exactly as received (an offchain record's from its signed package), so a caller can decode it and compare.",
+    ),
+    signed_package: nullable('string', "An offchain record's signed package, exactly as received, so a caller can verify its signature; null onchain."),
+    signature_status: {
+      type: ['string', 'null'],
+      enum: ['not_verified', null],
+      description: "Whether the index has verified an offchain record's signature itself; null onchain.",
+    },
+    location_valid: { type: 'boolean', description: 'Whether the location is geospatially valid for its location type.' },
+    compliant: { type: 'boolean', description: 'Whether the record passes every check of the Location Protocol version it claims.' },
     issues: {
+      description: 'Every issue in full: the issue lookup table gives its message and the flag it affects.',
       type: 'array',
       items: {
         type: 'object',
@@ -679,13 +908,11 @@ const recordBody = {
         },
       },
     },
-    source_srid: nullable('integer'),
-    engine_version: { type: 'string' },
-    rules_version: { type: 'string' },
-    /** When the index first stored the record. */
-    ingested_at: { type: 'integer' },
-    /** When something stored about the record last changed; equal to `ingested_at` until then. */
-    updated_at: { type: 'integer' },
+    source_srid: nullable('integer', 'The SRID the record\'s `srs` resolved to (4326 for CRS84), or null when it does not resolve.'),
+    engine_version: { type: 'string', description: 'The engine that last processed the record.' },
+    rules_version: { type: 'string', description: 'The rule set the record was last judged under.' },
+    ingested_at: { type: 'integer', description: 'When the index first stored the record.' },
+    updated_at: { type: 'integer', description: 'When something stored about the record last changed; equal to `ingested_at` until then.' },
   },
 };
 
@@ -697,34 +924,52 @@ const text = { type: 'string' as const, pattern: noNul };
 
 /** The parameters of a list query (design §10.1), as the REST list route and the OGC items route both take them. */
 const listParameters = {
-  chain: chainParam,
-  testnet: { type: 'boolean' },
-  schema: text,
-  attester: text,
-  recipient: text,
-  type: { type: 'string', enum: ['onchain', 'offchain'] },
-  source: { type: 'string', enum: ['eas_scan', 'geo_index'] },
-  signature_status: { type: 'string', enum: ['verified', 'failed', 'not_verified'] },
-  location_type: text,
-  /** Matches the version exactly as attested: `0.2` is not `0.2.0`. */
-  lp_version: text,
-  compliant: { type: 'boolean' },
-  /** No default. Lifts the `has_geometry` default when `has_geometry` is not given. */
-  location_valid: { type: 'boolean' },
-  /** An issue code: keeps the records carrying it. Lifts the `has_geometry` default when `has_geometry` is not given. */
-  issue: text,
-  /** `true` by default: `false` keeps the records with no geometry, and `any` lifts the default. */
-  has_geometry: { type: 'string', enum: ['true', 'false', 'any'] },
-  /** `false` by default: `true` keeps the revoked records, and `any` lifts the default. */
-  revoked: { type: 'string', enum: ['true', 'false', 'any'] },
-  /** Matches only records with a geometry. */
-  geometry_type: { type: 'string', enum: geometryKinds },
-  /** `west,south,east,north` in degrees: keeps the records whose geometry intersects the box. */
-  bbox: { type: 'string', pattern: `^${decimal},${decimal},${decimal},${decimal}$` },
-  /** Attestation time: an RFC 3339 instant, or a range `start/end` with both ends included, either end `..` or empty to leave it open, but not both. */
-  datetime: { type: 'string' },
-  /** Event time, as `datetime`. */
-  event_time: { type: 'string' },
+  chain: { ...chainParam, description: 'Keeps the records on this chain.' },
+  testnet: { type: 'boolean', description: 'Keeps the records on testnets (true), or on mainnets (false).' },
+  schema: { ...text, description: 'Keeps the records of this schema, by its UID, in any letter case.' },
+  attester: { ...text, description: 'Keeps the records this address attested, in any letter case.' },
+  recipient: { ...text, description: 'Keeps the records with this recipient address, in any letter case.' },
+  type: { type: 'string', enum: ['onchain', 'offchain'], description: "Keeps the records whose attestation lives there." },
+  source: { type: 'string', enum: ['eas_scan', 'geo_index'], description: "Keeps the records the index got from there." },
+  signature_status: {
+    type: 'string',
+    enum: ['verified', 'failed', 'not_verified'],
+    description: 'Keeps the offchain records whose signature the index found so.',
+  },
+  location_type: { ...text, description: 'Keeps the records with this location type, exactly as attested.' },
+  lp_version: { ...text, description: 'Keeps the records claiming this version, exactly as attested: `0.2` is not `0.2.0`.' },
+  compliant: { type: 'boolean', description: 'Keeps the compliant records (true), or those that are not (false).' },
+  location_valid: {
+    type: 'boolean',
+    description:
+      'Keeps the location-valid records (true), or those that are not (false). No default. Lifts the `has_geometry` default when `has_geometry` is not given.',
+  },
+  issue: {
+    ...text,
+    description: 'An issue code: keeps the records carrying it. Lifts the `has_geometry` default when `has_geometry` is not given.',
+  },
+  has_geometry: {
+    type: 'string',
+    enum: ['true', 'false', 'any'],
+    description: '`true` by default: `false` keeps the records with no geometry, and `any` lifts the default.',
+  },
+  revoked: {
+    type: 'string',
+    enum: ['true', 'false', 'any'],
+    description: '`false` by default: `true` keeps the revoked records, and `any` lifts the default. `updated_since` lifts it too.',
+  },
+  geometry_type: { type: 'string', enum: geometryKinds, description: 'Keeps the records whose geometry is of this kind.' },
+  bbox: {
+    type: 'string',
+    pattern: `^${decimal},${decimal},${decimal},${decimal}$`,
+    description: '`west,south,east,north` in degrees: keeps the records whose geometry intersects the box.',
+  },
+  datetime: {
+    type: 'string',
+    description:
+      'Attestation time: an RFC 3339 instant, or a range `start/end` with both ends included, either end `..` or empty to leave it open, but not both.',
+  },
+  event_time: { type: 'string', description: 'Event time, written as `datetime`: keeps the records whose `event_time` is within it.' },
   updated_since: {
     type: 'integer',
     // The seconds of the years 0000 to 9999, as RFC 3339 writes them, all within Postgres's timestamps.
@@ -737,9 +982,14 @@ const listParameters = {
       'stored late can fall behind its position. It pulls with `has_geometry=any` to hear of a record that lost its geometry or ' +
       'stopped being location-valid, which the default leaves out.',
   },
-  limit: { type: 'integer', minimum: 1, maximum: 1000, default: 100 },
-  /** Opaque: the `next` link of the page before carries it. */
-  cursor: { type: 'string' },
+  limit: {
+    type: 'integer',
+    minimum: 1,
+    maximum: 1000,
+    default: 100,
+    description: 'Records per page. At most 1000: a greater limit is refused, where the OGC items route takes it as 1000.',
+  },
+  cursor: { type: 'string', description: 'Opaque: the `next` link of the page before carries it.' },
 };
 
 const listQuerystring = {
@@ -759,9 +1009,19 @@ const itemsQuerystring = {
   ...listQuerystring,
   properties: {
     ...listQuerystring.properties,
-    /** As on the REST list, or `west,south,min height,east,north,max height`, whose heights are ignored. */
-    bbox: { type: 'string', pattern: `^${decimal},${decimal},${decimal},${decimal}(?:,${decimal},${decimal})?$` },
-    limit: { type: 'integer', minimum: 1, default: 100, description: 'At most 1000: a greater limit is taken as 1000.' },
+    bbox: {
+      type: 'string',
+      pattern: `^${decimal},${decimal},${decimal},${decimal}(?:,${decimal},${decimal})?$`,
+      description:
+        '`west,south,east,north` in degrees, or `west,south,min height,east,north,max height`, whose heights are ignored: ' +
+        'keeps the records whose geometry intersects the box.',
+    },
+    limit: {
+      type: 'integer',
+      minimum: 1,
+      default: 100,
+      description: 'Items per page. At most 1000: a greater limit is taken as 1000, as Part 1 Core asks, where the REST list refuses it.',
+    },
   },
 };
 
@@ -796,7 +1056,7 @@ const featureBody = {
   additionalProperties: false,
   properties: {
     type: { type: 'string', enum: ['Feature'] },
-    id: { type: 'string' },
+    id: { type: 'string', description: "Opaque: use it as given, as an item's feature id." },
     geometry: recordBody.properties.geometry,
     properties: {
       type: 'object',
@@ -813,9 +1073,12 @@ const featureBody = {
             ([name]) => !['geometry', 'data_hex', 'signed_package', 'source_srid', 'engine_version', 'rules_version'].includes(name),
           ),
         ),
-        testnet: { type: 'boolean' },
-        /** Each issue's code only; `GET /v1/issue/list` gives its meaning, and the record route gives it in full. */
-        issues: { type: 'array', items: { type: 'string' } },
+        testnet: { type: 'boolean', description: 'Whether the chain is a testnet.' },
+        issues: {
+          type: 'array',
+          items: { type: 'string' },
+          description: "Each issue's code only; `GET /v1/issue/list` gives its meaning, and the record route gives it in full.",
+        },
       },
     },
   },

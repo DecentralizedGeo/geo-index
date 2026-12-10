@@ -54,6 +54,8 @@ export interface Service {
   ): Promise<Response>;
   /** The service's OpenAPI document, its public API documentation. */
   document: OpenApiDocument;
+  /** Every route the service registers, as its method and OpenAPI path template, HEAD routes left out. */
+  routes(): { method: string; template: string }[];
   /** Stops the service and starts it again on the same database. */
   restart(options?: ServiceOptions): Promise<void>;
   /** Drops the service's database while the service runs, so it can no longer reach it. */
@@ -93,6 +95,7 @@ export async function startService(options: ServiceOptions = {}): Promise<Servic
 
   return {
     document,
+    routes: () => registeredRoutes(app.printRoutes({ commonPrefix: false })),
     async request(method, template, { params = {}, headers = {}, url } = {}) {
       const response = await app.inject({
         method,
@@ -135,6 +138,25 @@ export async function startService(options: ServiceOptions = {}): Promise<Servic
       await runOnMaintenanceDatabase(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
     },
   };
+}
+
+/**
+ * The routes in Fastify's printed route tree, one node a line: each node's indent says its depth, and its path is
+ * its parent's followed by its own segment.
+ */
+function registeredRoutes(tree: string): { method: string; template: string }[] {
+  const paths: string[] = [];
+  const routes: { method: string; template: string }[] = [];
+  for (const line of tree.split('\n')) {
+    const node = /^((?:│   |    )*)[├└]── (.+?)(?: \(([A-Z, ]+)\))?$/.exec(line);
+    if (node === null) continue;
+    const depth = node[1].length / 4;
+    paths[depth] = (depth === 0 ? '' : paths[depth - 1]) + node[2];
+    for (const method of node[3]?.split(', ') ?? []) {
+      if (method !== 'HEAD') routes.push({ method, template: paths[depth].replace(/:(\w+)/g, '{$1}') });
+    }
+  }
+  return routes;
 }
 
 export async function runOnMaintenanceDatabase(sql: string): Promise<pg.QueryResult> {
