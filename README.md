@@ -39,7 +39,7 @@ The OpenAPI document is at `/openapi.json` and `GET /health` reports whether the
 |---|---|
 | `HOST`, `PORT` | Listen address (default `0.0.0.0:3000`) |
 | `ADMIN_TOKEN` | Bearer token for the admin routes; unset turns them off |
-| `TRUST_PROXY` | `true` behind a reverse proxy, to build links from `X-Forwarded-*` headers |
+| `TRUST_PROXY` | The proxies to trust, as a proxy-addr trust list (`uniquelocal` behind a proxy on a private network): client addresses and links then come from their `X-Forwarded-*` headers |
 | `SERVICE_PORT` | Host port for the Docker stack (default 3000) |
 | `DB_PORT`, `COMPOSE_PROJECT_NAME` | Set per worktree to run test suites in parallel |
 

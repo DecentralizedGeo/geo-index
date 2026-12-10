@@ -53,7 +53,8 @@ test('a second discovery run changes no stored schema', async () => {
   const after = await service.request('GET', '/v1/schema/{uid}', { params: { uid } });
 
   expect(discovered.status).toBe(204);
-  expect(after).toEqual(before);
+  expect(after.status).toBe(200);
+  expect(after.body).toEqual(before.body);
 });
 
 test('discovery stores an indexable legacy schema with its generation', async () => {

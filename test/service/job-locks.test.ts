@@ -250,7 +250,7 @@ describe('a run whose lock session the database ends', () => {
 
     const { first } = await duringHeldRun(easScan, sync, async () => {
       expect(await service.terminateLockSessions()).toBe(1);
-      return { status: 0, body: undefined };
+      return { status: 0, body: undefined, headers: {} };
     });
 
     expect(first.status).toBe(500);

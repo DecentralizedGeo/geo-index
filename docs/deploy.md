@@ -60,6 +60,10 @@ expects `{"status":"ok","database":"up","engine":"up"}`. Then check that links c
 curl -s https://indexer.decentralizedgeo.org/collections | grep -o '"href":"[^"]*"' | head -3
 ```
 
+The rate limit (300 requests a minute per client) counts by the client's address, which `TRUST_PROXY` reads from `X-Forwarded-For`. Check that it is the real one: request any page, then find that request in the service's log in Coolify (the **Logs** tab). Its `remoteAddress` must be your own public IP (`curl -s https://ifconfig.me`), not a `10.x` or `172.x` address. A private address means the proxy is not trusted, and every client shares one budget.
+
+Once, on the server, also check that Coolify's proxy configuration sets no `forwardedHeaders` options (no `insecure`, no `trustedIPs`) on its entry points. Either would let a client's own `X-Forwarded-For` through, so that it could choose its address.
+
 At start the service runs discovery, then sync and reprocess, so a fresh database fills with onchain records within a minute or so. After that, sync runs every 10 minutes, and discovery and reprocess daily.
 
 ## The database

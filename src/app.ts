@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
+import rateLimit from '@fastify/rate-limit';
 import swagger from '@fastify/swagger';
 import Fastify, { type FastifyError, type FastifyInstance, type FastifyReply, type FastifyRequest, type FastifyServerOptions } from 'fastify';
 import { type ChainConfig, checkChainConfig, loadChains } from './chains.ts';
@@ -20,8 +21,12 @@ export interface AppOptions {
   chains: ChainConfig[];
   /** The jobs to run on timers, and how often; none by default. */
   schedule?: Schedule;
-  /** Whether to trust a proxy's X-Forwarded-* headers, as the scheme and host of the links the service writes; off by default. */
-  trustProxy?: boolean;
+  /**
+   * The proxies whose X-Forwarded-* headers to trust, as a proxy-addr trust list such as `uniquelocal`: a request from
+   * one of them takes its client address, which the rate limit counts by, and the scheme and host of the links the
+   * service writes from those headers. None by default.
+   */
+  trustProxy?: string;
   /** Fastify's logger: true to log to stdout, or its options; no log by default. */
   logger?: FastifyServerOptions['logger'];
 }
@@ -52,6 +57,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     frameworkErrors: (error, _request, reply: FastifyReply) => sendError(reply, 400, 'bad_request', error.message),
   });
   app.setErrorHandler((error: FastifyError, request, reply) => {
+    // The rate limit has already set Retry-After and the X-RateLimit-* headers.
+    if (error.statusCode === 429) return sendError(reply, 429, 'rate_limited', 'Too many requests: retry after the seconds in Retry-After.');
     if (error.statusCode !== undefined && error.statusCode < 500) {
       // A query parameter a route does not define fails its querystring's `propertyNames`.
       const unknown = error.validation?.find((failure) => failure.keyword === 'propertyNames');
@@ -61,7 +68,15 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     request.log.error(error);
     return sendError(reply, 500, 'internal_error', 'Internal error.');
   });
-  app.setNotFoundHandler((_request, reply) => sendError(reply, 404, 'not_found', 'Not found.'));
+  // One budget per client address, an IPv6 client's by its /64, kept in memory; a route's own `config.rateLimit`
+  // replaces it. Every route counts, the not-found handler included.
+  await app.register(rateLimit, { global: true, max: requestsPerMinute, timeWindow: '1 minute' });
+  app.setNotFoundHandler({ preHandler: app.rateLimit() }, (_request, reply) => sendError(reply, 404, 'not_found', 'Not found.'));
+  // Before the document reads them: every route documents the 429 the rate limit can send.
+  app.addHook('onRoute', (route) => {
+    const response = route.schema?.response as Record<string, unknown> | undefined;
+    if (route.schema && response) route.schema.response = { ...response, 429: rateLimited };
+  });
   await app.register(swagger, {
     openapi: {
       // 3.0, as OGC API Features' OpenAPI 3.0 conformance class asks.
@@ -747,6 +762,12 @@ const errorBody = {
 const errorResponse = (description: string) => ({ ...errorBody, description });
 const badRequest = errorResponse('A parameter is not valid, or is not one the route defines: the message says which.');
 const internalError = errorResponse('Internal error.');
+const rateLimited = errorResponse(
+  'Too many requests from this client in the last minute. `Retry-After` gives the seconds to wait; every response carries `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset`.',
+);
+
+/** Each client's budget: requests per minute, shared by every route that sets no limit of its own. */
+const requestsPerMinute = 300;
 
 /** A UID in a path: `0x` and 64 hex digits, in any letter case. */
 const uidParam = { type: 'string' as const, pattern: '^0x[0-9a-fA-F]{64}$' };

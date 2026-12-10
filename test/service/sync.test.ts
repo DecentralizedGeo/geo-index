@@ -103,7 +103,9 @@ test('a second sync changes no stored record', async () => {
 
   expect((await service.request('POST', '/admin/sync', { headers: bearer })).status).toBe(204);
 
-  expect(await service.request('GET', '/v1/record/{uid}', { params: { uid: firstOnPage1 } })).toEqual(before);
+  const after = await service.request('GET', '/v1/record/{uid}', { params: { uid: firstOnPage1 } });
+  expect(after.status).toBe(200);
+  expect(after.body).toEqual(before.body);
 });
 
 test('a UID written in uppercase hex finds the same record', async () => {
