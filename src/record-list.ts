@@ -85,14 +85,17 @@ function parseInstant(value: string): number {
 /**
  * The interval a time filter stands for, as OGC API Features writes it: an
  * RFC 3339 instant, or a range `start/end` that holds both ends, either end
- * `..` to leave it open. Undefined for a value that is neither.
+ * `..` or empty to leave it open (/req/core/fc-time-response F). Undefined for
+ * a value that is neither, or a range open at both ends.
  */
 function parseInterval(value: string): Interval | undefined {
   const parts = value.split('/');
   if (parts.length > 2) return undefined;
   const [startText, endText = startText] = parts;
-  const start = startText === '..' ? -Infinity : parseInstant(startText);
-  const end = endText === '..' ? Infinity : parseInstant(endText);
+  const open = (text: string) => parts.length === 2 && (text === '..' || text === '');
+  if (open(startText) && open(endText)) return undefined;
+  const start = open(startText) ? -Infinity : parseInstant(startText);
+  const end = open(endText) ? Infinity : parseInstant(endText);
   return Number.isNaN(start) || Number.isNaN(end) ? undefined : { start, end };
 }
 

@@ -168,6 +168,26 @@ test('datetime as a range open at one end, written `..`, keeps every record atte
   expect(ids(await list('datetime=../2025-10-18T05:06:12Z'))).toEqual([line]);
 });
 
+test('a range open at one end may leave that end empty, as Part 1 Core allows, and keeps what the `..` form keeps', async () => {
+  for (const name of ['datetime', 'event_time']) {
+    expect(ids(await list(`${name}=2026-10-15T12:31:16Z/`)), name).toEqual(ids(await list(`${name}=2026-10-15T12:31:16Z/..`)));
+    expect(ids(await list(`${name}=/2026-10-16T04:30:30Z`)), name).toEqual(ids(await list(`${name}=../2026-10-16T04:30:30Z`)));
+    expect((await list(`${name}=/2026-10-16T04:30:30Z`)).features.length, name).toBeGreaterThan(0);
+  }
+});
+
+test('a time filter open at both ends, or empty, is refused', async () => {
+  for (const name of ['datetime', 'event_time']) {
+    await refused(`${name}=`);
+    await refused(`${name}=/`);
+    await refused(`${name}=../..`);
+    await refused(`${name}=../`);
+    await refused(`${name}=/..`);
+    await refused(`${name}=2024-05-01`);
+    await refused(`${name}=2024-05-01/`);
+  }
+});
+
 test('a datetime that is not an RFC 3339 instant or range is refused', async () => {
   await refused('datetime=yesterday');
   await refused('datetime=2026-01-30');
