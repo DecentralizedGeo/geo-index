@@ -74,6 +74,23 @@ expects `1`.
 
 At start the service runs discovery, then sync and reprocess, so a fresh database fills with onchain records within a minute or so. After that, sync runs every 10 minutes, and discovery and reprocess daily.
 
+## The API reference
+
+The interactive API reference is hosted on Scalar's Free plan at `https://decentralizedgeo.apidocumentation.com/geo-index`, and the landing page links it as `service-doc`. Nothing publishes it automatically, so it shows the document as it was last uploaded. Re-publish after any deploy that changes the OpenAPI document: a route, parameter, response or description added or changed.
+
+1. Once the deploy is checked, export the live service's document:
+
+   ```bash
+   mise run openapi:export
+   ```
+
+   It writes `dist/openapi.json`: the service's own `/openapi.json`, with `servers` set to `https://indexer.decentralizedgeo.org` so that try-it-out calls the live service. The service's own `/openapi.json` names no server. To export from another running service, pass its URL: `mise run openapi:export -- http://127.0.0.1:3000`.
+2. In the Scalar dashboard, upload `dist/openapi.json` as a new version of the `geo-index` API in the team's Registry (`@default-team-8w9fj/apis/geo-index`). The Docs project shows that Registry API as its `geo-index` tab. Check that the hosted page shows the new version; if the tab is pinned to a Registry version, move it to the new one.
+
+Use only what the Free plan includes: the OpenAPI reference, themes, the landing page and the free subdomain. Do not turn on Pro features (Markdown/MDX guide pages, a custom domain, Git Sync or CI publishing, custom HTML/CSS/JS, version deploys). Consumer prose belongs in the document's own descriptions, which the Free plan renders. In the project settings, turn off the AI agent and telemetry where the plan allows it.
+
+The hosted page is a third party's: anything typed into it, such as an admin bearer token for try-it-out, is entered on Scalar's site. Never enter the production `ADMIN_TOKEN` there.
+
 ## The database
 
 Migrations run at start, so a deploy that adds one applies it before the service listens. Nothing is backed up: every onchain record and schema is fetched again from EAS Scan, so a lost or reset database refills itself. Offchain attestations would not come back, which matters once offchain intake (v2) holds data.

@@ -56,8 +56,14 @@ function linkOf(links: Link[], rel: string): Link {
   return found[0];
 }
 
-test('the landing page links to the API definition, the conformance declaration and the collections', async () => {
-  const { links } = await get<{ links: Link[] }>('/');
+test('the landing page links to itself, the API definition and its reference, the conformance declaration and the collections', async () => {
+  const landingPage = await get<{ links: Link[] }>('/');
+  const { links } = landingPage;
+
+  expect(linkOf(links, 'self').type).toBe('application/json');
+  expect(await get('/', linkOf(links, 'self').href)).toEqual(landingPage);
+  // The hosted API reference (docs/deploy.md), until the service serves its own.
+  expect(linkOf(links, 'service-doc')).toEqual({ rel: 'service-doc', type: 'text/html', href: 'https://decentralizedgeo.apidocumentation.com/geo-index' });
 
   expect(linkOf(links, 'service-desc').type).toBe('application/vnd.oai.openapi+json;version=3.0');
   expect(await get<{ openapi: string }>('/openapi.json', linkOf(links, 'service-desc').href)).toMatchObject({ openapi: expect.stringMatching(/^3\.0\./) });
