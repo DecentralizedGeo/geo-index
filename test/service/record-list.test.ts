@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { type FakeEasScan, recorded, startFakeEasScan } from '../support/fake-eas-scan.ts';
-import { type Service, startService } from '../support/service.ts';
+import { type Service, type ServiceOptions, startService } from '../support/service.ts';
 
 const baseSepolia = 84532;
 const sepolia = 11155111;
@@ -19,11 +19,12 @@ interface Feature {
 interface FeatureCollection {
   type: 'FeatureCollection';
   features: Feature[];
-  links: { rel: string; href: string }[];
+  links: { rel: string; type: string; href: string }[];
 }
 
 let easScan: FakeEasScan;
 let service: Service;
+const options = (): ServiceOptions => ({ adminToken: 'the-admin-secret', easScanUrl: (chain) => easScan.urlFor(chain.chain_id) });
 beforeAll(async () => {
   easScan = await startFakeEasScan(
     { [baseSepolia]: recorded('base-sepolia-schema-page.json'), [sepolia]: recorded('sepolia-schema-page.json') },
@@ -42,7 +43,7 @@ beforeAll(async () => {
       [sepolia]: ['base-sepolia-legacy-page-1', 'sepolia-0x5894dbce-page-1'],
     },
   );
-  service = await startService({ adminToken: 'the-admin-secret', easScanUrl: (chain) => easScan.urlFor(chain.chain_id) });
+  service = await startService(options());
   expect((await service.request('POST', '/admin/schema/discover', { headers: bearer })).status).toBe(204);
   expect((await service.request('POST', '/admin/sync', { headers: bearer })).status).toBe(204);
 });
@@ -84,7 +85,7 @@ test('limit caps the page at the newest records, and a page holds 100 when it is
   expect((await list('limit=3')).features).toEqual(all.features.slice(0, 3));
   expect((await list()).features).toEqual(all.features.slice(0, 100));
   // A page that ends with the last record has no next link.
-  expect((await list('limit=113')).links).toEqual([]);
+  expect((await list('limit=113')).links.map((link) => link.rel)).toEqual(['self']);
 });
 
 test('next links walk a result larger than limit without skipping or repeating a record, across equal times', async () => {
@@ -105,6 +106,41 @@ test('next links walk a result larger than limit without skipping or repeating a
   expect(pages.map((features) => features.length)).toEqual([...Array(16).fill(7), 1]);
   // A page ends between two records of the same time, and of the same UID on two chains.
   expect(pages.some((features, index) => features.at(-1)?.properties.time === pages[index + 1]?.[0].properties.time)).toBe(true);
+});
+
+test('a page links to itself and to the next page by absolute URLs with their media type, as the OGC items route does', async () => {
+  const sent = '/v1/record/list?chain=84532&limit=7';
+  const page = (await service.request('GET', '/v1/record/list', { url: sent })).body as FeatureCollection;
+
+  const self = page.links.find((link) => link.rel === 'self');
+  expect(self?.type).toBe('application/json');
+  expect(self?.href).toMatch(/^http:\/\/[^/]+\/v1\/record\/list\?/);
+  expect(new URL(self?.href ?? '').pathname + new URL(self?.href ?? '').search).toBe(sent);
+
+  const next = page.links.find((link) => link.rel === 'next');
+  expect(next?.type).toBe('application/json');
+  expect(next?.href).toMatch(/^http:\/\/[^/]+\/v1\/record\/list\?/);
+  // Followed as given, it is the next page.
+  const following = (await service.request('GET', '/v1/record/list', { url: next?.href })).body as FeatureCollection;
+  const all = await list('chain=84532&limit=14');
+  expect([...page.features, ...following.features]).toEqual(all.features);
+});
+
+test('behind a TLS proxy the service is told to trust, the list\'s links take the scheme the proxy forwards', async () => {
+  await service.restart({ ...options(), trustProxy: 'uniquelocal' });
+  try {
+    const response = await service.request('GET', '/v1/record/list', {
+      url: '/v1/record/list?limit=3',
+      headers: { 'x-forwarded-proto': 'https' },
+      remoteAddress: '10.0.1.5',
+    });
+
+    const links = (response.body as FeatureCollection).links;
+    expect(links.map((link) => link.rel)).toEqual(['self', 'next']);
+    expect(links.every((link) => link.href.startsWith('https://'))).toBe(true);
+  } finally {
+    await service.restart(options());
+  }
 });
 
 test('a cursor that no next link gave is refused with the error body', async () => {
@@ -306,7 +342,7 @@ test('consumer: the MCP\'s latest N by attester', async () => {
     `${baseSepolia}:0x83420c46a6b3590dda39c2a69353339d605aa6f26602517bf3a56995f0353243`,
     `${baseSepolia}:0x05e5b9f914ee4adb636919d612d09f6ddc00c93b0c534400f5788d8e2b1a622f`,
   ]);
-  expect(collection.links.map((link) => link.rel)).toEqual(['next']);
+  expect(collection.links.map((link) => link.rel)).toEqual(['self', 'next']);
 });
 
 test('consumer: the MCP\'s latest N by chain', async () => {
