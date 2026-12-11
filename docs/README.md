@@ -4,8 +4,8 @@ Each doc has one audience. Start from the row that fits you.
 
 | You are | Read |
 |---|---|
-| **Using the API** | The [API reference](https://decentralizedgeo.apidocumentation.com/geo-index), or `/openapi.json` on the service. Consumer docs live in the OpenAPI document, not here. |
-| **Running the service** | [deploy.md](deploy.md): releasing, first-time setup, checking a deploy, publishing the API reference, the database, and operating it (admin jobs, job status, adding a chain, failure modes). |
+| **Using the API** | The [API reference](https://indexer.decentralizedgeo.org/docs/), or `/openapi.json` on the service. Consumer docs live in the OpenAPI document, not here. |
+| **Running the service** | [deploy.md](deploy.md): releasing, first-time setup, checking a deploy, the API reference, the database, and operating it (admin jobs, job status, adding a chain, failure modes). |
 | **Changing the code** | The [README](../README.md) development section, [CODING_STANDARDS.md](../CODING_STANDARDS.md), the [glossary](../GLOSSARY.md), the [ADRs](adr/README.md) for why things are as they are, and the [data model](diagrams/data-model.md) for tables, record states and which routes read and write which columns. |
 | **A coding agent** | [AGENTS.md](../AGENTS.md), then [agents/](agents/): the issue tracker, triage labels, domain docs and cross-model review. |
 

@@ -23,7 +23,8 @@ Before writing or reviewing code, read `CODING_STANDARDS.md`: scope (YAGNI), con
 | `config/chains.json` | The chains, read at start |
 | `test/engine/`, `test/service/` | Vitest suites against the compiled engine and the running service |
 | `test/fixtures/` | Recorded EAS Scan answers and real-data inputs; each folder's README says where they came from |
-| `scripts/` | The container smoke test and the OpenAPI export |
+| `scripts/` | The container smoke test and the API reference build |
+| `api-reference.Dockerfile` | The API reference image: the page and the Scalar bundle, served by nginx at `/docs` |
 
 ## Docs map
 

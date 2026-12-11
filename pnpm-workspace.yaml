@@ -1,2 +1,4 @@
 allowBuilds:
   esbuild: true
+  # Its install script only switches it between Vue 2 and 3; the Vue 3 build it ships is the one in use.
+  vue-demi: false

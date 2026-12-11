@@ -62,8 +62,8 @@ test('the landing page links to itself, the API definition and its reference, th
 
   expect(linkOf(links, 'self').type).toBe('application/json');
   expect(await get('/', linkOf(links, 'self').href)).toEqual(landingPage);
-  // The hosted API reference (docs/deploy.md), until the service serves its own.
-  expect(linkOf(links, 'service-doc')).toEqual({ rel: 'service-doc', type: 'text/html', href: 'https://decentralizedgeo.apidocumentation.com/geo-index' });
+  // The API reference, which a static container in the same stack serves at /docs (docs/deploy.md).
+  expect(linkOf(links, 'service-doc')).toEqual({ rel: 'service-doc', type: 'text/html', href: 'https://indexer.decentralizedgeo.org/docs/' });
 
   expect(linkOf(links, 'service-desc').type).toBe('application/vnd.oai.openapi+json;version=3.0');
   expect(await get<{ openapi: string }>('/openapi.json', linkOf(links, 'service-desc').href)).toMatchObject({ openapi: expect.stringMatching(/^3\.0\./) });
