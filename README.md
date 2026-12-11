@@ -1,6 +1,6 @@
 # geo-index
 
-geo-index serves location attestations from every supported EAS chain, mainnet and testnet, at `https://indexer.decentralizedgeo.org`: as a REST API and as OGC API Features, searchable by area, time, attester and chain, and loadable into GIS tools such as QGIS. Each record keeps its original attestation data and carries two flags, whether its location is valid and whether it complies with the [Location Protocol](https://spec.decentralizedgeo.org/introduction/overview/), which judge form, never whether a claim is true. **Start with the [API reference](https://decentralizedgeo.apidocumentation.com/geo-index)**: its guide covers the base URL, reading a record, query recipes, paging, time formats, data lag and QGIS.
+geo-index serves location attestations from every supported EAS chain, mainnet and testnet, at `https://indexer.decentralizedgeo.org`: as a REST API and as OGC API Features, searchable by area, time, attester and chain, and loadable into GIS tools such as QGIS. Each record keeps its original attestation data and carries two flags, whether its location is valid and whether it complies with the [Location Protocol](https://spec.decentralizedgeo.org/introduction/overview/), which judge form, never whether a claim is true. **Start with the [API reference](https://indexer.decentralizedgeo.org/docs/)**: its guide covers the base URL, reading a record, query recipes, paging, time formats, data lag and QGIS.
 
 ## Development
 

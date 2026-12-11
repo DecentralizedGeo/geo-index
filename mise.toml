@@ -35,8 +35,3 @@ run = [
 [tasks.start]
 description = "Start the service"
 run = "node src/main.ts"
-
-[tasks."openapi:export"]
-description = "Write the live service's OpenAPI document, with its server, to dist/openapi.json for the hosted API reference"
-# A service URL after `--` reads that service in place of the live one.
-run = ["mkdir -p dist", "node scripts/export-openapi.ts dist/openapi.json"]

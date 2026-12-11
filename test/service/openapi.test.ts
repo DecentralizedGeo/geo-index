@@ -111,6 +111,10 @@ test('feature ids are described as opaque, with no pattern to build them from', 
   expect(JSON.stringify(document)).not.toMatch(/\{chainId\}:\{uid\}/);
 });
 
+test('the document lists no /docs path, which the api-reference container serves in front of the service', () => {
+  expect(Object.keys(document.paths).filter((template) => template.startsWith('/docs'))).toEqual([]);
+});
+
 test('the document is versioned as the package is, and names no server', async () => {
   const { version } = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string };
   expect(document.info.version).toBe(version);

@@ -1,6 +1,6 @@
 # Deploying to Coolify
 
-The live service is `https://indexer.decentralizedgeo.org`. Coolify builds it from the `production` branch and runs [`compose.prod.yaml`](../compose.prod.yaml): the service image from the [Dockerfile](../Dockerfile) and PostGIS on a named volume, in one stack.
+The live service is `https://indexer.decentralizedgeo.org`. Coolify builds it from the `production` branch and runs [`compose.prod.yaml`](../compose.prod.yaml): the service image from the [Dockerfile](../Dockerfile), the API reference image from [`api-reference.Dockerfile`](../api-reference.Dockerfile) and PostGIS on a named volume, in one stack.
 
 ## Branches
 
@@ -35,7 +35,7 @@ The repository is public, so Coolify clones it over HTTPS with no key or GitHub 
 
 1. **Point DNS at the server.** Add an `A` record for `indexer` pointing at the VPS's public IPv4 address, and wait until `dig +short indexer.decentralizedgeo.org` returns it. Let's Encrypt needs it to issue the certificate.
 2. **Create the resource.** In the project and environment of your choice: **+ New → Public Repository**. The form reads only the default branch, so enter the repository as `https://github.com/DecentralizedGeo/geo-index/tree/production` and press **Check Repository**: Branch then shows `production`. Keep build pack **Docker Compose**, base directory `/`, and pick `compose.prod.yaml` as the compose file. The scan selects `compose.yaml` by default, which is the development stack.
-3. **Set the domain.** Under **Manage Domains → Add domain**: service `geo-index`, protocol `https`, domain `indexer.decentralizedgeo.org`, port `3000` (type it; the greyed `3000` is only a placeholder). Leave Path empty, since the service serves its routes from the root.
+3. **Set the domains.** Under **Manage Domains → Add domain**: service `geo-index`, protocol `https`, domain `indexer.decentralizedgeo.org`, port `3000` (type it; the greyed `3000` is only a placeholder). Leave Path empty, since the service serves its routes from the root. Then add a second: service `api-reference`, protocol `https`, domain `indexer.decentralizedgeo.org`, Path `/docs`, port `80`, which Coolify saves as `https://indexer.decentralizedgeo.org/docs`. Its proxy then sends `/docs` and everything under it to the API reference with the `/docs` prefix stripped, and every other path to the service. Leave prefix stripping on, as it is by default: the API reference serves its two files from its root.
 4. **Leave Coolify's own health check off.** The image's `HEALTHCHECK` probes `GET /health` from inside the container.
 5. **Set the secrets** under Environment Variables, in the Production rows. Both are required, and the deploy fails while either is unset. On each, turn **Buildtime** off and leave **Runtime** on: the image build doesn't need them.
    - `POSTGRES_PASSWORD`: letters and digits only, since it is placed in a connection URL. `openssl rand -hex 32` makes one.
@@ -76,20 +76,19 @@ At start the service runs discovery, then sync and reprocess, so a fresh databas
 
 ## The API reference
 
-The interactive API reference is hosted on Scalar's Free plan at `https://decentralizedgeo.apidocumentation.com/geo-index`, and the landing page links it as `service-doc`. Nothing publishes it automatically, so it shows the document as it was last uploaded. Re-publish after any deploy that changes the OpenAPI document: a route, parameter, response or description added or changed.
+The interactive API reference is at `https://indexer.decentralizedgeo.org/docs/`, and the landing page links it as `service-doc`. It deploys with the stack: the `api-reference` image holds a page and the Scalar bundle, built by [`scripts/build-api-reference.ts`](../scripts/build-api-reference.ts), and nginx serves them. The page loads the service's own `/openapi.json` in the browser, so it shows the document of the running service, with nothing to publish after a deploy. Try-it-out calls the same host, since the document names no server.
 
-1. Once the deploy is checked, export the live service's document:
+The page sends no request to any host but `indexer.decentralizedgeo.org`: Scalar's telemetry, AI agent, developer tools and font CDN are all off. A bearer token typed for try-it-out is not kept in the browser's storage, but it is still sent to the live service, so an admin call made there is a real one.
 
-   ```bash
-   mise run openapi:export
-   ```
+After a deploy, check that both forms of the path answer, and that the bundle comes back as JavaScript:
 
-   It writes `dist/openapi.json`: the service's own `/openapi.json`, with `servers` set to `https://indexer.decentralizedgeo.org` so that try-it-out calls the live service. The service's own `/openapi.json` names no server. To export from another running service, pass its URL: `mise run openapi:export -- http://127.0.0.1:3000`.
-2. In the Scalar dashboard, upload `dist/openapi.json` as a new version of the `geo-index` API in the team's Registry (`@default-team-8w9fj/apis/geo-index`). The Docs project shows that Registry API as its `geo-index` tab. Check that the hosted page shows the new version; if the tab is pinned to a Registry version, move it to the new one.
+```bash
+for path in /docs /docs/ /docs/scalar.js; do curl -s -o /dev/null -w "$path %{http_code} %{content_type}\n" "https://indexer.decentralizedgeo.org$path"; done
+```
 
-Use only what the Free plan includes: the OpenAPI reference, themes, the landing page and the free subdomain. Do not turn on Pro features (Markdown/MDX guide pages, a custom domain, Git Sync or CI publishing, custom HTML/CSS/JS, version deploys). Consumer prose belongs in the document's own descriptions, which the Free plan renders. In the project settings, turn off the AI agent and telemetry where the plan allows it.
+expects `200 text/html` twice, then `200 application/javascript`.
 
-The hosted page is a third party's: anything typed into it, such as an admin bearer token for try-it-out, is entered on Scalar's site. Never enter the production `ADMIN_TOKEN` there.
+**Moving the running resource from the hosted reference.** A resource set up before the API reference joined the stack has no `/docs` domain. When you deploy the release that adds it, add the `api-reference` domain as in [first-time setup](#first-time-setup) step 3, then **Redeploy**. Until then `/docs/` reaches the service, which answers 404, though the landing page already links there. Once the check above passes on the live host, unpublish the old hosted project on Scalar (`decentralizedgeo.apidocumentation.com`), which no longer updates.
 
 ## The database
 

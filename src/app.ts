@@ -505,7 +505,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     links: [
       { rel: 'self', type: 'application/json', href: `${base(request)}/` },
       { rel: 'service-desc', type: `${openApiType};version=3.0`, href: `${base(request)}/openapi.json` },
-      { rel: 'service-doc', type: 'text/html', href: hostedApiReference },
+      { rel: 'service-doc', type: 'text/html', href: apiReference },
       { rel: 'conformance', type: 'application/json', href: `${base(request)}/conformance` },
       { rel: 'data', type: 'application/json', href: `${base(request)}/collections` },
     ],
@@ -1309,8 +1309,8 @@ const featureCollectionBody = {
 };
 
 const openApiType = 'application/vnd.oai.openapi+json';
-/** The API reference on Scalar's hosted Free plan, published by hand (docs/deploy.md). */
-const hostedApiReference = 'https://decentralizedgeo.apidocumentation.com/geo-index';
+/** The API reference, which the api-reference container serves beside the service (docs/deploy.md). */
+const apiReference = 'https://indexer.decentralizedgeo.org/docs/';
 const geoJsonType = 'application/geo+json';
 
 /** An OGC API link: its relation to the document it is in, its media type and its absolute URL. */
