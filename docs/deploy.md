@@ -88,6 +88,8 @@ for path in /docs /docs/ /docs/scalar.js; do curl -s -o /dev/null -w "$path %{ht
 
 expects `200 text/html` twice, then `200 application/javascript`.
 
+**Moving the running resource from the hosted reference.** A resource set up before the API reference joined the stack has no `/docs` domain. When you deploy the release that adds it, add the `api-reference` domain as in [first-time setup](#first-time-setup) step 3, then **Redeploy**. Until then `/docs/` reaches the service, which answers 404, though the landing page already links there. Once the check above passes on the live host, unpublish the old hosted project on Scalar (`decentralizedgeo.apidocumentation.com`), which no longer updates.
+
 ## The database
 
 Migrations run at start, so a deploy that adds one applies it before the service listens. Nothing is backed up: every onchain record and schema is fetched again from EAS Scan, so a lost or reset database refills itself. Offchain attestations would not come back, which matters once offchain intake (v2) holds data.

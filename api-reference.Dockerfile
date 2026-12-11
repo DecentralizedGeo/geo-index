@@ -1,7 +1,7 @@
 # The API reference in its own image: the build stage writes the page and the Scalar bundle
 # (scripts/build-api-reference.ts), and nginx serves the two files on port 80. Coolify's proxy routes /docs on the
 # service's host here, with the prefix stripped (docs/deploy.md). The build needs the dev dependencies, where
-# @scalar/server-side-rendering is, so it installs them here and never in the service's image.
+# @scalar/api-reference is, so it installs them here and never in the service's image.
 
 FROM node:24-slim AS build
 WORKDIR /app
