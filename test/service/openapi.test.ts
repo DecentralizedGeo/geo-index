@@ -20,10 +20,13 @@ interface Document {
 }
 
 let service: Service;
+/** The document as served, and as a client reads it: each `$ref` resolved. */
+let served: Document;
 let document: Document;
 beforeAll(async () => {
   service = await startService({ adminToken: 'the-admin-secret' });
-  document = (await service.request('GET', '/openapi.json')).body as Document;
+  served = (await service.request('GET', '/openapi.json')).body as Document;
+  document = (await SwaggerParser.dereference(structuredClone(served) as never)) as unknown as Document;
 });
 afterAll(async () => {
   await service.close();
@@ -36,8 +39,8 @@ const operations = () =>
   );
 
 test('the document is valid OpenAPI 3.0', async () => {
-  await expect(SwaggerParser.validate(structuredClone(document) as never)).resolves.toBeDefined();
-  expect((document as unknown as { openapi: string }).openapi).toMatch(/^3\.0\./);
+  await expect(SwaggerParser.validate(structuredClone(served) as never)).resolves.toBeDefined();
+  expect((served as unknown as { openapi: string }).openapi).toMatch(/^3\.0\./);
 });
 
 test('every route the service registers is in the document, with a summary, an operation id and one tag', () => {
