@@ -1229,15 +1229,21 @@ const itemsQuerystring = {
  * The items route's `limit`, `bbox` and `datetime` as Part 1 Core defines them (/req/core/fc-limit-definition,
  * fc-bbox-definition, fc-time-definition): form style, not exploded, `bbox` as an array of four or six numbers, and
  * `limit` with its maximum. These are declared in the document only: the route still reads `bbox` from its text,
- * and still takes a greater limit as the maximum rather than refusing it.
+ * and still takes a greater limit as the maximum rather than refusing it. `limit` moves to
+ * `components.parameters.limit`, the one place QGIS reads its page size and maximum from.
  */
-function withItemsParameterDefinitions<T extends { paths?: Record<string, any> }>(document: T): T {
-  for (const parameter of document.paths?.['/collections/{collectionId}/items']?.get?.parameters ?? []) {
+function withItemsParameterDefinitions<T extends { paths?: Record<string, any>; components?: Record<string, any> }>(document: T): T {
+  const parameters: any[] = document.paths?.['/collections/{collectionId}/items']?.get?.parameters ?? [];
+  for (const [index, parameter] of parameters.entries()) {
     if (!['limit', 'bbox', 'datetime'].includes(parameter.name)) continue;
     Object.assign(parameter, { style: 'form', explode: false });
-    if (parameter.name === 'limit') parameter.schema = { ...parameter.schema, maximum: listQuerystring.properties.limit.maximum };
     // Comma-separated numbers in form style, read by the route from the text as sent.
     if (parameter.name === 'bbox') parameter.schema = { type: 'array', minItems: 4, maxItems: 6, items: { type: 'number' } };
+    if (parameter.name === 'limit') {
+      parameter.schema = { ...parameter.schema, maximum: listQuerystring.properties.limit.maximum };
+      document.components = { ...document.components, parameters: { ...document.components?.parameters, limit: parameter } };
+      parameters[index] = { $ref: '#/components/parameters/limit' };
+    }
   }
   return document;
 }

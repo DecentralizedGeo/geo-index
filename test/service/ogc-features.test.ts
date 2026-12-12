@@ -334,13 +334,18 @@ test('behind a TLS proxy the service is told to trust, links take the scheme the
 
 test('the items route defines limit, bbox and datetime as Part 1 Core asks, so the conformance suite can test them', async () => {
   const { body } = await service.request('GET', '/openapi.json');
-  const document = body as { paths: Record<string, { get: { parameters: { name: string }[] } }> };
-  const parameter = (name: string) =>
-    document.paths['/collections/{collectionId}/items'].get.parameters.find((candidate) => candidate.name === name);
+  const document = body as {
+    paths: Record<string, { get: { parameters: ({ name: string } | { $ref: string })[] } }>;
+    components: { parameters?: Record<string, unknown> };
+  };
+  const parameters = document.paths['/collections/{collectionId}/items'].get.parameters;
+  const parameter = (name: string) => parameters.find((candidate) => 'name' in candidate && candidate.name === name);
 
-  // /req/core/fc-limit-definition: a maximum the suite reads to choose the limits it sends.
-  expect(parameter('limit')).toMatchObject({
-    in: 'query', required: false, style: 'form', explode: false,
+  // /req/core/fc-limit-definition: a maximum the suite reads to choose the limits it sends. Shared as
+  // components.parameters.limit, the one place QGIS reads its page size and maximum from.
+  expect(parameters).toContainEqual({ $ref: '#/components/parameters/limit' });
+  expect(document.components.parameters?.limit).toMatchObject({
+    name: 'limit', in: 'query', required: false, style: 'form', explode: false,
     schema: { type: 'integer', minimum: 1, maximum: 1000, default: 100 },
   });
   // /req/core/fc-bbox-definition and /req/core/fc-time-definition.
