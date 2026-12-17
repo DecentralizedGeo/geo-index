@@ -351,19 +351,29 @@ void main() {
   });
 
   group('a scaledCoordinates location', () {
-    test('that is one object of integers x, y and scale is read as the point '
-        '(x / scale, y / scale)', () {
-      final result = built({
-        'location_type': 'scaledCoordinates',
-        'location': '{"x":-1224194,"y":377749,"scale":10000}',
-      });
+    // One object of whole numbers x, y and scale, in any key order. JSON has
+    // one number type, so a whole number written with a fraction or an
+    // exponent is the same integer. Each row is a value.
+    const accepted = [
+      '{"x":-1224194,"y":377749,"scale":10000}',
+      '{"x":-1224194.0,"y":377749.0,"scale":10000.0}',
+      '{"x":-1.224194E6,"y":3.77749E5,"scale":1E4}',
+      '{"scale":10000,"y":377749,"x":-1224194.0}',
+    ];
+    for (final location in accepted) {
+      test('that is $location is read as the point (x / scale, y / scale)', () {
+        final result = built({
+          'location_type': 'scaledCoordinates',
+          'location': location,
+        });
 
-      expect(result['geometry'], point);
-      expect(result['locationValid'], true);
-      expect(result['compliant'], true);
-      expect(result['issues'], isEmpty);
-      expectInvariants(result);
-    });
+        expect(result['geometry'], point);
+        expect(result['locationValid'], true);
+        expect(result['compliant'], true);
+        expect(result['issues'], isEmpty);
+        expectInvariants(result);
+      });
+    }
 
     // Values that are not that object (D20), or whose point is out of the
     // range of degrees. Each row is a value.
@@ -371,6 +381,10 @@ void main() {
       '{"x":-1224194,"y":377749,"scale":0}',
       '{"x":-1224194,"y":377749,"scale":-10000}',
       '{"x":-1224194.5,"y":377749,"scale":10000}',
+      '{"x":"-1224194","y":377749,"scale":10000}',
+      // Past the range of an integer: infinite, or too large to hold.
+      '{"x":1e400,"y":377749,"scale":10000}',
+      '{"x":2E20,"y":377749,"scale":1E20}',
       '{"x":-1224194,"y":377749}',
       '{"x":-2000000,"y":377749,"scale":10000}',
       '[-1224194,377749,10000]',

@@ -39,17 +39,35 @@ import 'dart:convert';
   if (location is! String) return null;
   try {
     if (jsonDecode(location) case {
-      'x': final int x,
-      'y': final int y,
-      'scale': final int scale,
-    } when scale > 0) {
-      return (x / scale, y / scale);
+      'x': final num x,
+      'y': final num y,
+      'scale': final num scale,
+    }) {
+      if ((_whole(x), _whole(y), _whole(scale)) case (
+        final int x,
+        final int y,
+        final int scale,
+      ) when scale > 0) {
+        return (x / scale, y / scale);
+      }
     }
   } on FormatException {
     return null;
   }
   return null;
 }
+
+/// A JSON number read by value: the integer it is, whether written `10000`,
+/// `10000.0` or `1E4`. Null when it has a fraction or is past the range of an
+/// integer, as a decoded integer literal past that range is too.
+int? _whole(num n) => switch (n) {
+  int() => n,
+  double() when n == n.truncateToDouble() && n.abs() < _intRange => n.toInt(),
+  _ => null,
+};
+
+/// 2^63: the magnitude past which a double is no 64-bit integer.
+const _intRange = 9223372036854775808.0;
 
 final _decimalOnly = RegExp('^$_decimal\$');
 final _textPair = RegExp('^\\s*($_decimal)\\s*,\\s*($_decimal)\\s*\$');
